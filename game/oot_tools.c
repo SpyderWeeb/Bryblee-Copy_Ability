@@ -2,7 +2,8 @@
    the free camera, speed), its inventory and teleports and the age, the control bridge's game commands (stats, state, the
    map, the destinations, teleport and age requests), the opening's skip, the save trace, Link's place for the
    performance summary, and the map line. The host and the renderer call them by name; they go through game/game.h. */
-#include "game_host.h"   /* (what the host gives the game: host/game_host.h) */
+#include "game_host.h"
+#include "bryblee.h"   /* (what the host gives the game: host/game_host.h) */
 #include "flags.h"   /* (the game's flags: Link's age, the map, the songs) */
 #include "oot_cheat_items.h"
 #include "oot_teleport_check.h"   /* (the teleport's follow-up: a dropped request sent again) */
@@ -1502,6 +1503,7 @@ void hos_oot_lift_player(Ctx *c, uint64_t actor) {
     if (!TryAcquireSRWLockExclusive(&cheats_lock)) return;
     oot_update_player_cheats(c, actor, components);
     oot_turf_actor(c, actor);
+    hos_bryblee_tick();
     void hos_oot_state_tap(uint64_t actor);   /* the control bridge's copied snapshot and per-connection samples */
     hos_oot_state_tap(actor);
     /* (longshot, issue 1113) an input recording's marks and anchors, and a replay held to them: Link's position (+0x31c, as
