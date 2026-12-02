@@ -172,7 +172,12 @@ static int oot_pouch_change(Ctx *c, const char *name, int delta) {
     recomp_store64_sp(c, event + 0x60, event + 0x80);
     recomp_store64_sp(c, event + 0x68, 0x83f0a6d8ULL); // Script
     recomp_store32_sp(c, event + 0x70, (uint32_t)delta);
-    if (!game_call(c, 0x828d4a70ULL, event, 1, (const uint64_t[]){event}, NULL)) return -1;
+    uint64_t ret = 0;
+    if (!game_call(c, 0x828d4a70ULL, event, 1, (const uint64_t[]){event}, &ret)) return -1;
+    if (strstr(name, "Mask"))   /* (the Bryblee proof: what the game answered for a mask) */
+        hos_log("bryblee: pouch event %s %+d: ret %llx words 10..1c %08x %08x %08x %08x", name, delta,
+                (unsigned long long)ret, recomp_load32(c, event + 0x10), recomp_load32(c, event + 0x14),
+                recomp_load32(c, event + 0x18), recomp_load32(c, event + 0x1c));
     return (int)(recomp_load32(c, event + 0x18) >> 30);
 }
 
@@ -284,6 +289,10 @@ static int oot_first_night_fix(Ctx *c, const char *map) {
     return 1;
 }
 
+/* (Bryblee SP2.2A proof: after an edit of the proof mask, its counts are logged once the refresh has run a few times, since
+   the game applies a pouch add a moment after the event returns: the log's "now" right after the add is not the result) */
+static int oot_proof_mask_check;
+
 static void oot_inventory_refresh(Ctx *c, int64_t now) {
     void rx_option_set(int id, int value);
     static int64_t next;
@@ -296,6 +305,10 @@ static void oot_inventory_refresh(Ctx *c, int64_t now) {
         if (!i) loaded = count >= 0;
         rx_option_set(OOT_CHEAT_ITEM_BASE + (int)i, count);
     }
+    if (oot_proof_mask_check > 0 && --oot_proof_mask_check == 0)
+        hos_log("bryblee: proof mask counts after the edit: Armor_Child_Mask_Amiibo2=%d Item_Mask_Amiibo2=%d (Item_Mask_Keaton %d, Item_Mask_Skull %d)",
+                oot_pouch_count(c, "Armor_Child_Mask_Amiibo2"), oot_pouch_count(c, "Item_Mask_Amiibo2"),
+                oot_pouch_count(c, "Item_Mask_Keaton"), oot_pouch_count(c, "Item_Mask_Skull"));
     {   /* Link's age for the Debug tab's Switch age row: 0 child, 1 adult, -1 no save loaded (Sequence_IsChildhood) */
         int child = 1;
         rx_option_set(OOT_CHEAT_AGE_ID, loaded && game_flag_bool(game_flags_mgr(), 0xcea220d3u, &child) ? (child ? 0 : 1) : -1);
@@ -534,6 +547,7 @@ static void oot_inventory_edit(Ctx *c, int action) {
         result = oot_pouch_add(c, is_mask ? alias : name, delta);   /* (masks are added as Item_Mask_X, as the shop does) */
     }
     hos_log("cheats: inventory %s %+d (had %d, now %d, event status %d)", name, delta, have, oot_item_count(c, name), result);
+    if (is_mask) oot_proof_mask_check = 6;   /* (about 3 s: see oot_proof_mask_check) */
 }
 
 static void oot_set_time(Ctx *c, unsigned hour) {
