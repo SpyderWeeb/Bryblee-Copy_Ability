@@ -1,0 +1,34 @@
+﻿# Generated builds and disposable work
+build/
+work/
+output/
+target/
+_scratch/
+
+# Extracted or licensed game content
+romfs/
+*.nup
+*.nsp
+*.xci
+*.rom
+
+# Executables and binary outputs
+*.exe
+*.dll
+
+# Saves
+*.sav
+*.srm
+
+# Python caches
+__pycache__/
+*.pyc
+.venv/
+
+# Logs
+*.log
+
+# Local editor and OS state
+.vscode/
+.DS_Store
+Thumbs.db
