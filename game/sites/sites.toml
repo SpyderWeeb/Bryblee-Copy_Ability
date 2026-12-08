@@ -1413,3 +1413,118 @@ at = "after"
 shape = "data"
 thread = "worker"
 args = ["w8:u32:sceneFlags", "w9:u32:performanceFlags"]
+
+# Bryblee body swap (game/oot_sites.c hos_site_model_path, over game/bryblee_presentation.c).
+[[site]]
+name = "model.path"
+doc = "A model component has formatted its resource path (Model/<project>.<fmdb>.bfres) into the fixed string at sp + 424"
+at = "before"
+shape = "data"
+thread = "worker"
+args = []
+
+[[site]]
+name = "model.pathLookup"
+doc = "A model resource path (Model/<project>.<fmdb>.bfres) has just been formatted (f_801a2230: the path is in the fixed string at sp)"
+at = "before"
+shape = "data"
+thread = "worker"
+args = []
+
+[[site]]
+name = "model.pathLoad"
+doc = "A model resource path (Model/<project>.<fmdb>.bfres) has just been formatted (f_831dca20: the path is in the fixed string at sp + 152)"
+at = "before"
+shape = "data"
+thread = "worker"
+args = []
+
+[[site]]
+name = "model.pathPrefetch"
+doc = "A model resource path (Model/<project>.<fmdb>.bfres) has just been formatted (f_831dd780: the path is in the fixed string at sp + 1080)"
+at = "before"
+shape = "data"
+thread = "worker"
+args = []
+
+[[site]]
+name = "model.pathActor"
+doc = "f_8002f7a0 has formatted Model/<project>.<fmdb>.bfres into the fixed string at sp + 1928 (a hook point -mm-transform-masks also patches)"
+at = "before"
+shape = "data"
+thread = "worker"
+args = []
+
+[[site]]
+name = "model.pathResource"
+doc = "f_80383a20 has formatted Model/<project>.<fmdb>.bfres into the fixed string at sp + 112 (a hook point -mm-transform-masks also patches)"
+at = "before"
+shape = "data"
+thread = "worker"
+args = []
+
+[[site]]
+name = "model.pathResourceTwin"
+doc = "f_83b3a010 (f_80383a20's twin) has formatted Model/<project>.<fmdb>.bfres into the fixed string at sp + 112"
+at = "before"
+shape = "data"
+thread = "worker"
+args = []
+
+[[site]]
+name = "model.pathModelA"
+doc = "f_83b17cf0 has formatted Model/<project>.<fmdb>.bfres into the fixed string at sp + 0x1f8 (one of the formatters -mm-transform-masks also redirects)"
+at = "before"
+shape = "data"
+thread = "worker"
+args = []
+
+[[site]]
+name = "model.pathModelB"
+doc = "f_83b18c30 has formatted Model/<project>.<fmdb>.bfres into the fixed string at sp + 0x48 (one of the formatters -mm-transform-masks also redirects)"
+at = "before"
+shape = "data"
+thread = "worker"
+args = []
+
+[[site]]
+name = "model.pathModelC"
+doc = "f_83b34ea0 has formatted Model/<project>.<fmdb>.bfres into the fixed string at sp + 0x778 (one of the formatters -mm-transform-masks also redirects)"
+at = "before"
+shape = "data"
+thread = "worker"
+args = []
+
+[[site]]
+name = "model.pathModelD"
+doc = "f_83b34ea0 has formatted Model/<project>.<fmdb>.bfres into the fixed string at sp + 0x778 (one of the formatters -mm-transform-masks also redirects)"
+at = "before"
+shape = "data"
+thread = "worker"
+args = []
+
+# Bryblee body swap: the resident player rebuilt (Sequence/MinusMenuToMain.module.ainb, as -mm-transform-masks has it).
+[[site]]
+name = "player.recreateEnter"
+doc = "The scene resident-actor recreate node starts (x0 the node; its bool input at [[x0 + 0x20]]). The game's own enter is empty"
+at = "entry"
+shape = "data"
+thread = "worker"
+args = ["x0:ptr:node"]
+
+[[site]]
+name = "player.recreateUpdate"
+doc = "The scene resident-actor recreate node updates (x0 the node). A callback that answers non-zero has done the update itself"
+at = "entry"
+can_return = true
+shape = "data"
+thread = "worker"
+args = ["x0:ptr:node"]
+
+[[site]]
+name = "player.residentScene"
+doc = "The scene's resident-actor manager is asked for (x0 the scene; f_80965170 answers it, or 0)"
+at = "entry"
+shape = "data"
+thread = "worker"
+args = ["x0:ptr:scene"]

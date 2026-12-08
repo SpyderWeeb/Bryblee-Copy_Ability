@@ -1491,3 +1491,113 @@ function = "f_80587c80"
 offset = 0x390
 signature_offset = 0x388
 signature = "12137909 721d055f 32100129 1a890108"
+
+# Bryblee body swap: f_809727c0 loads a model component's resource; it formats "Model/%s.%s.bfres" (bl at +0x80) into a
+# fixed string at sp + 424 (its characters' pointer at [sp, #424]). The site is the instruction after that call.
+[[site]]
+name = "model.path"
+function = "f_809727c0"
+offset = 0x84
+signature_offset = 0x7c
+signature = "b901b3e9 94000000/fc000000 52802028 9101e3e0 52801882"   # (str w9, [sp, #0x1b0]; bl <format>; mov w8, #0x101; add x0, sp, #0x78; mov w2, #0xc4)
+
+# Bryblee body swap: the other places that format "Model/%s.%s.bfres" (the instruction after the format call).
+[[site]]
+name = "model.pathLookup"
+function = "f_801a2230"
+offset = 0x1e4
+signature_offset = 0x1dc
+signature = "b9000be8 94000000/fc000000 2a1f03e0 a94c4ff4"
+
+# Bryblee body swap: the other places that format "Model/%s.%s.bfres" (the instruction after the format call).
+[[site]]
+name = "model.pathLoad"
+function = "f_831dca20"
+offset = 0x9e0
+signature_offset = 0x9d8
+signature = "f94097e3 94000000/fc000000 52800028 f9001bf6"
+
+# Bryblee body swap: the other places that format "Model/%s.%s.bfres" (the instruction after the format call).
+[[site]]
+name = "model.pathPrefetch"
+function = "f_831dd780"
+offset = 0xcbc
+signature_offset = 0xcb4
+signature = "f85683a3 94000000/fc000000 14000000/fc000000 f90007e0"
+
+# Bryblee body swap: f_8002f7a0 formats "Model/%s.%s.bfres" (bl at +0x5070) into a fixed string at sp + 0x788. -mm-transform-masks patches this function too.
+[[site]]
+name = "model.pathActor"
+function = "f_8002f7a0"
+offset = 0x5074
+signature_offset = 0x5064
+signature = "b90793e8 f9407b82 f9405383 94000000/fc000000 5280002a"   # (str w8, [sp, #0x790]; ldr x2, [x28, #0xf0]; ldr x3, [x28, #0xa0]; bl <format>; mov w10, #1)
+
+# Bryblee body swap: f_80383a20 formats "Model/%s.%s.bfres" (bl at +0x60) into a fixed string at sp + 0x70. -mm-transform-masks patches this function too.
+[[site]]
+name = "model.pathResource"
+function = "f_80383a20"
+offset = 0x64
+signature_offset = 0x38
+signature = "2a0703f4 aa0603f5 2a0503f6 aa0403f7 3903efff 91003108 3901f3ff f9003be8 52801008 b9007be8 94000000/fc000000 52800028"
+
+# Bryblee body swap: f_83b3a010, f_80383a20's twin, formats "Model/%s.%s.bfres" (bl at +0x60) into a fixed string at sp + 0x70.
+[[site]]
+name = "model.pathResourceTwin"
+function = "f_83b3a010"
+offset = 0x64
+signature_offset = 0x44
+signature = "2a0403f6 3903efff 91003108 3901f3ff f9003be8 52801008 b9007be8 94000000/fc000000 52800028"
+
+# Bryblee body swap: f_83b17cf0 formats "Model/%s.%s.bfres" (bl at 0xd54) into a fixed string at sp + 0x1f8.
+[[site]]
+name = "model.pathModelA"
+function = "f_83b17cf0"
+offset = 0xd58
+signature_offset = 0xd40
+signature = "f9400002 f94022c3 9107e3e0 90000001/9f00001f 913fcc21 94000000/fc000000 52800028 5280050a"
+
+# Bryblee body swap: f_83b18c30 formats "Model/%s.%s.bfres" (bl at 0xb78) into a fixed string at sp + 0x48.
+[[site]]
+name = "model.pathModelB"
+function = "f_83b18c30"
+offset = 0xb7c
+signature_offset = 0xb64
+signature = "f9400002 f94022e3 90000001/9f00001f 913fcc21 910123e0 94000000/fc000000 2a1f03f5"
+
+# Bryblee body swap: f_83b34ea0 formats "Model/%s.%s.bfres" (bl at 0xc74) into a fixed string at sp + 0x778.
+[[site]]
+name = "model.pathModelC"
+function = "f_83b34ea0"
+offset = 0xc78
+signature_offset = 0xc5c
+signature = "f9402a62 f9402303 91003108 f903bfe8 52801008 b90783e8 94000000/fc000000 910042e9"
+
+# Bryblee body swap: f_83b34ea0 formats "Model/%s.%s.bfres" (bl at 0x1020) into a fixed string at sp + 0x778.
+[[site]]
+name = "model.pathModelD"
+function = "f_83b34ea0"
+offset = 0x1024
+signature_offset = 0x1014
+signature = "f9400002 f94002e3 911de3e0 94000000/fc000000 52802008"
+
+# Bryblee body swap: the resident-actor recreate node's enter (vtable 0x84bca120; an empty ret in this build) and update
+# (0x84bca128), the two -mm-transform-masks branches to its own code. The enter's signature runs on into the update.
+[[site]]
+name = "player.recreateEnter"
+function = "f_832e74c0"
+signature_offset = 0
+signature = "d65f03c0 00000000 00000000 00000000 90000008/9f00001f 91210108 f9400108 b940b909"
+
+[[site]]
+name = "player.recreateUpdate"
+function = "f_832e74d0"
+signature_offset = 0
+signature = "90000008/9f00001f 91210108 f9400108 b940b909 37800169 f9401009"
+
+# Bryblee transform: the scene's resident-actor manager getter (its component 15, after a type check), whose scene is noted.
+[[site]]
+name = "player.residentScene"
+function = "f_80965170"
+signature_offset = 0
+signature = "b9405008 7100411f 5400028b f9402c08 f9403d00"

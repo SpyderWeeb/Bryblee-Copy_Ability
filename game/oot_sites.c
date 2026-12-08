@@ -3,7 +3,12 @@
    with the answer the site's form reads (docs/dev/reference/hooks.md). */
 #include "game_host.h"   /* (what the host gives the game: host/game_host.h) */
 #include "sites.h"
+#include <stdio.h>
 #include <string.h>
+#include "bryblee.h"
+#include "bryblee_presentation.h"
+#include "flags.h"
+#include "game_call.h"
 
 /* ---- build e0f3ccfa's addresses the callbacks read (docs/dev/reference/hooks.md: a callback naming an address belongs to that build) */
 #define OOT_TIME_SLOT (0x80435000ULL + (int64_t)75927552 + 2192)   /* (the time object's pointer: 0x84c9e890) */
@@ -78,7 +83,9 @@ int hos_site_camera_turn_speed(Ctx *A64_NOESC c) {
 void hos_mouse_camera(uint64_t cam);   /* (host/mouse_native.c: native mouse look) */
 
 /* camera.update (entry): the player camera, before its update reads anything */
+void hos_bryblee_transform_tick(Ctx *c);   /* (below: the Bryblee transform's) */
 int hos_site_mouse_camera(Ctx *A64_NOESC c) {
+    hos_bryblee_transform_tick(c);
     hos_mouse_camera(c->x[0]);
     return 0;
 }
@@ -183,7 +190,9 @@ void hos_oot_flight_pose(Ctx *c, uint64_t actor, uint64_t matrix);
 void hos_oot_flight_rotation(Ctx *c, uint64_t controller, uint64_t matrix);
 
 /* player.update (before the movement update's tbnz w8, #1): the actor */
+void hos_bryblee_note_player(Ctx *c, uint64_t actor);   /* (below: the Bryblee transform's) */
 int hos_site_player_update(Ctx *A64_NOESC c) {
+    hos_bryblee_note_player(c, c->x[19]);
     hos_oot_lift_player(c, c->x[19]);
     return 0;
 }
@@ -767,5 +776,374 @@ int hos_site_foliage_impostor_flags(Ctx *A64_NOESC c) {
     const uint32_t scene = (uint32_t)c->x[8];
     const uint32_t performance = (uint32_t)c->x[9];
     c->x[9] = (performance & ~skip_fade) | (scene & skip_fade);
+    return 0;
+}
+
+/* model.path (before the instruction after the "Model/%s.%s.bfres" format of f_809727c0): the path of a model component's
+   resource sits formatted in the fixed string at sp + 424 (the pointer to its characters at [sp + 424], room for 128).
+   While the Bryblee mask is worn, a player's project name is swapped for its Bryblee one
+   (game/bryblee_presentation.c), so Model/Player_Child.Player_Child.bfres becomes
+   Model/Player_Child_Bryblee.Player_Child.bfres: the same skeleton and FMDB, another body. Any other path is left. */
+static void rc_body_seen(int bryblee);
+static int bryblee_body_wanted(void);
+/* Is the Bryblee mask worn now? The worn-mask flag read at the moment (game/bryblee.c's tick reads the same flag, but only
+   as Link updates, which the pause menu stops: a sequence run as the menu closes would see the state before it). The
+   tick's state when the flag cannot be read */
+static int bryblee_worn_now(void) {
+    int worn = 0;
+    const uint64_t mgr = game_flags_mgr();
+    if (mgr && game_flag_bool(mgr, 0xc27c80fbu, &worn)) return worn != 0;
+    return hos_bryblee_state() == BRYBLEE_STATE_BASE;
+}
+static int model_path_swap(Ctx *c, uint64_t string_object, const char *where, int *calls) {
+    const uint64_t text = recomp_load64(c, string_object);
+    (void)calls;
+    if (!text) return 0;
+    char path[160];
+    size_t n = 0;
+    for (; n + 1 < sizeof path; n++)
+        if (!(path[n] = (char)recomp_load8(c, text + n))) break;
+    path[n] = 0;
+    if (strncmp(path, "Model/Player_", 13)) return 0;
+    static int seen;
+    if (seen < 8) { seen++; hos_log("bryblee: model path (%s, %s): %s", where, bryblee_body_wanted() ? "Bryblee body" : "Link body", path); }
+    const int want = bryblee_body_wanted();
+    if (!strncmp(path, "Model/Player_Child.Player_Child.bfres", 37)) rc_body_seen(want);
+    if (!want) return 0;
+    char *dot = strchr(path + 6, '.');
+    if (!dot) return 0;
+    char project[64], rest[96];
+    if ((size_t)(dot - path - 6) >= sizeof project || strlen(dot) >= sizeof rest) return 0;
+    memcpy(project, path + 6, (size_t)(dot - path - 6));
+    project[dot - path - 6] = 0;
+    strcpy(rest, dot);                                  /* (".<fmdb>.bfres") */
+    const HosBrybleeModelRoute route = hos_bryblee_route_model(project, rest, true);
+    if (!route.substituted) return 0;
+    char out[160];
+    if ((size_t)snprintf(out, sizeof out, "Model/%s%s", route.project_name, rest) >= 127) return 0;
+    for (size_t i = 0;; i++) {
+        recomp_store8_sp(c, text + i, (uint8_t)out[i]);
+        if (!out[i]) break;
+    }
+    hos_log("bryblee: body swap (%s): %s -> %s", where, path, out);
+    return 0;
+}
+
+static int calls_component;
+static int calls_lookup;
+static int calls_load;
+static int calls_prefetch;
+static int calls_actor;
+static int calls_resource;
+static int calls_twin;
+static int calls_modelA;
+static int calls_modelB;
+static int calls_modelC;
+static int calls_modelD;
+int hos_site_model_path(Ctx *A64_NOESC c) { return model_path_swap(c, c->x[31] + 424, "component", &calls_component); }
+int hos_site_model_path_lookup(Ctx *A64_NOESC c) { return model_path_swap(c, c->x[31], "lookup", &calls_lookup); }
+int hos_site_model_path_load(Ctx *A64_NOESC c) { return model_path_swap(c, c->x[31] + 152, "load", &calls_load); }
+int hos_site_model_path_prefetch(Ctx *A64_NOESC c) { return model_path_swap(c, c->x[31] + 1080, "prefetch", &calls_prefetch); }
+/* model.pathActor (f_8002f7a0, string at sp + 0x788), model.pathResource and its twin (f_80383a20 and f_83b3a010, sp + 0x70) */
+int hos_site_model_path_actor(Ctx *A64_NOESC c) { return model_path_swap(c, c->x[31] + 0x788, "actor", &calls_actor); }
+int hos_site_model_path_resource(Ctx *A64_NOESC c) { return model_path_swap(c, c->x[31] + 0x70, "resource", &calls_resource); }
+int hos_site_model_path_resource_twin(Ctx *A64_NOESC c) { return model_path_swap(c, c->x[31] + 0x70, "resourceTwin", &calls_twin); }
+/* The four formatters left (f_83b17cf0, f_83b18c30, f_83b34ea0 twice): -mm-transform-masks redirects all twelve */
+int hos_site_model_path_model_a(Ctx *A64_NOESC c) { return model_path_swap(c, c->x[31] + 0x1f8, "modelA", &calls_modelA); }
+int hos_site_model_path_model_b(Ctx *A64_NOESC c) { return model_path_swap(c, c->x[31] + 0x48, "modelB", &calls_modelB); }
+int hos_site_model_path_model_c(Ctx *A64_NOESC c) { return model_path_swap(c, c->x[31] + 0x778, "modelC", &calls_modelC); }
+int hos_site_model_path_model_d(Ctx *A64_NOESC c) { return model_path_swap(c, c->x[31] + 0x778, "modelD", &calls_modelD); }
+
+/* ---- Bryblee transform: ZR with the mask worn turns Link into the form's body, B turns him back (the mask stays on);
+   taking the mask off (D-pad up) turns him back too. The body is the model the player is made with (model_path_swap),
+   so a change rebuilds the resident player: -mm-transform-masks' steps (its code for the scene's resident-actor
+   recreate node), run here from the player camera's update instead of a sequence: remember Link's place, ask the
+   scene's resident-actor manager to delete him and wait, then ask it to make him there again and wait. The manager is
+   the one the scene's own recreate node finds (its enter runs as each scene loads; this build's enter is otherwise an
+   empty ret), checked against the player actor before each use. */
+#define RC_STATE 0x84ebaf80ULL      /* (past main's .bss, which ends at 0x84eba4c8: the mod's own block) */
+#define RC_CAMERA_SLOT 0x84e40c08ULL
+#define RC_PLAYER_VTABLE 0x84b45e18ULL
+#define RC_FN_NODE_SCENE 0x80965110ULL
+#define RC_FN_RESIDENT_MGR 0x80965170ULL
+#define RC_FN_DELETE_PLAYER 0x809654c0ULL
+#define RC_FN_DELETE_DONE 0x832cb8d0ULL
+#define RC_FN_CREATE_PLAYER 0x80963550ULL
+#define RC_LIVE_REBUILD 0   /* (the ZR rebuild: the game's own resident recreate request, then the place set) */
+#define RC_FN_RECREATE_RESIDENT 0x80965610ULL   /* (mgr, is_child): SeqExecuteSceneRequestCreateResidentActors' request: 1 done */
+#define RC_PAD_B (1ULL << 1)
+#define RC_PAD_ZR (1ULL << 9)
+static volatile int rc_body = 0;               /* the body the player was last made with: 1 the form's, 0 Link's */
+static volatile int rc_transformed = 0;        /* ZR asked for the form (cleared by B or the mask taken off) */
+static volatile uint64_t rc_mgr = 0;           /* the scene's resident-actor manager */
+static volatile uint64_t rc_scene = 0;         /* the scene its getter was last asked with */
+static volatile int rc_node_busy = 0;         /* (the recreate node is rebuilding Link) */
+static volatile int rc_place_frames = 0;       /* (>0: the new Link is put back at rc_place, tried on this many updates) */
+static float rc_place[3];                      /* where Link stood before the rebuild */
+static volatile uint64_t rc_actor = 0;         /* the player actor, as his update last gave it */
+static volatile uint32_t rc_updates = 0;       /* his updates, counted */
+
+static int bryblee_body_wanted(void) { return rc_transformed && bryblee_worn_now(); }
+static void rc_body_seen(int bryblee) { rc_body = bryblee; }
+
+static uint64_t rc_call(Ctx *c, uint64_t fn, int nargs, uint64_t a0, uint64_t a1, uint64_t a2) {
+    uint64_t r = 0;
+    if (!game_call(c, fn, 0, nargs, (const uint64_t[]){a0, a1, a2}, &r)) {
+        static int told;
+        if (told++ < 4) hos_log("bryblee: transform: the game's function at %#llx could not be called", (unsigned long long)fn);
+        return 0;
+    }
+    return r;
+}
+static uint64_t rc_player(uint64_t mgr) {   /* the player actor the resident manager holds, or 0 */
+    const uint64_t h = recomp_load8(NULL, mgr + 0x70) == 1 ? mgr + 0x38 : mgr + 0x48;
+    if (!recomp_load32(NULL, h)) return 0;
+    const uint64_t ref = recomp_load64(NULL, h + 8);
+    if (!ref) return 0;
+    const uint32_t id = (uint32_t)recomp_load32(NULL, ref + 0x10);
+    if (id == 0xffffffffu) return 0;
+    const uint64_t slot = recomp_load64(NULL, ref + 8);
+    if (!slot || (uint32_t)recomp_load32(NULL, slot + 0x48) != id) return 0;
+    return recomp_load64(NULL, slot + 0x40);
+}
+static int rc_save_player(uint64_t mgr) {
+    const uint64_t actor = rc_player(mgr);
+    if (!actor || (uint32_t)recomp_load32(NULL, actor + 0x2c) - 7u < 5u) return 0;   /* (none, or going away) */
+    recomp_store64(NULL, RC_STATE + 0x40, actor);
+    for (int i = 0; i < 48; i += 8) recomp_store64(NULL, RC_STATE + 8 + i, recomp_load64(NULL, actor + 0x31c + i));
+    recomp_store32(NULL, RC_STATE, 1);
+    return 1;
+}
+static void rc_camera(uint64_t mgr) {
+    const uint64_t actor = rc_player(mgr);
+    uint64_t a = actor ? recomp_load64(NULL, actor + 0x270) : 0;
+    a = a ? recomp_load64(NULL, a + 0x368) : 0;
+    if (!a) return;
+    uint64_t cam = recomp_load64(NULL, RC_CAMERA_SLOT);
+    if (!cam) return;
+    const uint32_t id = (uint32_t)recomp_load32(NULL, cam + 0x48);
+    if (id == 0xffffffffu || !(cam = recomp_load64(NULL, cam + 0x40)) || (uint32_t)recomp_load32(NULL, cam + 0x48) != id) return;
+    if (!(cam = recomp_load64(NULL, cam + 0x40)) || !(cam = recomp_load64(NULL, cam + 0x270)) || !(cam = recomp_load64(NULL, cam + 0x360))) return;
+    recomp_store64(NULL, cam + 0xfe0, a);
+}
+
+/* The rebuilt Link put back where Link stood: the game's own move of his character controller (0x806d2530,
+   OneShotPhysicsCctChangePosition, as game/oot_tools.c's oot_put_link and the Mark / Return cheats move him), from his
+   update, so his physics body moves with him. Tried on his updates until he stands within a unit of the place */
+static void rc_put_back(Ctx *c, uint64_t actor) {
+    const uint64_t components = recomp_load64(c, actor + 624);
+    uint64_t controller = components;
+    const unsigned offsets[] = {80, 32, 16, 8};
+    for (unsigned i = 0; controller && i < 4; i++) controller = recomp_load64(c, controller + offsets[i]);
+    float now[3];
+    for (int i = 0; i < 3; i++) {
+        const uint32_t bits = (uint32_t)recomp_load32(c, actor + 0x31c + 4 * (uint64_t)i);
+        memcpy(&now[i], &bits, 4);
+    }
+    const float dx = now[0] - rc_place[0], dy = now[1] - rc_place[1], dz = now[2] - rc_place[2];
+    if (dx * dx + dy * dy + dz * dz < 1.0f) {
+        hos_log("bryblee: transform: Link stands back at %.2f %.2f %.2f", rc_place[0], rc_place[1], rc_place[2]);
+        rc_place_frames = 0;
+        return;
+    }
+    if (!controller || recomp_load64(c, controller) != 0x84c54f10ULL || !game_has(0x806d2530ULL)) {
+        if (--rc_place_frames == 0) hos_log("bryblee: transform: Link's controller never came; he stays where the game made him");
+        return;
+    }
+    const uint64_t arg = c->x[31] - 16;   /* (the place below the stack, as oot_put_link puts it) */
+    for (int i = 0; i < 3; i++) {
+        uint32_t bits;
+        memcpy(&bits, &rc_place[i], 4);
+        recomp_store32_sp(c, arg + 4 * (uint64_t)i, bits);
+    }
+    recomp_store32_sp(c, arg + 12, 0);
+    const GameCallMore lr = {.set_lr = 1, .lr = c->x[30]};
+    game_call_more(c, 0x806d2530ULL, arg, 2, (const uint64_t[]){controller, arg}, NULL, &lr);
+    if (--rc_place_frames == 0) hos_log("bryblee: transform: Link did not reach his place (%.2f %.2f %.2f, at %.2f %.2f %.2f)",
+                                        rc_place[0], rc_place[1], rc_place[2], now[0], now[1], now[2]);
+}
+
+/* player.update's callback, first (Link's update, on a job worker): his actor noted and his updates counted, so the frame
+   phase acts only while he is playing (never in the pause menu, whose B closes it); the phase added the first time */
+void hos_bryblee_note_player(Ctx *c, uint64_t actor) {
+    if (recomp_load64(c, actor) != RC_PLAYER_VTABLE) return;
+    {   /* (Link alone, as game/oot_tools.c's hos_oot_lift_player picks him: other actors share his class) */
+        const uint64_t components = recomp_load64(c, actor + 624);
+        const uint64_t movement = components ? recomp_load64(c, components + 800) : 0;
+        if (movement < HOS_HEAP_BASE + 0x1d50 || recomp_load64(c, movement + 24) != actor ||
+            !hos_oot_is_player(c, movement - 0x1d50)) return;
+    }
+    rc_actor = actor;
+    rc_updates++;
+    if (rc_place_frames > 0) rc_put_back(c, actor);
+}
+
+/* camera.update's callback, first (the player camera's update, on a job worker, once a frame in play): the buttons read,
+   and a rebuild driven while the body differs. A guest thread with its context, so the game's functions can be called
+   (game_call refuses a frame phase's host callback: no context); the camera keeps updating while Link is deleted */
+void hos_bryblee_transform_tick(Ctx *c) {
+    static uint64_t last_pad;
+    static uint32_t seen_updates;
+    static int idle_frames, step, step_frames, cooldown;
+    const uint64_t pad = hos_hid_buttons, pressed = pad & ~last_pad;
+    last_pad = pad;
+    const uint32_t updates = rc_updates;
+    idle_frames = updates != seen_updates ? 0 : idle_frames + 1;
+    seen_updates = updates;
+    const int playing = idle_frames <= 2;
+    const int worn = bryblee_worn_now();
+
+    if (!worn && rc_transformed) { rc_transformed = 0; hos_log("bryblee: transform: mask off, back to Link"); }
+    if (playing && step == 0) {
+        if ((pressed & RC_PAD_ZR) && worn && !rc_transformed) {
+            /* (the form's item in hand: for now the Deku Nut stands in for the Deku form's own item) */
+            static uint32_t form_item;
+            if (!form_item) form_item = game_flag_hash("DekuNut", 7);
+            const uint32_t in_hand = hos_bryblee_assigned_item();
+            if (in_hand == form_item) { rc_transformed = 1; hos_log("bryblee: transform: ZR with the form's item, to the form"); }
+            else hos_log("bryblee: transform: ZR with item #%08x in hand, not the form's (#%08x): no transform", in_hand, form_item);
+        }
+        else if ((pressed & RC_PAD_B) && rc_transformed) { rc_transformed = 0; hos_log("bryblee: transform: B, back to Link"); }
+    }
+    if (cooldown) { cooldown--; return; }
+
+    uint64_t mgr = rc_mgr;
+    if (step == 0 && rc_scene) {   /* (the manager fresh from the scene its getter was last asked with) */
+        const uint64_t m = rc_call(c, RC_FN_RESIDENT_MGR, 1, rc_scene, 0, 0);
+        if (m) mgr = rc_mgr = m;
+    }
+    /* (off until the rebuild runs inside the game's pause chain: outside it the create is refused for good and Link stays
+       deleted. ZR and B still choose the body; nothing rebuilds him from here) */
+    if (step == 0 && !RC_LIVE_REBUILD) {
+        /* (the rebuild is the pause menu's close sequence's (MinusMenuToMain, the recreate node below): the menu opened and
+           closed for it, once a press. The live rebuild left the new Link unstarted: his update never ran) */
+        static volatile int pulsed_for = -1;
+        static volatile int64_t pulsed_at;   /* (the camera updates on two workers at once: one tap a request) */
+        if (pressed & (RC_PAD_ZR | RC_PAD_B) || !worn) pulsed_for = -1;
+        const int want = bryblee_body_wanted();
+        const int was = pulsed_for;
+        if (want != rc_body && playing && was != want && !rc_node_busy && hos_now_ns() - pulsed_at > 1500000000LL &&
+            __sync_bool_compare_and_swap(&pulsed_for, was, want)) {
+            pulsed_at = hos_now_ns();
+            hos_log("bryblee: transform: %s body asked: the pause menu opened and closed for its rebuild", want ? "the form's" : "Link's");
+            hos_hid_tap("0:MINUS/100,0.9:B/100");
+        }
+        return;
+    }
+    static int tried_for = -1;   /* (the body the last rebuild was for: one attempt a press, no retry loop) */
+    if (pressed & (RC_PAD_ZR | RC_PAD_B) || !worn) tried_for = -1;
+    if (step == 0) {
+        if (bryblee_body_wanted() == rc_body || !playing || !mgr) return;
+        if (tried_for == bryblee_body_wanted()) return;
+        const uint64_t held = rc_player(mgr);
+        if (!held) {   /* (the manager holds no player: not this scene's yet, or between scenes) */
+            static int told;
+            if (told++ < 4) hos_log("bryblee: transform: the scene's manager holds no player yet; waiting");
+            cooldown = 30;
+            return;
+        }
+        if (!rc_save_player(mgr)) { cooldown = 30; return; }
+        if (rc_actor) {   /* (Link's place as Longshot's tools read it: his update's object, +0x31c) */
+            for (int i = 0; i < 3; i++) {
+                const uint32_t bits = (uint32_t)recomp_load32(NULL, rc_actor + 0x31c + 4 * (uint64_t)i);
+                memcpy(&rc_place[i], &bits, 4);
+            }
+            hos_log("bryblee: transform: Link's place %.2f %.2f %.2f", rc_place[0], rc_place[1], rc_place[2]);
+        }
+        hos_log("bryblee: transform: rebuilding Link (%s body)", bryblee_body_wanted() ? "the form's" : "Link's");
+        tried_for = bryblee_body_wanted();
+        step = 1, step_frames = 0;
+    }
+    step_frames++;
+    if (step == 1) {   /* Link deleted: asked again each frame until the manager says he is gone */
+        const uint64_t asked = rc_call(c, RC_FN_DELETE_PLAYER, 1, mgr, 0, 0);
+        const uint64_t gone = rc_call(c, RC_FN_DELETE_DONE, 1, mgr, 0, 0);
+        if (asked & gone & 1) { hos_log("bryblee: transform: Link deleted after %d frames", step_frames); step = 2, step_frames = 0; }
+        else if (step_frames == 300) { hos_log("bryblee: transform: the delete has waited 300 frames; given up"); recomp_store32(NULL, RC_STATE, 0); step = 0; }
+        return;
+    }
+    if (step == 2) {   /* the game's own resident create (SeqExecuteSceneRequestCreateResidentActors' request), Link gone */
+        int child = 1;
+        const uint64_t flags = game_flags_mgr();
+        if (flags) game_flag_bool(flags, 0xcea220d3u, &child);   /* (Sequence_IsChildhood) */
+        if (rc_call(c, RC_FN_RECREATE_RESIDENT, 2, mgr, child ? 1 : 0, 0) & 1) {
+            hos_log("bryblee: transform: the resident create asked after %d frames; the new Link is put back by his update",
+                    step_frames);
+            recomp_store32(NULL, RC_STATE, 0);
+            rc_place_frames = 600;
+            step = 0, cooldown = 20;
+        } else if (step_frames == 300) hos_log("bryblee: transform: the resident create has been refused for 300 frames");
+        return;
+    }
+    if (step == 3) {   /* Link put back where he was (the mod's place set), until it takes or 300 frames pass */
+        if (step_frames == 1) rc_camera(mgr);
+        if (rc_call(c, RC_FN_CREATE_PLAYER, 3, mgr, RC_STATE + 8, RC_STATE + 0x14) & 1) {
+            hos_log("bryblee: transform: Link placed back after %d frames (%s body)", step_frames, rc_body ? "the form's" : "Link's");
+            recomp_store32(NULL, RC_STATE, 0);
+            step = 0, cooldown = 20;
+        } else if (step_frames == 300) {
+            hos_log("bryblee: transform: the place set refused for 300 frames (%s body); Link stays where the game made him",
+                    rc_body ? "the form's" : "Link's");
+            recomp_store32(NULL, RC_STATE, 0);
+            step = 0, cooldown = 20;
+        }
+    }
+}
+
+void hos_hid_tap(const char *presses);   /* (host/nn_hid.c) */
+static void rc_node_done(Ctx *c, uint64_t node) {
+    recomp_store32(c, node + 0x18, 0x80000000u | ((uint32_t)recomp_load32(c, node + 0x18) & 0x3fffffffu));
+}
+static int rc_node_needed(Ctx *c) { return bryblee_body_wanted() != rc_body || recomp_load32(c, RC_STATE); }
+/* The recreate node's run (the sequence's first run, bool input 0: Link's place saved and he is deleted; its second,
+   input 1: he is put back there, made again by the game's resident create between them), as -mm-transform-masks has it */
+static void rc_node_run(Ctx *c, uint64_t node) {
+    const uint64_t in = recomp_load64(c, node + 0x20);
+    const int create = in && recomp_load8(c, in);
+    const uint64_t scene = rc_call(c, RC_FN_NODE_SCENE, 1, node, 0, 0);
+    const uint64_t mgr = scene ? rc_call(c, RC_FN_RESIDENT_MGR, 1, scene, 0, 0) : 0;
+    if (!mgr) { hos_log("bryblee: transform: the node has no resident manager"); rc_node_done(c, node); rc_node_busy = 0; return; }
+    rc_mgr = mgr;
+    rc_node_busy = 1;
+    if (!create) {
+        rc_save_player(mgr);
+        const uint64_t asked = rc_call(c, RC_FN_DELETE_PLAYER, 1, mgr, 0, 0);
+        const uint64_t gone = rc_call(c, RC_FN_DELETE_DONE, 1, mgr, 0, 0);
+        if (!(asked & gone & 1)) return;
+        hos_log("bryblee: transform: (menu close) Link deleted (place saved: %s)", recomp_load32(c, RC_STATE) ? "yes" : "no");
+        rc_node_done(c, node);
+        return;
+    }
+    if (!recomp_load32(c, RC_STATE)) rc_save_player(mgr);
+    if (!recomp_load32(c, RC_STATE)) { hos_log("bryblee: transform: (menu close) no saved place"); rc_node_done(c, node); rc_node_busy = 0; return; }
+    rc_camera(mgr);
+    if (!(rc_call(c, RC_FN_CREATE_PLAYER, 3, mgr, RC_STATE + 8, RC_STATE + 0x14) & 1)) return;
+    recomp_store32(c, RC_STATE, 0);
+    hos_log("bryblee: transform: (menu close) Link made again (%s body)", rc_body ? "the form's" : "Link's");
+    rc_node_done(c, node);
+    rc_node_busy = 0;
+}
+/* player.recreateEnter (entry; the function is an empty ret after it, SeqExecuteWaitInitializeEventMgr's in this build):
+   the scene's manager noted; while the body differs from the one asked for, the node is ours */
+int hos_site_player_recreate_enter(Ctx *A64_NOESC c) {
+    const uint64_t node = c->x[0];
+    const uint64_t scene = rc_call(c, RC_FN_NODE_SCENE, 1, node, 0, 0);
+    const uint64_t mgr = scene ? rc_call(c, RC_FN_RESIDENT_MGR, 1, scene, 0, 0) : 0;
+    if (mgr && mgr != rc_mgr) { rc_mgr = mgr; hos_log("bryblee: transform: the scene's resident manager noted"); }
+    if (!rc_node_needed(c)) return 0;
+    recomp_store32(c, node + 0x18, (uint32_t)recomp_load32(c, node + 0x18) & 0x3fffffffu);
+    rc_node_run(c, node);
+    return 0;
+}
+/* player.recreateUpdate (entry, can_return): ours while a rebuild is needed, else the game's own update */
+int hos_site_player_recreate_update(Ctx *A64_NOESC c) {
+    const uint64_t node = c->x[0];
+    if (!rc_node_needed(c)) return 0;
+    if (((uint32_t)recomp_load32(c, node + 0x18) >> 30) != 2) rc_node_run(c, node);
+    return 1;
+}
+/* player.residentScene (entry): the scene the resident-actor manager is asked for, noted */
+int hos_site_player_resident_scene(Ctx *A64_NOESC c) {
+    if (c->x[0]) rc_scene = c->x[0];
     return 0;
 }
