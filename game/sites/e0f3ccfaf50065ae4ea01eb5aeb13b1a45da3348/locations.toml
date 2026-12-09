@@ -1602,89 +1602,6 @@ function = "f_80965170"
 signature_offset = 0
 signature = "b9405008 7100411f 5400028b f9402c08 f9403d00"
 
-# Bryblee Souls: the AssignableItem enum readers (its hash table at 0x83f163c0, its names at 0x83f0ac60 + offsets at +0x250).
-[[site]]
-name = "souls.hashLookup"
-function = "f_82d833b0"
-signature_offset = 0
-signature = "528006ca 90000009/9f00001f 910f0129 2a1f03e8"
-
-[[site]]
-name = "souls.fieldParse"
-function = "f_82d82fe0"
-signature_offset = 0
-signature = "d503237f d10083ff a9017bfd 910043fd 39403028 71034d1f 54000001/ff00001f b940082a f9400408 528006cc"
-
-[[site]]
-name = "souls.nameCopy"
-function = "f_82d83200"
-signature_offset = 0
-signature = "f9400409 aa0103e8 90000001/9f00001f 91350c21 b9400129 11000529 7100d93f"
-
-[[site]]
-name = "souls.itemNameA"
-function = "f_80424b80"
-offset = 0x1d8
-signature_offset = 0x0
-signature = "f95de009 b4000009/ff00001f d503237f d10143ff a9027bfd"
-guards = [{ offset = 0x1b4, signature = "7100d91f 54000008/ff00001f 90000009/9f00001f 91318129 8b284928 b9425108 8b080129 7100011f 9a89b000" }]
-
-[[site]]
-name = "souls.itemNameB"
-function = "f_805b2b20"
-offset = 0x6c
-signature_offset = 0x48
-signature = "7100d95f 54000008/ff00001f 9000000b/9f00001f 9131816b 8b2a496a b942514a 8b0a016b 7100015f 9a8bb108 910183ea"
-guards = [{ offset = 0x48, signature = "7100d95f 54000008/ff00001f 9000000b/9f00001f 9131816b 8b2a496a b942514a 8b0a016b 7100015f 9a8bb108" }]
-
-[[site]]
-name = "souls.itemNameC"
-function = "f_809d38c0"
-offset = 0x84
-signature_offset = 0x60
-signature = "7100d91f 54000008/ff00001f 90000009/9f00001f 91318129 8b284928 b9425108 8b080129 7100011f 9a89b000 2a1f03e1 94000000/fc000000 5286a6e3"
-guards = [{ offset = 0x60, signature = "7100d91f 54000008/ff00001f 90000009/9f00001f 91318129 8b284928 b9425108 8b080129 7100011f 9a89b000" }]
-
-[[site]]
-name = "souls.itemNameD"
-function = "f_80a8e0d0"
-offset = 0x534
-signature_offset = 0x508
-signature = "7100d91f 54000008/ff00001f 90000009/9f00001f 91318129 8b284928 b9425108 8b080129 7100011f 90000008/9f00001f"
-guards = [{ offset = 0x508, signature = "7100d91f 54000008/ff00001f 90000009/9f00001f 91318129 8b284928 b9425108 8b080129 7100011f 90000008/9f00001f 91350d08 9a89b101" }]
-
-[[site]]
-name = "souls.itemNameE"
-function = "f_80a945f0"
-offset = 0x64
-signature_offset = 0x40
-signature = "7100d95f 54000008/ff00001f 9000000b/9f00001f 9131816b 8b2a496a b942514a 8b0a016b 7100015f 9a8bb108 9100a3ea"
-guards = [{ offset = 0x40, signature = "7100d95f 54000008/ff00001f 9000000b/9f00001f 9131816b 8b2a496a b942514a 8b0a016b 7100015f 9a8bb108" }]
-
-[[site]]
-name = "souls.itemNameF"
-function = "f_80a97000"
-offset = 0x1dc
-signature_offset = 0x0
-signature = "d503237f d10143ff a9027bfd a90357f6 a9044ff4 910083fd 90000008/9f00001f 910aa108"
-guards = [{ offset = 0x1b8, signature = "7100d91f 54000008/ff00001f 90000009/9f00001f 91318129 8b284928 b9425108 8b080129 7100011f 9a89b000" }]
-
-[[site]]
-name = "souls.itemNameG"
-function = "f_833c4c10"
-offset = 0xe0
-signature_offset = 0xbc
-signature = "7100dabf 54000008/ff00001f 90000008/9f00001f 91318108 8b354909 b9425129 8b090108 7100013f 9a88b063"
-guards = [{ offset = 0xbc, signature = "7100dabf 54000008/ff00001f 90000008/9f00001f 91318108 8b354909 b9425129 8b090108 7100013f 9a88b063" }]
-
-[[site]]
-name = "souls.itemNameH"
-function = "f_833c4c10"
-offset = 0x248
-signature_offset = 0x224
-signature = "7100dabf 54000008/ff00001f 90000008/9f00001f 91318108 8b354909 b9425129 8b090108 7100013f 9a88b042"
-guards = [{ offset = 0x224, signature = "7100dabf 54000008/ff00001f 90000008/9f00001f 91318108 8b354909 b9425129 8b090108 7100013f 9a88b042" }]
-
 # Bryblee Souls (SP2.2S diagnosis): the pouch's add (f_8112d570): its entry, and its return.
 [[site]]
 name = "souls.pouchAdd"
@@ -1779,3 +1696,131 @@ offset = 0x118
 signature_offset = 0
 signature = "d503237f a9ba7bfd a9016ffc a90267fa 910003fd a9035ff8 a90457f6 a9054ff4 d14007ff d12cc3ff"
 guards = [{ offset = 0x118, signature = "360002a0 b9449a68" }]
+
+# Bryblee Soul forms (animation trace): the AS command play (f_802222a0, entry) and every lookup of a skeletal clip by name
+# in an actor's animation archives (resource +0x60, the clip dictionary): each site is the bl to strlen of the name (x0).
+[[site]]
+name = "anim.asPlay"
+function = "f_802222a0"
+signature_offset = 0
+signature = "d503237f d10203ff a9047bfd f9002bf7 a90657f6 a9074ff4 910103fd f9400001"
+
+[[site]]
+name = "anim.clipFindA"
+function = "f_80946d50"
+offset = 0x4c
+signature_offset = 0
+signature = "d503237f a9bb7bfd f9000bf9 a9025ff8 a90357f6 a9044ff4 910003fd aa0803f3 12800008"
+guards = [{ offset = 0x4c, signature = "94cc6c51 2a0003e2" }]
+
+[[site]]
+name = "anim.clipFindB"
+function = "f_80754100"
+offset = 0x280
+signature_offset = 0
+signature = "d503237f d10483ff 6d083bef 6d0933ed 6d0a2beb 6d0b23e9 a90c7bfd a90d6ffc a90e67fa a90f5ff8 a91057f6 a9114ff4 910303fd f9400014"
+guards = [{ offset = 0x280, signature = "94d436d8 2a0003e2" }]
+
+[[site]]
+name = "anim.clipFindC"
+function = "f_80754100"
+offset = 0x658
+signature_offset = 0
+signature = "d503237f d10483ff 6d083bef 6d0933ed 6d0a2beb 6d0b23e9 a90c7bfd a90d6ffc a90e67fa a90f5ff8 a91057f6 a9114ff4 910303fd f9400014"
+guards = [{ offset = 0x658, signature = "94d435e2 2a0003e2" }]
+
+[[site]]
+name = "anim.clipFindD"
+function = "f_80942740"
+offset = 0x50
+signature_offset = 0
+signature = "d503237f d10143ff a9017bfd a9025ff8 a90357f6 a9044ff4 910043fd f9400408 f9402109"
+guards = [{ offset = 0x50, signature = "94cc7dd4 2a0003e2" }]
+
+[[site]]
+name = "anim.clipFindE"
+function = "f_80af9a00"
+offset = 0x68
+signature_offset = 0
+signature = "d503237f d101c3ff a9017bfd f90013fb a90367fa a9045ff8 a90557f6 a9064ff4 910043fd f9400408 f9402113"
+guards = [{ offset = 0x68, signature = "94c5a11e 2a0003e2" }]
+
+[[site]]
+name = "anim.clipFindF"
+function = "f_82df2fd0"
+offset = 0x2990
+signature_offset = 0
+signature = "d503237f 6db63bef 6d0133ed 6d022beb 6d0323e9 a9047bfd 910103fd a9056ffc a90667fa a9075ff8 a90857f6 a9094ff4 d10703ff f9400c15"
+guards = [{ offset = 0x2990, signature = "9439b160 2a0003e2" }]
+
+[[site]]
+name = "anim.clipFindG"
+function = "f_82df2fd0"
+offset = 0x2e3c
+signature_offset = 0
+signature = "d503237f 6db63bef 6d0133ed 6d022beb 6d0323e9 a9047bfd 910103fd a9056ffc a90667fa a9075ff8 a90857f6 a9094ff4 d10703ff f9400c15"
+guards = [{ offset = 0x2e3c, signature = "9439b035 2a0003e2" }]
+
+[[site]]
+name = "anim.clipFindH"
+function = "f_82df2fd0"
+offset = 0x34b8
+signature_offset = 0
+signature = "d503237f 6db63bef 6d0133ed 6d022beb 6d0323e9 a9047bfd 910103fd a9056ffc a90667fa a9075ff8 a90857f6 a9094ff4 d10703ff f9400c15"
+guards = [{ offset = 0x34b8, signature = "9439ae96 2a0003e2" }]
+
+[[site]]
+name = "anim.clipFindI"
+function = "f_82df2fd0"
+offset = 0x35e8
+signature_offset = 0
+signature = "d503237f 6db63bef 6d0133ed 6d022beb 6d0323e9 a9047bfd 910103fd a9056ffc a90667fa a9075ff8 a90857f6 a9094ff4 d10703ff f9400c15"
+guards = [{ offset = 0x35e8, signature = "9439ae4a 2a0003e2" }]
+
+[[site]]
+name = "anim.clipFindJ"
+function = "f_82df2fd0"
+offset = 0x4350
+signature_offset = 0
+signature = "d503237f 6db63bef 6d0133ed 6d022beb 6d0323e9 a9047bfd 910103fd a9056ffc a90667fa a9075ff8 a90857f6 a9094ff4 d10703ff f9400c15"
+guards = [{ offset = 0x4350, signature = "9439aaf0 2a0003e2" }]
+
+[[site]]
+name = "anim.clipFindK"
+function = "f_82df2fd0"
+offset = 0x48a4
+signature_offset = 0
+signature = "d503237f 6db63bef 6d0133ed 6d022beb 6d0323e9 a9047bfd 910103fd a9056ffc a90667fa a9075ff8 a90857f6 a9094ff4 d10703ff f9400c15"
+guards = [{ offset = 0x48a4, signature = "9439a99b 2a0003e2" }]
+
+[[site]]
+name = "anim.clipFindL"
+function = "f_82df2fd0"
+offset = 0x5110
+signature_offset = 0
+signature = "d503237f 6db63bef 6d0133ed 6d022beb 6d0323e9 a9047bfd 910103fd a9056ffc a90667fa a9075ff8 a90857f6 a9094ff4 d10703ff f9400c15"
+guards = [{ offset = 0x5110, signature = "9439a780 2a0003e2" }]
+
+[[site]]
+name = "anim.clipFindM"
+function = "f_83b39600"
+offset = 0x124
+signature_offset = 0
+signature = "d503237f d10243ff 6d0223e9 a9037bfd a9046ffc a90567fa a9065ff8 a90757f6 a9084ff4 9100c3fd f9402033"
+guards = [{ offset = 0x124, signature = "9404a1ef 2a0003e2" }]
+
+[[site]]
+name = "anim.clipFindN"
+function = "f_82edc700"
+offset = 0x404
+signature_offset = 0
+signature = "d503237f a9ba7bfd a9016ffc a90267fa 910003fd a9035ff8 a90457f6 a9054ff4 d1400bff d121c3ff"
+guards = [{ offset = 0x404, signature = "943614f7 2a0003e2" }]
+
+[[site]]
+name = "anim.clipFindO"
+function = "f_82ee0270"
+offset = 0xa74
+signature_offset = 0
+signature = "d503237f 6db923e9 a9017bfd a9026ffc 910043fd a90367fa a9045ff8 a90557f6 a9064ff4 d1400fff"
+guards = [{ offset = 0xa74, signature = "9436047f aa0003fb" }]

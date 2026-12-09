@@ -231,6 +231,7 @@ class MouseNativeTests(unittest.TestCase):
         self.assertFalse(x.can_return)   # (the update runs on: the hook only looks)
         self.assertEqual(engine_fn(x), "hos_site_mouse_camera")
         hands(CC, [(x, "int hos_site_mouse_camera(", (reg(0),))],
+              "void hos_bryblee_transform_tick(Ctx *c) { (void)c; }   /* (Bryblee's, not what the site hands) */\n"
               "void hos_mouse_camera(uint64_t cam) { calls++, got[0] = cam; }\n")
 
     def test_turns_the_player_camera(self):

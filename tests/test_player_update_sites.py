@@ -33,6 +33,7 @@ SITES = (
     ("player.flightRotation", "f_806d2530", 0x94, "hos_site_flight_rotation", "x1:ptr:matrix", (3, CTX, reg(0), reg(1))),
 )
 STUBS = r"""
+void hos_bryblee_note_player(Ctx *c, uint64_t actor) { (void)c, (void)actor; }   /* (Bryblee's, not what the site hands) */
 void hos_oot_lift_player(Ctx *c, uint64_t actor) { calls++, got[0] = 1, got[1] = (uint64_t)(uintptr_t)c, got[2] = actor; }
 void hos_oot_flight_pose(Ctx *c, uint64_t actor, uint64_t matrix) {
     calls++, got[0] = 2, got[1] = (uint64_t)(uintptr_t)c, got[2] = actor, got[3] = matrix;

@@ -796,6 +796,63 @@ static int bryblee_worn_now(void) {
     if (mgr && game_flag_bool(mgr, 0xc27c80fbu, &worn)) return worn != 0;
     return hos_bryblee_state() == BRYBLEE_STATE_BASE;
 }
+/* The Soul last chosen in Quick Select (souls.rowTrace, below), and its form's body: the Souls that have one
+   (work/Souls-staging gen_items.py --soul-body: Model/Player_Child_Soul_<id>.Player_Child.bfres, the creature's model
+   renamed Player_Child). Any other Soul is the Bryblee body. */
+static char souls_chosen[48];
+static const char *const souls_with_body[] = {"Stalfos"};
+static int souls_body_of(const char *item, char *out, size_t cap) {
+    if (strncmp(item, "Item_Soul_", 10)) return 0;
+    for (size_t i = 0; i < sizeof souls_with_body / sizeof souls_with_body[0]; i++)
+        if (!strcmp(item + 10, souls_with_body[i])) return snprintf(out, cap, "Player_Child_Soul_%s", souls_with_body[i]) < (int)cap;
+    return 0;
+}
+/* While the form's body is asked for, the worn mask's model is the empty default head under the mask's model name
+   (Model/Bryblee_MaskHidden.Armor_Child_Mask_Amiibo2.bfres, gen_items.py --mask-hidden): the mask is hidden in a form */
+static int mask_path_swap(Ctx *c, uint64_t text, const char *path, const char *where) {
+    const int want = bryblee_body_wanted();
+    static int seen;
+    if (seen < 8) { seen++; hos_log("bryblee: mask model path (%s, %s): %s", where, want ? "hidden" : "shown", path); }
+    if (!want) return 0;
+    char out[128];
+    if ((size_t)snprintf(out, sizeof out, "Model/Bryblee_MaskHidden%s", path + 30) >= 127) return 0;
+    for (size_t i = 0;; i++) {
+        recomp_store8_sp(c, text + i, (uint8_t)out[i]);
+        if (!out[i]) break;
+    }
+    hos_log("bryblee: mask hidden (%s): %s -> %s", where, path, out);
+    return 0;
+}
+/* While the form's body is asked for, Link's swords, shields and sheaths are drawn from copies whose bones are all marked
+   not visible (Model/Bryblee_Hidden_<project>.<fmdb>.bfres, gen_items.py --hide-gear): the gear stays (its actors, hit
+   boxes and bones), only unseen; the form's own weapons are part of its body */
+static const char *const gear_hidden[] = {"Weapon_Sword_Kokiri", "Weapon_Shield_Deku", "Weapon_Shield_Hylian",
+                                          "Weapon_Sheath_Kokiri", "Weapon_Sword_Master", "Weapon_Sheath_Master",
+                                          "Weapon_Shield_Mirror", "Weapon_Sword_Biggoron", "Weapon_Sheath_Biggoron"};
+static int gear_path_swap(Ctx *c, uint64_t text, const char *path, const char *where) {
+    static int off = -1;   /* (HOS_BRYBLEE_HIDE_GEAR=0: the gear is shown in a form, to tell its part in a fault) */
+    if (off < 0) { const char *e = getenv("HOS_BRYBLEE_HIDE_GEAR"); off = e && !strcmp(e, "0"); }
+    const int want = bryblee_body_wanted() && !off;
+    static int seen;
+    if (seen < 12) { seen++; hos_log("bryblee: gear model path (%s, %s): %s", where, want ? "hidden" : "shown", path); }
+    if (!want) return 0;
+    const char *dot = strchr(path + 6, '.');
+    if (!dot) return 0;
+    const size_t len = (size_t)(dot - path - 6);
+    int known = 0;
+    for (size_t i = 0; i < sizeof gear_hidden / sizeof gear_hidden[0] && !known; i++)
+        known = strlen(gear_hidden[i]) == len && !strncmp(path + 6, gear_hidden[i], len) && !strncmp(dot + 1, gear_hidden[i], len) &&
+                !strcmp(dot + 1 + len, ".bfres");
+    if (!known) return 0;
+    char out[128];
+    if ((size_t)snprintf(out, sizeof out, "Model/Bryblee_Hidden_%s", path + 6) >= 127) return 0;
+    for (size_t i = 0;; i++) {
+        recomp_store8_sp(c, text + i, (uint8_t)out[i]);
+        if (!out[i]) break;
+    }
+    hos_log("bryblee: gear hidden (%s): %s -> %s", where, path, out);
+    return 0;
+}
 static int model_path_swap(Ctx *c, uint64_t string_object, const char *where, int *calls) {
     const uint64_t text = recomp_load64(c, string_object);
     (void)calls;
@@ -805,6 +862,8 @@ static int model_path_swap(Ctx *c, uint64_t string_object, const char *where, in
     for (; n + 1 < sizeof path; n++)
         if (!(path[n] = (char)recomp_load8(c, text + n))) break;
     path[n] = 0;
+    if (!strncmp(path, "Model/Armor_Child_Mask_Amiibo2.Armor_Child_Mask_Amiibo2.bfres", 61)) return mask_path_swap(c, text, path, where);
+    if (!strncmp(path, "Model/Weapon_", 13)) return gear_path_swap(c, text, path, where);
     if (strncmp(path, "Model/Player_", 13)) return 0;
     static int seen;
     if (seen < 8) { seen++; hos_log("bryblee: model path (%s, %s): %s", where, bryblee_body_wanted() ? "Bryblee body" : "Link body", path); }
@@ -821,7 +880,10 @@ static int model_path_swap(Ctx *c, uint64_t string_object, const char *where, in
     const HosBrybleeModelRoute route = hos_bryblee_route_model(project, rest, true);
     if (!route.substituted) return 0;
     char out[160];
-    if ((size_t)snprintf(out, sizeof out, "Model/%s%s", route.project_name, rest) >= 127) return 0;
+    const char *body = route.project_name;
+    char soul_body[64];
+    if (!strcmp(project, "Player_Child") && souls_body_of(souls_chosen, soul_body, sizeof soul_body)) body = soul_body;
+    if ((size_t)snprintf(out, sizeof out, "Model/%s%s", body, rest) >= 127) return 0;
     for (size_t i = 0;; i++) {
         recomp_store8_sp(c, text + i, (uint8_t)out[i]);
         if (!out[i]) break;
@@ -964,147 +1026,9 @@ static void rc_put_back(Ctx *c, uint64_t actor) {
                                         rc_place[0], rc_place[1], rc_place[2], now[0], now[1], now[2]);
 }
 
-/* ---- Bryblee Souls: the AssignableItem enum past the game's 55 names ----------------------------------------------
-   The game's code knows AssignableItem by two compiled tables: the 55 names' hashes at 0x83f163c0 (binary-searched,
-   f_82d833b0 and inline in f_82d82fe0) and the names themselves at 0x83f0ac60 (u32 offsets at +0x250, read inline
-   wherever a value is turned back into its name, behind a bound of 0x36 on the index = value + 1). The Souls
-   (GameDataList's Soul_<id> values, work/Souls-staging) take the indexes from 55 on: a Soul's hash looks up to its index,
-   a field naming one reads as its value, and each inline name read past the table gets the Soul's name in place of the
-   empty string it would leave. Names live in guest memory (hos_sys_alloc), written once. */
-#define SOULS_FIRST_INDEX 55   /* (the game's names are indexes 0..54: Empty is 0, value -1) */
-static const char *const souls_names[] = {
-    "Soul_Armos", "Soul_Anubis", "Soul_BabyDodongo", "Soul_Bari", "Soul_Biri", "Soul_Beamos", \
-    "Soul_Bubble", "Soul_DekuBaba", "Soul_Dinolfos", "Soul_Dodongo", "Soul_Floormaster", "Soul_Wallmaster", \
-    "Soul_FlyingPot", "Soul_FlyingTile", "Soul_FalseDoor", "Soul_Freezard", "Soul_Gibdo", "Soul_GohmaLarva", \
-    "Soul_Guay", "Soul_Keese", "Soul_Leever", "Soul_LikeLike", "Soul_Moblin", "Soul_GreatMoblin", \
-    "Soul_Octorok", "Soul_Peahat", "Soul_Poe", "Soul_BigPoe", "Soul_PoeSharp", "Soul_PoeFlat", \
-    "Soul_ReDead", "Soul_DekuScrub", "Soul_MadScrub", "Soul_BusinessScrub", "Soul_Shabom", "Soul_ShellBlade", \
-    "Soul_SkullKid", "Soul_Skulltula", "Soul_GoldSkulltula", "Soul_Skullwalltula", "Soul_Spike", "Soul_Stalchild", \
-    "Soul_Stalfos", "Soul_Stinger", "Soul_Tailpasaran", "Soul_Tektite", "Soul_Tentacle", "Soul_TorchSlug", \
-    "Soul_Wolfos", "Soul_BigOcto", "Soul_DarkLink", "Soul_DeadHand", "Soul_FlareDancer", "Soul_GerudoThief", \
-    "Soul_IronKnuckle", "Soul_Lizalfos", "Soul_PoeMeg", "Soul_PoeJo", "Soul_PoeBeth", "Soul_PoeAmy", \
-    "Soul_Gohma", "Soul_KingDodongo", "Soul_Barinade", "Soul_PhantomGanon", "Soul_Volvagia", "Soul_Morpha", \
-    "Soul_BongoBongo", "Soul_Kotake", "Soul_Koume", "Soul_Twinrova", "Soul_Ganondorf", "Soul_Ganon",
-};
-#define SOULS_COUNT ((int)(sizeof souls_names / sizeof souls_names[0]))
-static uint32_t souls_hash[SOULS_COUNT];
-static int souls_hash_ready;
-static uint64_t souls_guest_names;   /* (the names, NUL-separated, in guest memory; 0 until written) */
-
-static void souls_hashes(void) {
-    if (__atomic_load_n(&souls_hash_ready, __ATOMIC_ACQUIRE)) return;
-    for (int k = 0; k < SOULS_COUNT; k++) souls_hash[k] = game_flag_hash(souls_names[k], strlen(souls_names[k]));
-    __atomic_store_n(&souls_hash_ready, 1, __ATOMIC_RELEASE);   /* (two threads at once write the same values) */
-}
-/* The Soul a name hash is, or -1 */
-static int souls_by_hash(uint32_t h) {
-    souls_hashes();
-    for (int k = 0; k < SOULS_COUNT; k++) if (souls_hash[k] == h) return k;
-    return -1;
-}
-/* The Soul an index (value + 1) is, or -1 */
-static int souls_by_index(uint32_t index) {
-    return index >= SOULS_FIRST_INDEX && index < (uint32_t)(SOULS_FIRST_INDEX + SOULS_COUNT) ? (int)(index - SOULS_FIRST_INDEX) : -1;
-}
-/* A Soul's name in guest memory (all written the first time one is needed), or 0. A name's place follows from the names
-   alone, so a thread that lost the race to write them finds the same offsets in the winner's copy. */
-static uint64_t souls_guest_name(Ctx *c, int k) {
-    uint64_t base = __atomic_load_n(&souls_guest_names, __ATOMIC_ACQUIRE);
-    if (!base) {
-        size_t size = 0;
-        for (int i = 0; i < SOULS_COUNT; i++) size += strlen(souls_names[i]) + 1;
-        const uint64_t fresh = hos_sys_alloc(size, 16);
-        if (!fresh) return 0;
-        uint64_t p = fresh;
-        for (int i = 0; i < SOULS_COUNT; i++)
-            for (const char *s = souls_names[i];; s++) { recomp_store8(c, p++, (uint8_t)*s); if (!*s) break; }
-        uint64_t none = 0;
-        if (__atomic_compare_exchange_n(&souls_guest_names, &none, fresh, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
-            base = fresh;
-            hos_log("bryblee: souls: %d Soul names written at %#llx (indexes %d..%d)", SOULS_COUNT, (unsigned long long)fresh,
-                    SOULS_FIRST_INDEX, SOULS_FIRST_INDEX + SOULS_COUNT - 1);
-        } else base = none;
-    }
-    uint64_t at = 0;
-    for (int i = 0; i < k; i++) at += strlen(souls_names[i]) + 1;
-    return base + at;
-}
-/* (SP2.2S diagnosis: how often each Soul hook is reached at all, Soul or not; logged by souls_test_report) */
-enum { SOULS_SEEN_LOOKUP, SOULS_SEEN_FIELD, SOULS_SEEN_COPY, SOULS_SEEN_NAMES, SOULS_SEEN_COUNT };
-static uint32_t souls_seen[SOULS_SEEN_COUNT + 8];
-#define SOULS_SEEN(i) __atomic_add_fetch(&souls_seen[i], 1, __ATOMIC_RELAXED)
-static void souls_note(const char *what, int k, uint64_t a, uint64_t b) {
-    static int said;
-    if (said < 40) { said++; hos_log("bryblee: souls: %s %s (%#llx %#llx)", what, souls_names[k], (unsigned long long)a, (unsigned long long)b); }
-}
-
-/* souls.hashLookup (f_82d833b0 entry, can_return): a Soul's hash answers its index */
-int hos_site_souls_hash_lookup(Ctx *A64_NOESC c) {
-    SOULS_SEEN(SOULS_SEEN_LOOKUP);
-    const int k = souls_by_hash((uint32_t)c->x[0]);
-    if (k < 0) return 0;
-    souls_note("hash looked up:", k, c->x[0], (uint64_t)(SOULS_FIRST_INDEX + k));
-    c->x[0] = (uint64_t)(SOULS_FIRST_INDEX + k);
-    return 1;
-}
-/* souls.fieldParse (f_82d82fe0 entry, can_return): a field holding a Soul's hash (a UInt or Int node) reads as its value;
-   a String node goes on to the game's own code, whose hash lookup is souls.hashLookup */
-int hos_site_souls_field_parse(Ctx *A64_NOESC c) {
-    SOULS_SEEN(SOULS_SEEN_FIELD);
-    const uint64_t node = c->x[1];
-    if (!node) return 0;
-    const uint32_t type = (uint32_t)recomp_load8(c, node + 0xc);
-    if (type != 0xd3 && type != 0xd1) return 0;
-    const int k = souls_by_hash((uint32_t)recomp_load32(c, node + 8));
-    if (k < 0) return 0;
-    const uint64_t out = recomp_load64(c, c->x[0] + 8);
-    if (!out) return 0;
-    recomp_store32(c, out, (uint32_t)(SOULS_FIRST_INDEX + k - 1));
-    souls_note("field read as", k, node, out);
-    c->x[0] = 1;
-    return 1;
-}
-/* souls.nameCopy (f_82d83200 entry, can_return): a Soul value's name copied into the fixed string, as the game copies its
-   own (cut to the capacity less one, then a NUL) */
-int hos_site_souls_name_copy(Ctx *A64_NOESC c) {
-    SOULS_SEEN(SOULS_SEEN_COPY);
-    const uint64_t value_at = recomp_load64(c, c->x[0] + 8);
-    if (!value_at) return 0;
-    const int k = souls_by_index((uint32_t)recomp_load32(c, value_at) + 1u);
-    if (k < 0) return 0;
-    const uint64_t buf = recomp_load64(c, c->x[1]);
-    const uint32_t cap = (uint32_t)recomp_load32(c, c->x[1] + 8);
-    if (!buf || !cap) return 1;
-    size_t n = strlen(souls_names[k]);
-    if (n > cap - 1) n = cap - 1;
-    for (size_t i = 0; i < n; i++) recomp_store8(c, buf + i, (uint8_t)souls_names[k][i]);
-    recomp_store8(c, buf + n, 0);
-    souls_note("name copied:", k, buf, cap);
-    return 1;
-}
-/* souls.itemNameA..H (before the instruction after each inline name read): past the table the game leaves the empty
-   string in the name register with the index untouched (its bound's branch skips the read); a Soul's index there gets
-   the Soul's name. (On the read's own path the index register holds a name offset and the name is not empty.) */
-static void souls_item_name(Ctx *c, int index_reg, int name_reg, const char *site) {
-    SOULS_SEEN(SOULS_SEEN_COUNT + (site[sizeof "souls.itemName" - 1] - 'A') % 8);
-    const int k = souls_by_index((uint32_t)c->x[index_reg]);
-    if (k < 0 || !c->x[name_reg] || recomp_load8(c, c->x[name_reg]) != 0) return;
-    const uint64_t name = souls_guest_name(c, k);
-    if (!name) return;
-    c->x[name_reg] = name;
-    souls_note(site, k, (uint64_t)index_reg, name);
-}
-#define SOULS_ITEM_NAME_SITE(l, ir, nr, site) \
-    int hos_site_souls_item_name_##l(Ctx *A64_NOESC c) { souls_item_name(c, ir, nr, site); return 0; }
-SOULS_ITEM_NAME_SITE(a, 8, 0, "souls.itemNameA")   /* f_80424b80 + 0x1d8 */
-SOULS_ITEM_NAME_SITE(b, 10, 8, "souls.itemNameB")   /* f_805b2b20 + 0x6c */
-SOULS_ITEM_NAME_SITE(c, 8, 0, "souls.itemNameC")   /* f_809d38c0 + 0x84 */
-SOULS_ITEM_NAME_SITE(d, 8, 1, "souls.itemNameD")   /* f_80a8e0d0 + 0x534 */
-SOULS_ITEM_NAME_SITE(e, 10, 8, "souls.itemNameE")   /* f_80a945f0 + 0x64 */
-SOULS_ITEM_NAME_SITE(f, 8, 0, "souls.itemNameF")   /* f_80a97000 + 0x1dc */
-SOULS_ITEM_NAME_SITE(g, 21, 3, "souls.itemNameG")   /* f_833c4c10 + 0xe0 */
-SOULS_ITEM_NAME_SITE(h, 21, 2, "souls.itemNameH")   /* f_833c4c10 + 0x248 */
-
+/* ---- Bryblee Souls ------------------------------------------------------------------------------------------------
+   The Souls are pouch items sharing one item type the game never uses (SOULS_CARRIER, below), so the game's own code handles
+   them; each is a candidate of a pause-menu/Quick Select slot (UI/Pouch/PouchTable, work/Souls-staging gen_items.py). */
 /* souls.pouchAdd / souls.pouchAddDone (SP2.2S diagnosis): the pouch's own add, entry and return, logged for Souls (the
    name is noted per thread at the entry, so the return knows whose answer it is) */
 static _Thread_local char souls_adding[64];
@@ -1220,7 +1144,6 @@ static int souls_is_soul(const char *name) { return !strncmp(name, "Item_Soul_",
 
 /* The Soul last chosen in Quick Select: its row is looked up from f_833e98f0 (0x833e9a50) as it is chosen (SP2.2S trace:
    one lookup there before each ZR, the Soul then in hand) */
-static char souls_chosen[48];
 int hos_site_souls_row_trace(Ctx *A64_NOESC c) {
     souls_trace(c, "row", c->x[0]);
     if (c->x[30] == 0x833e9a50ULL) {
@@ -1255,7 +1178,7 @@ int hos_site_souls_list_keep(Ctx *A64_NOESC c) { souls_keep_only(c, souls_list_n
 
 /* The Souls share one item type the game never uses (as the 48 bottle contents share BottleA): every Soul item's
    AssignableItem is SOULS_CARRIER (work/Souls-staging gen_items.py --carrier), so the game's own code handles them.
-   (The Soul_<id> enum hooks above stay for the new-type route; they never fire with a carrier.) */
+ */
 #define SOULS_CARRIER "SheikahWarp"
 /* Whether a Soul is in Link's hand (PlayerStatus.AssignableItem.Child, as hos_bryblee_assigned_item reads it) */
 static int souls_in_hand(void) {
@@ -1272,7 +1195,7 @@ static int souls_pouch_count(Ctx *c, const char *name) {
     const uint64_t manager = recomp_load64(c, 0x84e98e28ULL);
     if (!manager || !game_has(0x805b63e0ULL) || strlen(name) >= 0x60) return -1;
     const uint64_t frame = (c->x[31] - 0x80) & ~0xfULL;
-    memcpy(A64_PTR(frame + 0x10), name, strlen(name) + 1);
+    hos_guest_copy(frame + 0x10, name, strlen(name) + 1);
     recomp_store64_sp(c, frame, frame + 0x10);
     uint64_t n;
     souls_self_call = 1;
@@ -1288,8 +1211,8 @@ static int souls_pouch_add(Ctx *c, const char *name) {
         !recomp_load64(c, state_singleton) || !recomp_load64(c, 0x84eb6888ULL) || !recomp_load64(c, 0x84e8c060ULL) ||
         strlen(name) >= 0x60) return -1;
     const uint64_t event = (c->x[31] - 0xe0) & ~0xfULL;
-    memset(A64_PTR(event), 0, 0xe0);
-    memcpy(A64_PTR(event + 0x80), name, strlen(name) + 1);
+    hos_guest_fill(event, 0, 0xe0);
+    hos_guest_copy(event + 0x80, name, strlen(name) + 1);
     recomp_store64_sp(c, event + 0x20, event + 0x60);
     recomp_store64_sp(c, event + 0x30, event + 0x70);
     recomp_store64_sp(c, event + 0x38, event + 0x68);
@@ -1328,9 +1251,8 @@ static void souls_test_report(Ctx *c) {
         const size_t at = strlen(held);
         snprintf(held + at, sizeof held - at, "%s%s %d", i ? ", " : "", names[i], souls_pouch_count(c, names[i]));
     }
-    hos_log("bryblee: souls: report %d: held: %s; Link's item #%08x (%s); hooks reached: hashLookup %u, fieldParse %u, nameCopy %u",
-            reports, n ? held : "(no test Souls)", hos_bryblee_assigned_item(), souls_in_hand() ? "a Soul" : "not a Soul",
-            souls_seen[SOULS_SEEN_LOOKUP], souls_seen[SOULS_SEEN_FIELD], souls_seen[SOULS_SEEN_COPY]);
+    hos_log("bryblee: souls: report %d: held: %s; Link's item #%08x (%s)", reports, n ? held : "(no test Souls)",
+            hos_bryblee_assigned_item(), souls_in_hand() ? "a Soul" : "not a Soul");
 }
 static void souls_test_grant(Ctx *c) {
     static int done;
@@ -1530,3 +1452,112 @@ int hos_site_player_resident_scene(Ctx *A64_NOESC c) {
     if (c->x[0]) rc_scene = c->x[0];
     return 0;
 }
+
+
+/* Bryblee Soul forms, animation trace (HOS_ANIM_TRACE=1: every actor; =player: only actors whose first animation archive is
+   Player_*): the AS commands played (anim.asPlay, f_802222a0) and the skeletal clips looked up by name in the animation
+   archives (anim.clipFindA..O: the bl to strlen inside each lookup, x0 the name; the archive holder's resource +0x10, its
+   name at resource +0x20). Each (name, site, archive) is logged once, at most 4000 lines. */
+static int anim_trace_mode(void) {
+    static int mode = -1;
+    if (mode < 0) {
+        const char *e = getenv("HOS_ANIM_TRACE");
+        mode = !e || !*e || !strcmp(e, "0") ? 0 : !strcmp(e, "player") ? 2 : 1;
+    }
+    return mode;
+}
+static size_t anim_cstr(uint64_t p, char *out, size_t cap) {
+    size_t n = 0;
+    for (; n + 1 < cap; n++) {
+        const char *q = p >= 0x100000 ? hos_guest_range(p + n, 1) : NULL;
+        if (!q || !(out[n] = *q)) break;
+        if ((unsigned char)out[n] < 0x20 || (unsigned char)out[n] > 0x7e) { n = 0; break; }
+    }
+    out[n] = 0;
+    return n;
+}
+static uint64_t anim_u64(uint64_t p) {
+    uint64_t v = 0;
+    const void *q = p >= 0x100000 ? hos_guest_range(p, 8) : NULL;
+    if (q) memcpy(&v, q, 8);
+    return v;
+}
+/* A resource's name ([res + 0x20] points at a u16 length, then the characters) */
+static size_t anim_res_name(uint64_t res, char *out, size_t cap) {
+    out[0] = 0;
+    const uint64_t s = anim_u64(res + 0x20);
+    return s ? anim_cstr(s + 2, out, cap) : 0;
+}
+/* The first animation archive of an actor (actor +0x270 -> +0x8 -> +0x18 -> +0x40: the archive set, +0xd8 count, +0xe0 array) */
+static size_t anim_actor_archive(uint64_t actor, char *out, size_t cap) {
+    out[0] = 0;
+    uint64_t p = anim_u64(actor + 0x270);
+    if (p) p = anim_u64(p + 0x8);
+    if (p) p = anim_u64(p + 0x18);
+    if (p) p = anim_u64(p + 0x40);
+    if (!p) return 0;
+    const uint64_t arr = anim_u64(p + 0xe0), holder = arr ? anim_u64(arr) : 0;
+    return holder ? anim_res_name(anim_u64(holder + 0x10), out, cap) : 0;
+}
+#define ANIM_TRACE_SLOTS 8192
+static uint64_t anim_trace_keys[ANIM_TRACE_SLOTS];
+static unsigned anim_trace_logged;
+static volatile int anim_trace_lock;
+static int anim_trace_fresh(const char *a, const char *b, const char *c) {
+    uint64_t key = (uint64_t)game_flag_hash(a, strlen(a)) << 32 ^ game_flag_hash(b, strlen(b)) ^ (uint64_t)game_flag_hash(c, strlen(c)) << 11;
+    if (!key) key = 1;
+    int fresh = 0;
+    while (__atomic_test_and_set(&anim_trace_lock, __ATOMIC_ACQUIRE)) {}
+    if (anim_trace_logged < 4000)
+        for (uint32_t i = (uint32_t)(key * 0x9e3779b97f4a7c15ULL >> 51), k = 0; k < ANIM_TRACE_SLOTS; k++, i = (i + 1) % ANIM_TRACE_SLOTS) {
+            if (anim_trace_keys[i] == key) break;
+            if (!anim_trace_keys[i]) { anim_trace_keys[i] = key; fresh = 1; anim_trace_logged++; break; }
+        }
+    __atomic_clear(&anim_trace_lock, __ATOMIC_RELEASE);
+    return fresh;
+}
+static void anim_trace_find(Ctx *c, const char *site, uint64_t holder) {
+    const int mode = anim_trace_mode();
+    if (!mode) return;
+    char name[80], arch[80];
+    if (!anim_cstr(c->x[0], name, sizeof name)) return;
+    arch[0] = 0;
+    if (holder) anim_res_name(anim_u64(holder + 0x10), arch, sizeof arch);
+    if (mode == 2 && strncmp(arch, "Player_", 7)) return;
+    if (anim_trace_fresh(name, site, arch))
+        hos_log("bryblee: anim: clip \"%s\" site %s archive %s from %#llx t=%llu", name, site, arch[0] ? arch : "?",
+                (unsigned long long)c->x[30], souls_trace_tick);
+}
+int hos_site_anim_as_play(Ctx *A64_NOESC c) {
+    const int mode = anim_trace_mode();
+    if (!mode) return 0;
+    const uint64_t req = c->x[0], actor = anim_u64(req);
+    char name[80], arch[80];
+    if (!actor || !anim_cstr(anim_u64(req + 8), name, sizeof name)) return 0;
+    anim_actor_archive(actor, arch, sizeof arch);
+    if (mode == 2 && strncmp(arch, "Player_", 7)) return 0;
+    uint32_t slot = 0;
+    const void *q = hos_guest_range(req + 0x10, 4);
+    if (q) memcpy(&slot, q, 4);
+    char where[24];
+    snprintf(where, sizeof where, "as%u", slot);
+    if (anim_trace_fresh(name, where, arch))
+        hos_log("bryblee: anim: command \"%s\" slot %u actor %#llx (%s) from %#llx t=%llu", name, slot, (unsigned long long)actor,
+                arch[0] ? arch : "?", (unsigned long long)c->x[30], souls_trace_tick);
+    return 0;
+}
+int hos_site_anim_clip_find_a(Ctx *A64_NOESC c) { anim_trace_find(c, "A", c->x[24]); return 0; }
+int hos_site_anim_clip_find_b(Ctx *A64_NOESC c) { anim_trace_find(c, "B", c->x[20]); return 0; }
+int hos_site_anim_clip_find_c(Ctx *A64_NOESC c) { anim_trace_find(c, "C", c->x[20]); return 0; }
+int hos_site_anim_clip_find_d(Ctx *A64_NOESC c) { anim_trace_find(c, "D", c->x[23]); return 0; }
+int hos_site_anim_clip_find_e(Ctx *A64_NOESC c) { anim_trace_find(c, "E", c->x[26]); return 0; }
+int hos_site_anim_clip_find_f(Ctx *A64_NOESC c) { anim_trace_find(c, "F", c->x[20]); return 0; }
+int hos_site_anim_clip_find_g(Ctx *A64_NOESC c) { anim_trace_find(c, "G", c->x[20]); return 0; }
+int hos_site_anim_clip_find_h(Ctx *A64_NOESC c) { anim_trace_find(c, "H", c->x[20]); return 0; }
+int hos_site_anim_clip_find_i(Ctx *A64_NOESC c) { anim_trace_find(c, "I", c->x[20]); return 0; }
+int hos_site_anim_clip_find_j(Ctx *A64_NOESC c) { anim_trace_find(c, "J", c->x[20]); return 0; }
+int hos_site_anim_clip_find_k(Ctx *A64_NOESC c) { anim_trace_find(c, "K", c->x[20]); return 0; }
+int hos_site_anim_clip_find_l(Ctx *A64_NOESC c) { anim_trace_find(c, "L", c->x[20]); return 0; }
+int hos_site_anim_clip_find_m(Ctx *A64_NOESC c) { anim_trace_find(c, "M", c->x[20]); return 0; }
+int hos_site_anim_clip_find_n(Ctx *A64_NOESC c) { anim_trace_find(c, "N", c->x[19]); return 0; }
+int hos_site_anim_clip_find_o(Ctx *A64_NOESC c) { anim_trace_find(c, "O", 0); return 0; }

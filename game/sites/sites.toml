@@ -1529,98 +1529,6 @@ shape = "data"
 thread = "worker"
 args = ["x0:ptr:scene"]
 
-# Bryblee Souls: the AssignableItem enum (55 names in the game) extended with Soul_<id> values, index 55 up (game/oot_sites.c).
-[[site]]
-name = "souls.hashLookup"
-doc = "An AssignableItem name hash is looked up (w0 the hash): f_82d833b0 answers its index (value + 1) or -1. A callback that answers non-zero has set x0 itself"
-at = "entry"
-can_return = true
-shape = "data"
-thread = "worker"
-args = ["w0:u32:hash"]
-
-[[site]]
-name = "souls.fieldParse"
-doc = "An AssignableItem field is read from a BYML node (x0 the field, its value pointer at [x0 + 8]; x1 the node, type byte at +0xc, value at +8). A callback that answers non-zero has stored the value and set x0"
-at = "entry"
-can_return = true
-shape = "data"
-thread = "worker"
-args = ["x0:ptr:field", "x1:ptr:node"]
-
-[[site]]
-name = "souls.nameCopy"
-doc = "An AssignableItem value's name is copied into a fixed string (x0 the field, its value at [[x0 + 8]]; x1 the string: buffer at +0, capacity at +8). A callback that answers non-zero has copied it"
-at = "entry"
-can_return = true
-shape = "data"
-thread = "worker"
-args = ["x0:ptr:field", "x1:ptr:string"]
-
-[[site]]
-name = "souls.itemNameA"
-doc = "An AssignableItem value's name has been picked by the game's inline table read in f_80424b80 (w8 the index, value + 1; x0 the name, the empty string past the table)"
-at = "before"
-shape = "data"
-thread = "worker"
-args = ["w8:u32:index", "x0:ptr:name"]
-
-[[site]]
-name = "souls.itemNameB"
-doc = "An AssignableItem value's name has been picked by the game's inline table read in f_805b2b20 (w10 the index, value + 1; x8 the name, the empty string past the table)"
-at = "before"
-shape = "data"
-thread = "worker"
-args = ["w10:u32:index", "x8:ptr:name"]
-
-[[site]]
-name = "souls.itemNameC"
-doc = "An AssignableItem value's name has been picked by the game's inline table read in f_809d38c0 (w8 the index, value + 1; x0 the name, the empty string past the table)"
-at = "before"
-shape = "data"
-thread = "worker"
-args = ["w8:u32:index", "x0:ptr:name"]
-
-[[site]]
-name = "souls.itemNameD"
-doc = "An AssignableItem value's name has been picked by the game's inline table read in f_80a8e0d0 (w8 the index, value + 1; x1 the name, the empty string past the table)"
-at = "before"
-shape = "data"
-thread = "worker"
-args = ["w8:u32:index", "x1:ptr:name"]
-
-[[site]]
-name = "souls.itemNameE"
-doc = "An AssignableItem value's name has been picked by the game's inline table read in f_80a945f0 (w10 the index, value + 1; x8 the name, the empty string past the table)"
-at = "before"
-shape = "data"
-thread = "worker"
-args = ["w10:u32:index", "x8:ptr:name"]
-
-[[site]]
-name = "souls.itemNameF"
-doc = "An AssignableItem value's name has been picked by the game's inline table read in f_80a97000 (w8 the index, value + 1; x0 the name, the empty string past the table)"
-at = "before"
-shape = "data"
-thread = "worker"
-args = ["w8:u32:index", "x0:ptr:name"]
-
-[[site]]
-name = "souls.itemNameG"
-doc = "An AssignableItem value's name has been picked by the game's inline table read in f_833c4c10 (w21 the index, value + 1; x3 the name, the empty string past the table)"
-at = "before"
-shape = "data"
-thread = "worker"
-args = ["w21:u32:index", "x3:ptr:name"]
-
-[[site]]
-name = "souls.itemNameH"
-doc = "An AssignableItem value's name has been picked by the game's inline table read in f_833c4c10 (w21 the index, value + 1; x2 the name, the empty string past the table)"
-at = "before"
-shape = "data"
-thread = "worker"
-args = ["w21:u32:index", "x2:ptr:name"]
-
 # Bryblee Souls (SP2.2S diagnosis): the pouch's own add (f_8112d570, what OneShotAddOrRemovePouchContent calls), logged for Souls.
 [[site]]
 name = "souls.pouchAdd"
@@ -1721,3 +1629,132 @@ at = "before"
 shape = "data"
 thread = "worker"
 args = ["x0:u64:keep"]
+
+# Bryblee Soul forms (animation trace, HOS_ANIM_TRACE=1 or =player): which clips the game looks up by name.
+[[site]]
+name = "anim.asPlay"
+doc = "An AS command is played (f_802222a0: x0 the request: +0 the actor, +8 the command's name, +0x10 the slot)"
+at = "entry"
+shape = "event"
+thread = "worker"
+args = ["x0:ptr:request"]
+
+[[site]]
+name = "anim.clipFindA"
+doc = "A skeletal clip is about to be looked up by name in an animation archive (f_80946d50: the bl to strlen; x0 the name, x24 the archive holder)"
+at = "before"
+shape = "event"
+thread = "worker"
+args = ["x0:ptr:name", "x24:ptr:holder"]
+
+[[site]]
+name = "anim.clipFindB"
+doc = "A skeletal clip is about to be looked up by name in an animation archive (f_80754100: the bl to strlen; x0 the name, x20 the archive holder)"
+at = "before"
+shape = "event"
+thread = "worker"
+args = ["x0:ptr:name", "x20:ptr:holder"]
+
+[[site]]
+name = "anim.clipFindC"
+doc = "A skeletal clip is about to be looked up by name in an animation archive (f_80754100: the bl to strlen; x0 the name, x20 the archive holder)"
+at = "before"
+shape = "event"
+thread = "worker"
+args = ["x0:ptr:name", "x20:ptr:holder"]
+
+[[site]]
+name = "anim.clipFindD"
+doc = "A skeletal clip is about to be looked up by name in an animation archive (f_80942740: the bl to strlen; x0 the name, x23 the archive holder)"
+at = "before"
+shape = "event"
+thread = "worker"
+args = ["x0:ptr:name", "x23:ptr:holder"]
+
+[[site]]
+name = "anim.clipFindE"
+doc = "A skeletal clip is about to be looked up by name in an animation archive (f_80af9a00: the bl to strlen; x0 the name, x26 the archive holder)"
+at = "before"
+shape = "event"
+thread = "worker"
+args = ["x0:ptr:name", "x26:ptr:holder"]
+
+[[site]]
+name = "anim.clipFindF"
+doc = "A skeletal clip is about to be looked up by name in an animation archive (f_82df2fd0: the bl to strlen; x0 the name, x20 the archive holder)"
+at = "before"
+shape = "event"
+thread = "worker"
+args = ["x0:ptr:name", "x20:ptr:holder"]
+
+[[site]]
+name = "anim.clipFindG"
+doc = "A skeletal clip is about to be looked up by name in an animation archive (f_82df2fd0: the bl to strlen; x0 the name, x20 the archive holder)"
+at = "before"
+shape = "event"
+thread = "worker"
+args = ["x0:ptr:name", "x20:ptr:holder"]
+
+[[site]]
+name = "anim.clipFindH"
+doc = "A skeletal clip is about to be looked up by name in an animation archive (f_82df2fd0: the bl to strlen; x0 the name, x20 the archive holder)"
+at = "before"
+shape = "event"
+thread = "worker"
+args = ["x0:ptr:name", "x20:ptr:holder"]
+
+[[site]]
+name = "anim.clipFindI"
+doc = "A skeletal clip is about to be looked up by name in an animation archive (f_82df2fd0: the bl to strlen; x0 the name, x20 the archive holder)"
+at = "before"
+shape = "event"
+thread = "worker"
+args = ["x0:ptr:name", "x20:ptr:holder"]
+
+[[site]]
+name = "anim.clipFindJ"
+doc = "A skeletal clip is about to be looked up by name in an animation archive (f_82df2fd0: the bl to strlen; x0 the name, x20 the archive holder)"
+at = "before"
+shape = "event"
+thread = "worker"
+args = ["x0:ptr:name", "x20:ptr:holder"]
+
+[[site]]
+name = "anim.clipFindK"
+doc = "A skeletal clip is about to be looked up by name in an animation archive (f_82df2fd0: the bl to strlen; x0 the name, x20 the archive holder)"
+at = "before"
+shape = "event"
+thread = "worker"
+args = ["x0:ptr:name", "x20:ptr:holder"]
+
+[[site]]
+name = "anim.clipFindL"
+doc = "A skeletal clip is about to be looked up by name in an animation archive (f_82df2fd0: the bl to strlen; x0 the name, x20 the archive holder)"
+at = "before"
+shape = "event"
+thread = "worker"
+args = ["x0:ptr:name", "x20:ptr:holder"]
+
+[[site]]
+name = "anim.clipFindM"
+doc = "A skeletal clip is about to be looked up by name in an animation archive (f_83b39600: the bl to strlen; x0 the name, x20 the archive holder)"
+at = "before"
+shape = "event"
+thread = "worker"
+args = ["x0:ptr:name", "x20:ptr:holder"]
+
+[[site]]
+name = "anim.clipFindN"
+doc = "A skeletal clip is about to be looked up by name in an animation archive (f_82edc700: the bl to strlen; x0 the name, x19 the archive holder)"
+at = "before"
+shape = "event"
+thread = "worker"
+args = ["x0:ptr:name", "x19:ptr:holder"]
+
+[[site]]
+name = "anim.clipFindO"
+doc = "A skeletal clip is about to be looked up by name in an animation archive (f_82ee0270: the bl to strlen; x0 the name)"
+at = "before"
+shape = "event"
+thread = "worker"
+args = ["x0:ptr:name"]
