@@ -4,6 +4,7 @@
 #include "game_host.h"   /* (what the host gives the game: host/game_host.h) */
 #include "sites.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "bryblee.h"
 #include "bryblee_presentation.h"
@@ -963,6 +964,389 @@ static void rc_put_back(Ctx *c, uint64_t actor) {
                                         rc_place[0], rc_place[1], rc_place[2], now[0], now[1], now[2]);
 }
 
+/* ---- Bryblee Souls: the AssignableItem enum past the game's 55 names ----------------------------------------------
+   The game's code knows AssignableItem by two compiled tables: the 55 names' hashes at 0x83f163c0 (binary-searched,
+   f_82d833b0 and inline in f_82d82fe0) and the names themselves at 0x83f0ac60 (u32 offsets at +0x250, read inline
+   wherever a value is turned back into its name, behind a bound of 0x36 on the index = value + 1). The Souls
+   (GameDataList's Soul_<id> values, work/Souls-staging) take the indexes from 55 on: a Soul's hash looks up to its index,
+   a field naming one reads as its value, and each inline name read past the table gets the Soul's name in place of the
+   empty string it would leave. Names live in guest memory (hos_sys_alloc), written once. */
+#define SOULS_FIRST_INDEX 55   /* (the game's names are indexes 0..54: Empty is 0, value -1) */
+static const char *const souls_names[] = {
+    "Soul_Armos", "Soul_Anubis", "Soul_BabyDodongo", "Soul_Bari", "Soul_Biri", "Soul_Beamos", \
+    "Soul_Bubble", "Soul_DekuBaba", "Soul_Dinolfos", "Soul_Dodongo", "Soul_Floormaster", "Soul_Wallmaster", \
+    "Soul_FlyingPot", "Soul_FlyingTile", "Soul_FalseDoor", "Soul_Freezard", "Soul_Gibdo", "Soul_GohmaLarva", \
+    "Soul_Guay", "Soul_Keese", "Soul_Leever", "Soul_LikeLike", "Soul_Moblin", "Soul_GreatMoblin", \
+    "Soul_Octorok", "Soul_Peahat", "Soul_Poe", "Soul_BigPoe", "Soul_PoeSharp", "Soul_PoeFlat", \
+    "Soul_ReDead", "Soul_DekuScrub", "Soul_MadScrub", "Soul_BusinessScrub", "Soul_Shabom", "Soul_ShellBlade", \
+    "Soul_SkullKid", "Soul_Skulltula", "Soul_GoldSkulltula", "Soul_Skullwalltula", "Soul_Spike", "Soul_Stalchild", \
+    "Soul_Stalfos", "Soul_Stinger", "Soul_Tailpasaran", "Soul_Tektite", "Soul_Tentacle", "Soul_TorchSlug", \
+    "Soul_Wolfos", "Soul_BigOcto", "Soul_DarkLink", "Soul_DeadHand", "Soul_FlareDancer", "Soul_GerudoThief", \
+    "Soul_IronKnuckle", "Soul_Lizalfos", "Soul_PoeMeg", "Soul_PoeJo", "Soul_PoeBeth", "Soul_PoeAmy", \
+    "Soul_Gohma", "Soul_KingDodongo", "Soul_Barinade", "Soul_PhantomGanon", "Soul_Volvagia", "Soul_Morpha", \
+    "Soul_BongoBongo", "Soul_Kotake", "Soul_Koume", "Soul_Twinrova", "Soul_Ganondorf", "Soul_Ganon",
+};
+#define SOULS_COUNT ((int)(sizeof souls_names / sizeof souls_names[0]))
+static uint32_t souls_hash[SOULS_COUNT];
+static int souls_hash_ready;
+static uint64_t souls_guest_names;   /* (the names, NUL-separated, in guest memory; 0 until written) */
+
+static void souls_hashes(void) {
+    if (__atomic_load_n(&souls_hash_ready, __ATOMIC_ACQUIRE)) return;
+    for (int k = 0; k < SOULS_COUNT; k++) souls_hash[k] = game_flag_hash(souls_names[k], strlen(souls_names[k]));
+    __atomic_store_n(&souls_hash_ready, 1, __ATOMIC_RELEASE);   /* (two threads at once write the same values) */
+}
+/* The Soul a name hash is, or -1 */
+static int souls_by_hash(uint32_t h) {
+    souls_hashes();
+    for (int k = 0; k < SOULS_COUNT; k++) if (souls_hash[k] == h) return k;
+    return -1;
+}
+/* The Soul an index (value + 1) is, or -1 */
+static int souls_by_index(uint32_t index) {
+    return index >= SOULS_FIRST_INDEX && index < (uint32_t)(SOULS_FIRST_INDEX + SOULS_COUNT) ? (int)(index - SOULS_FIRST_INDEX) : -1;
+}
+/* A Soul's name in guest memory (all written the first time one is needed), or 0. A name's place follows from the names
+   alone, so a thread that lost the race to write them finds the same offsets in the winner's copy. */
+static uint64_t souls_guest_name(Ctx *c, int k) {
+    uint64_t base = __atomic_load_n(&souls_guest_names, __ATOMIC_ACQUIRE);
+    if (!base) {
+        size_t size = 0;
+        for (int i = 0; i < SOULS_COUNT; i++) size += strlen(souls_names[i]) + 1;
+        const uint64_t fresh = hos_sys_alloc(size, 16);
+        if (!fresh) return 0;
+        uint64_t p = fresh;
+        for (int i = 0; i < SOULS_COUNT; i++)
+            for (const char *s = souls_names[i];; s++) { recomp_store8(c, p++, (uint8_t)*s); if (!*s) break; }
+        uint64_t none = 0;
+        if (__atomic_compare_exchange_n(&souls_guest_names, &none, fresh, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+            base = fresh;
+            hos_log("bryblee: souls: %d Soul names written at %#llx (indexes %d..%d)", SOULS_COUNT, (unsigned long long)fresh,
+                    SOULS_FIRST_INDEX, SOULS_FIRST_INDEX + SOULS_COUNT - 1);
+        } else base = none;
+    }
+    uint64_t at = 0;
+    for (int i = 0; i < k; i++) at += strlen(souls_names[i]) + 1;
+    return base + at;
+}
+/* (SP2.2S diagnosis: how often each Soul hook is reached at all, Soul or not; logged by souls_test_report) */
+enum { SOULS_SEEN_LOOKUP, SOULS_SEEN_FIELD, SOULS_SEEN_COPY, SOULS_SEEN_NAMES, SOULS_SEEN_COUNT };
+static uint32_t souls_seen[SOULS_SEEN_COUNT + 8];
+#define SOULS_SEEN(i) __atomic_add_fetch(&souls_seen[i], 1, __ATOMIC_RELAXED)
+static void souls_note(const char *what, int k, uint64_t a, uint64_t b) {
+    static int said;
+    if (said < 40) { said++; hos_log("bryblee: souls: %s %s (%#llx %#llx)", what, souls_names[k], (unsigned long long)a, (unsigned long long)b); }
+}
+
+/* souls.hashLookup (f_82d833b0 entry, can_return): a Soul's hash answers its index */
+int hos_site_souls_hash_lookup(Ctx *A64_NOESC c) {
+    SOULS_SEEN(SOULS_SEEN_LOOKUP);
+    const int k = souls_by_hash((uint32_t)c->x[0]);
+    if (k < 0) return 0;
+    souls_note("hash looked up:", k, c->x[0], (uint64_t)(SOULS_FIRST_INDEX + k));
+    c->x[0] = (uint64_t)(SOULS_FIRST_INDEX + k);
+    return 1;
+}
+/* souls.fieldParse (f_82d82fe0 entry, can_return): a field holding a Soul's hash (a UInt or Int node) reads as its value;
+   a String node goes on to the game's own code, whose hash lookup is souls.hashLookup */
+int hos_site_souls_field_parse(Ctx *A64_NOESC c) {
+    SOULS_SEEN(SOULS_SEEN_FIELD);
+    const uint64_t node = c->x[1];
+    if (!node) return 0;
+    const uint32_t type = (uint32_t)recomp_load8(c, node + 0xc);
+    if (type != 0xd3 && type != 0xd1) return 0;
+    const int k = souls_by_hash((uint32_t)recomp_load32(c, node + 8));
+    if (k < 0) return 0;
+    const uint64_t out = recomp_load64(c, c->x[0] + 8);
+    if (!out) return 0;
+    recomp_store32(c, out, (uint32_t)(SOULS_FIRST_INDEX + k - 1));
+    souls_note("field read as", k, node, out);
+    c->x[0] = 1;
+    return 1;
+}
+/* souls.nameCopy (f_82d83200 entry, can_return): a Soul value's name copied into the fixed string, as the game copies its
+   own (cut to the capacity less one, then a NUL) */
+int hos_site_souls_name_copy(Ctx *A64_NOESC c) {
+    SOULS_SEEN(SOULS_SEEN_COPY);
+    const uint64_t value_at = recomp_load64(c, c->x[0] + 8);
+    if (!value_at) return 0;
+    const int k = souls_by_index((uint32_t)recomp_load32(c, value_at) + 1u);
+    if (k < 0) return 0;
+    const uint64_t buf = recomp_load64(c, c->x[1]);
+    const uint32_t cap = (uint32_t)recomp_load32(c, c->x[1] + 8);
+    if (!buf || !cap) return 1;
+    size_t n = strlen(souls_names[k]);
+    if (n > cap - 1) n = cap - 1;
+    for (size_t i = 0; i < n; i++) recomp_store8(c, buf + i, (uint8_t)souls_names[k][i]);
+    recomp_store8(c, buf + n, 0);
+    souls_note("name copied:", k, buf, cap);
+    return 1;
+}
+/* souls.itemNameA..H (before the instruction after each inline name read): past the table the game leaves the empty
+   string in the name register with the index untouched (its bound's branch skips the read); a Soul's index there gets
+   the Soul's name. (On the read's own path the index register holds a name offset and the name is not empty.) */
+static void souls_item_name(Ctx *c, int index_reg, int name_reg, const char *site) {
+    SOULS_SEEN(SOULS_SEEN_COUNT + (site[sizeof "souls.itemName" - 1] - 'A') % 8);
+    const int k = souls_by_index((uint32_t)c->x[index_reg]);
+    if (k < 0 || !c->x[name_reg] || recomp_load8(c, c->x[name_reg]) != 0) return;
+    const uint64_t name = souls_guest_name(c, k);
+    if (!name) return;
+    c->x[name_reg] = name;
+    souls_note(site, k, (uint64_t)index_reg, name);
+}
+#define SOULS_ITEM_NAME_SITE(l, ir, nr, site) \
+    int hos_site_souls_item_name_##l(Ctx *A64_NOESC c) { souls_item_name(c, ir, nr, site); return 0; }
+SOULS_ITEM_NAME_SITE(a, 8, 0, "souls.itemNameA")   /* f_80424b80 + 0x1d8 */
+SOULS_ITEM_NAME_SITE(b, 10, 8, "souls.itemNameB")   /* f_805b2b20 + 0x6c */
+SOULS_ITEM_NAME_SITE(c, 8, 0, "souls.itemNameC")   /* f_809d38c0 + 0x84 */
+SOULS_ITEM_NAME_SITE(d, 8, 1, "souls.itemNameD")   /* f_80a8e0d0 + 0x534 */
+SOULS_ITEM_NAME_SITE(e, 10, 8, "souls.itemNameE")   /* f_80a945f0 + 0x64 */
+SOULS_ITEM_NAME_SITE(f, 8, 0, "souls.itemNameF")   /* f_80a97000 + 0x1dc */
+SOULS_ITEM_NAME_SITE(g, 21, 3, "souls.itemNameG")   /* f_833c4c10 + 0xe0 */
+SOULS_ITEM_NAME_SITE(h, 21, 2, "souls.itemNameH")   /* f_833c4c10 + 0x248 */
+
+/* souls.pouchAdd / souls.pouchAddDone (SP2.2S diagnosis): the pouch's own add, entry and return, logged for Souls (the
+   name is noted per thread at the entry, so the return knows whose answer it is) */
+static _Thread_local char souls_adding[64];
+int hos_site_souls_pouch_add(Ctx *A64_NOESC c) {
+    souls_adding[0] = 0;
+    const uint64_t text = c->x[1] ? recomp_load64(c, c->x[1]) : 0;
+    if (!text) return 0;
+    char name[64];
+    size_t n = 0;
+    for (; n + 1 < sizeof name; n++) if (!(name[n] = (char)recomp_load8(c, text + n))) break;
+    name[n] = 0;
+    if (!strstr(name, "Soul_")) return 0;
+    memcpy(souls_adding, name, n + 1);
+    hos_log("bryblee: souls: pouch add asked: %s count %d (w3 %u, x4 %#llx, w5 %u, w6 %u, w7 %u)", name, (int)c->x[2],
+            (unsigned)c->x[3], (unsigned long long)c->x[4], (unsigned)c->x[5], (unsigned)c->x[6], (unsigned)c->x[7]);
+    return 0;
+}
+/* souls.addProbeA..D (SP2.2S diagnosis): which of the pouch add's ways to answer 0 a Soul takes (only during a Soul's add) */
+static void souls_probe_text(Ctx *c, uint64_t string_object, char *out, size_t cap) {
+    const uint64_t text = recomp_load64(c, string_object);
+    size_t n = 0;
+    if (text) for (; n + 1 < cap; n++) if (!(out[n] = (char)recomp_load8(c, text + n))) break;
+    out[n] = 0;
+}
+int hos_site_souls_add_probe_a(Ctx *A64_NOESC c) {
+    (void)c;
+    if (souls_adding[0]) hos_log("bryblee: souls: probe A (%s): gave up early, the hand-item path", souls_adding);
+    return 0;
+}
+int hos_site_souls_add_probe_b(Ctx *A64_NOESC c) {
+    if (!souls_adding[0]) return 0;
+    char name[96];
+    souls_probe_text(c, c->x[31] + 0x1a8, name, sizeof name);
+    hos_log("bryblee: souls: probe B (%s): PouchActorInfo row of \"%s\": %s", souls_adding, name, c->x[0] ? "found" : "NONE (answers 0)");
+    return 0;
+}
+int hos_site_souls_add_probe_c(Ctx *A64_NOESC c) {
+    if (!souls_adding[0]) return 0;
+    char name[96];
+    souls_probe_text(c, c->x[31] + 0x98, name, sizeof name);
+    hos_log("bryblee: souls: probe C (%s): looking up \"%s\" (hash %08x) in the pouch map", souls_adding, name,
+            game_flag_hash(name, strlen(name)));
+    return 0;
+}
+int hos_site_souls_add_probe_d(Ctx *A64_NOESC c) {
+    (void)c;
+    if (souls_adding[0]) hos_log("bryblee: souls: probe D (%s): not in the pouch map or GameData: answers 0", souls_adding);
+    return 0;
+}
+int hos_site_souls_pouch_add_done(Ctx *A64_NOESC c) {
+    if (souls_adding[0]) hos_log("bryblee: souls: pouch add of %s answered %u", souls_adding, (unsigned)c->x[0]);
+    souls_adding[0] = 0;
+    return 0;
+}
+
+/* souls.countTrace / souls.rowTrace (SP2.2S diagnosis, HOS_SOULS_TRACE=1): the item names the game asks the pouch about,
+   through its count (f_805b63e0: x1 a string object, its text at [x1]) and its PouchActorInfo row lookup (f_805aed10: x0 a
+   string object), each name and caller logged the first time they meet, with the player-frame tick, so the names Quick
+   Select asks about show up as the lines logged when it opens. (Our own count calls are left out.) */
+static _Thread_local int souls_self_call;
+static volatile unsigned long long souls_trace_tick;
+#define SOULS_TRACE_SLOTS 2048
+static uint64_t souls_trace_keys[SOULS_TRACE_SLOTS];
+static int souls_trace_logged, souls_trace_lock;
+static int souls_trace_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HOS_SOULS_TRACE"); on = e && *e && strcmp(e, "0"); }
+    return on;
+}
+static void souls_trace(Ctx *c, const char *what, uint64_t string_object) {
+    if (souls_self_call || !souls_trace_on() || souls_trace_logged >= 1500) return;
+    uint64_t text = 0;
+    const void *p = string_object >= 0x100000 ? hos_guest_range(string_object, 8) : NULL;
+    if (p) memcpy(&text, p, 8);
+    char name[72];
+    size_t n = 0;
+    for (; n + 1 < sizeof name; n++) {
+        const char *q = text >= 0x100000 ? hos_guest_range(text + n, 1) : NULL;
+        if (!q || !(name[n] = *q)) break;
+        if ((unsigned char)name[n] < 0x20 || (unsigned char)name[n] > 0x7e) { n = 0; break; }
+    }
+    name[n] = 0;
+    if (!n) return;
+    const uint64_t caller = c->x[30];
+    uint64_t key = (uint64_t)game_flag_hash(name, n) << 32 ^ caller ^ (what[0] == 'r' ? 0x8000000000000000ULL : 0);
+    if (!key) key = 1;
+    while (__atomic_test_and_set(&souls_trace_lock, __ATOMIC_ACQUIRE)) {}
+    int fresh = 0;
+    for (uint32_t i = (uint32_t)(key * 0x9e3779b97f4a7c15ULL >> 53), k = 0; k < SOULS_TRACE_SLOTS; k++, i = (i + 1) % SOULS_TRACE_SLOTS) {
+        if (souls_trace_keys[i] == key) break;
+        if (!souls_trace_keys[i]) { souls_trace_keys[i] = key; fresh = 1; souls_trace_logged++; break; }
+    }
+    __atomic_clear(&souls_trace_lock, __ATOMIC_RELEASE);
+    if (fresh) hos_log("bryblee: souls: trace t=%llu %s \"%s\" from %#llx (x2 %#llx, w3 %u)", souls_trace_tick, what, name,
+                       (unsigned long long)caller, (unsigned long long)c->x[2], (unsigned)c->x[3]);
+}
+int hos_site_souls_count_trace(Ctx *A64_NOESC c) { souls_trace(c, "count", c->x[1]); return 0; }
+/* The text of a string object ([obj] its characters) into out: 0 when unreadable, or not printable */
+static size_t souls_text_of(uint64_t string_object, char *out, size_t cap) {
+    uint64_t text = 0;
+    const void *p = string_object >= 0x100000 ? hos_guest_range(string_object, 8) : NULL;
+    if (p) memcpy(&text, p, 8);
+    size_t n = 0;
+    for (; n + 1 < cap; n++) {
+        const char *q = text >= 0x100000 ? hos_guest_range(text + n, 1) : NULL;
+        if (!q || !(out[n] = *q)) break;
+        if ((unsigned char)out[n] < 0x20 || (unsigned char)out[n] > 0x7e) { n = 0; break; }
+    }
+    out[n] = 0;
+    return n;
+}
+static int souls_is_soul(const char *name) { return !strncmp(name, "Item_Soul_", 10) || !strncmp(name, "Pouch_Soul_", 11); }
+
+/* The Soul last chosen in Quick Select: its row is looked up from f_833e98f0 (0x833e9a50) as it is chosen (SP2.2S trace:
+   one lookup there before each ZR, the Soul then in hand) */
+static char souls_chosen[48];
+int hos_site_souls_row_trace(Ctx *A64_NOESC c) {
+    souls_trace(c, "row", c->x[0]);
+    if (c->x[30] == 0x833e9a50ULL) {
+        char name[48];
+        if (souls_text_of(c->x[0], name, sizeof name) && strcmp(name, souls_chosen)) {
+            hos_log("bryblee: souls: Quick Select chose %s (was %s)", name, souls_chosen[0] ? souls_chosen : "nothing");
+            snprintf(souls_chosen, sizeof souls_chosen, "%s", name);
+        }
+    }
+    return 0;
+}
+
+/* Quick Select and the pause menu's item slots (UI/Pouch/PouchTable ItemArray, 24 slots, each a list of candidate items;
+   the Souls are candidates of some of them, work/Souls-staging gen_items.py --slot-map):
+   souls.slotCountName / souls.slotCountDone: a slot picks its first candidate the pouch holds (f_80a8ef20 asks the count,
+     f_805b63e0, of each in turn): while the mask is worn only its Souls count, otherwise only its other items do;
+   souls.listName / souls.listKeep: Quick Select's list (f_80a8e0d0) keeps a slot's item when f_805b6af0 says so: while the
+     mask is worn only Souls are kept, otherwise no Soul is. */
+static _Thread_local char souls_slot_name[64], souls_list_name[64];
+static void souls_keep_only(Ctx *c, const char *name, const char *what) {
+    if (!name[0]) return;
+    const int worn = bryblee_worn_now(), soul = souls_is_soul(name);
+    if (worn == soul || !(uint32_t)c->x[0]) return;
+    static unsigned logged;
+    if (logged < 60) logged++, hos_log("bryblee: souls: %s: %s left out (mask %s)", what, name, worn ? "worn" : "off");
+    c->x[0] = 0;
+}
+int hos_site_souls_slot_count_name(Ctx *A64_NOESC c) { souls_text_of(c->x[1], souls_slot_name, sizeof souls_slot_name); return 0; }
+int hos_site_souls_slot_count_done(Ctx *A64_NOESC c) { souls_keep_only(c, souls_slot_name, "slot"); souls_slot_name[0] = 0; return 0; }
+int hos_site_souls_list_name(Ctx *A64_NOESC c) { souls_text_of(c->x[1], souls_list_name, sizeof souls_list_name); return 0; }
+int hos_site_souls_list_keep(Ctx *A64_NOESC c) { souls_keep_only(c, souls_list_name, "Quick Select"); souls_list_name[0] = 0; return 0; }
+
+/* The Souls share one item type the game never uses (as the 48 bottle contents share BottleA): every Soul item's
+   AssignableItem is SOULS_CARRIER (work/Souls-staging gen_items.py --carrier), so the game's own code handles them.
+   (The Soul_<id> enum hooks above stay for the new-type route; they never fire with a carrier.) */
+#define SOULS_CARRIER "SheikahWarp"
+/* Whether a Soul is in Link's hand (PlayerStatus.AssignableItem.Child, as hos_bryblee_assigned_item reads it) */
+static int souls_in_hand(void) {
+    static uint32_t carrier;
+    if (!carrier) carrier = game_flag_hash(SOULS_CARRIER, strlen(SOULS_CARRIER));
+    const uint32_t h = hos_bryblee_assigned_item();
+    return h && h == carrier;
+}
+
+/* The Souls test (SP2.2S): one Soul given while the mask is worn and Link holds none, the game's own pouch add
+   (OneShotAddOrRemovePouchContent, f_828d4a70) and count (f_805b63e0), as game/oot_tools.c's inventory editor makes
+   them. HOS_SOULS_TEST_GRANT names another (Item_Soul_<id>); "0" gives none. */
+static int souls_pouch_count(Ctx *c, const char *name) {
+    const uint64_t manager = recomp_load64(c, 0x84e98e28ULL);
+    if (!manager || !game_has(0x805b63e0ULL) || strlen(name) >= 0x60) return -1;
+    const uint64_t frame = (c->x[31] - 0x80) & ~0xfULL;
+    memcpy(A64_PTR(frame + 0x10), name, strlen(name) + 1);
+    recomp_store64_sp(c, frame, frame + 0x10);
+    uint64_t n;
+    souls_self_call = 1;
+    const int called = game_call(c, 0x805b63e0ULL, frame, 4, (const uint64_t[]){manager, frame, 0, 0}, &n);
+    souls_self_call = 0;
+    if (!called) return -1;
+    return (int)(int32_t)n;
+}
+static int souls_pouch_add(Ctx *c, const char *name) {
+    const uint64_t pouch_singleton = recomp_load64(c, 0x84c9e0d0ULL);
+    const uint64_t state_singleton = recomp_load64(c, 0x84c9e2a8ULL);
+    if (!game_has(0x828d4a70ULL) || !pouch_singleton || !recomp_load64(c, pouch_singleton) || !state_singleton ||
+        !recomp_load64(c, state_singleton) || !recomp_load64(c, 0x84eb6888ULL) || !recomp_load64(c, 0x84e8c060ULL) ||
+        strlen(name) >= 0x60) return -1;
+    const uint64_t event = (c->x[31] - 0xe0) & ~0xfULL;
+    memset(A64_PTR(event), 0, 0xe0);
+    memcpy(A64_PTR(event + 0x80), name, strlen(name) + 1);
+    recomp_store64_sp(c, event + 0x20, event + 0x60);
+    recomp_store64_sp(c, event + 0x30, event + 0x70);
+    recomp_store64_sp(c, event + 0x38, event + 0x68);
+    recomp_store64_sp(c, event + 0x48, event + 0x74);
+    recomp_store64_sp(c, event + 0x50, event + 0x74);
+    recomp_store64_sp(c, event + 0x60, event + 0x80);
+    recomp_store64_sp(c, event + 0x68, 0x83f0a6d8ULL);   /* (Script) */
+    recomp_store32_sp(c, event + 0x70, 1u);
+    uint64_t ret = 0;
+    if (!game_call(c, 0x828d4a70ULL, event, 1, (const uint64_t[]){event}, &ret)) return -1;
+    return (int)(recomp_load32(c, event + 0x18) >> 30);
+}
+/* The Souls the test gives: HOS_SOULS_TEST_GRANT, comma-separated actor names ("0": none) */
+#define SOULS_TEST_DEFAULT "Item_Soul_Stalfos,Item_Soul_Moblin"
+static int souls_test_names(char names[][48], int cap) {
+    const char *list = getenv("HOS_SOULS_TEST_GRANT");
+    if (!list || !*list) list = SOULS_TEST_DEFAULT;
+    if (!strcmp(list, "0")) return 0;
+    int n = 0;
+    while (*list && n < cap) {
+        const char *end = strchr(list, ',');
+        size_t len = end ? (size_t)(end - list) : strlen(list);
+        if (len && len < 48) { memcpy(names[n], list, len); names[n][len] = 0; n++; }
+        list += len + (end ? 1 : 0);
+    }
+    return n;
+}
+static int souls_test_given;   /* (set once the test grant has run: the reports follow it) */
+static void souls_test_report(Ctx *c) {
+    static int frames, reports;
+    if (!souls_test_given || reports >= 20 || ++frames < 180) return;
+    frames = 0, reports++;
+    char names[4][48], held[160] = "";
+    const int n = souls_test_names(names, 4);
+    for (int i = 0; i < n; i++) {
+        const size_t at = strlen(held);
+        snprintf(held + at, sizeof held - at, "%s%s %d", i ? ", " : "", names[i], souls_pouch_count(c, names[i]));
+    }
+    hos_log("bryblee: souls: report %d: held: %s; Link's item #%08x (%s); hooks reached: hashLookup %u, fieldParse %u, nameCopy %u",
+            reports, n ? held : "(no test Souls)", hos_bryblee_assigned_item(), souls_in_hand() ? "a Soul" : "not a Soul",
+            souls_seen[SOULS_SEEN_LOOKUP], souls_seen[SOULS_SEEN_FIELD], souls_seen[SOULS_SEEN_COPY]);
+}
+static void souls_test_grant(Ctx *c) {
+    static int done;
+    if (done) return;
+    char names[4][48];
+    const int n = souls_test_names(names, 4);
+    if (!n) { done = 1; return; }
+    if (souls_pouch_count(c, names[0]) < 0) return;   /* (the pouch not ready yet: next frame) */
+    done = 1, souls_test_given = 1;
+    for (int i = 0; i < n; i++) {
+        const int held = souls_pouch_count(c, names[i]);
+        if (held > 0) hos_log("bryblee: souls: test: Link already holds %s (%d)", names[i], held);
+        else hos_log("bryblee: souls: test: gave %s (event status %d: 2 done, 3 refused)", names[i], souls_pouch_add(c, names[i]));
+    }
+}
+
 /* player.update's callback, first (Link's update, on a job worker): his actor noted and his updates counted, so the frame
    phase acts only while he is playing (never in the pause menu, whose B closes it); the phase added the first time */
 void hos_bryblee_note_player(Ctx *c, uint64_t actor) {
@@ -994,14 +1378,13 @@ void hos_bryblee_transform_tick(Ctx *c) {
     const int worn = bryblee_worn_now();
 
     if (!worn && rc_transformed) { rc_transformed = 0; hos_log("bryblee: transform: mask off, back to Link"); }
+    if (worn && playing && step == 0) souls_test_grant(c);
+    if (playing) souls_trace_tick++, souls_test_report(c);
     if (playing && step == 0) {
         if ((pressed & RC_PAD_ZR) && worn && !rc_transformed) {
-            /* (the form's item in hand: for now the Deku Nut stands in for the Deku form's own item) */
-            static uint32_t form_item;
-            if (!form_item) form_item = game_flag_hash("DekuNut", 7);
-            const uint32_t in_hand = hos_bryblee_assigned_item();
-            if (in_hand == form_item) { rc_transformed = 1; hos_log("bryblee: transform: ZR with the form's item, to the form"); }
-            else hos_log("bryblee: transform: ZR with item #%08x in hand, not the form's (#%08x): no transform", in_hand, form_item);
+            /* (a Soul in hand: its form; the only body so far is the placeholder, so every Soul takes it) */
+            if (souls_in_hand()) { rc_transformed = 1; hos_log("bryblee: transform: ZR with a Soul in hand (%s): %s, to its form", SOULS_CARRIER, souls_chosen[0] ? souls_chosen : "which one not known"); }
+            else hos_log("bryblee: transform: ZR with item #%08x in hand, not a Soul: no transform", hos_bryblee_assigned_item());
         }
         else if ((pressed & RC_PAD_B) && rc_transformed) { rc_transformed = 0; hos_log("bryblee: transform: B, back to Link"); }
     }

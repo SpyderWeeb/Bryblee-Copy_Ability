@@ -1528,3 +1528,196 @@ at = "entry"
 shape = "data"
 thread = "worker"
 args = ["x0:ptr:scene"]
+
+# Bryblee Souls: the AssignableItem enum (55 names in the game) extended with Soul_<id> values, index 55 up (game/oot_sites.c).
+[[site]]
+name = "souls.hashLookup"
+doc = "An AssignableItem name hash is looked up (w0 the hash): f_82d833b0 answers its index (value + 1) or -1. A callback that answers non-zero has set x0 itself"
+at = "entry"
+can_return = true
+shape = "data"
+thread = "worker"
+args = ["w0:u32:hash"]
+
+[[site]]
+name = "souls.fieldParse"
+doc = "An AssignableItem field is read from a BYML node (x0 the field, its value pointer at [x0 + 8]; x1 the node, type byte at +0xc, value at +8). A callback that answers non-zero has stored the value and set x0"
+at = "entry"
+can_return = true
+shape = "data"
+thread = "worker"
+args = ["x0:ptr:field", "x1:ptr:node"]
+
+[[site]]
+name = "souls.nameCopy"
+doc = "An AssignableItem value's name is copied into a fixed string (x0 the field, its value at [[x0 + 8]]; x1 the string: buffer at +0, capacity at +8). A callback that answers non-zero has copied it"
+at = "entry"
+can_return = true
+shape = "data"
+thread = "worker"
+args = ["x0:ptr:field", "x1:ptr:string"]
+
+[[site]]
+name = "souls.itemNameA"
+doc = "An AssignableItem value's name has been picked by the game's inline table read in f_80424b80 (w8 the index, value + 1; x0 the name, the empty string past the table)"
+at = "before"
+shape = "data"
+thread = "worker"
+args = ["w8:u32:index", "x0:ptr:name"]
+
+[[site]]
+name = "souls.itemNameB"
+doc = "An AssignableItem value's name has been picked by the game's inline table read in f_805b2b20 (w10 the index, value + 1; x8 the name, the empty string past the table)"
+at = "before"
+shape = "data"
+thread = "worker"
+args = ["w10:u32:index", "x8:ptr:name"]
+
+[[site]]
+name = "souls.itemNameC"
+doc = "An AssignableItem value's name has been picked by the game's inline table read in f_809d38c0 (w8 the index, value + 1; x0 the name, the empty string past the table)"
+at = "before"
+shape = "data"
+thread = "worker"
+args = ["w8:u32:index", "x0:ptr:name"]
+
+[[site]]
+name = "souls.itemNameD"
+doc = "An AssignableItem value's name has been picked by the game's inline table read in f_80a8e0d0 (w8 the index, value + 1; x1 the name, the empty string past the table)"
+at = "before"
+shape = "data"
+thread = "worker"
+args = ["w8:u32:index", "x1:ptr:name"]
+
+[[site]]
+name = "souls.itemNameE"
+doc = "An AssignableItem value's name has been picked by the game's inline table read in f_80a945f0 (w10 the index, value + 1; x8 the name, the empty string past the table)"
+at = "before"
+shape = "data"
+thread = "worker"
+args = ["w10:u32:index", "x8:ptr:name"]
+
+[[site]]
+name = "souls.itemNameF"
+doc = "An AssignableItem value's name has been picked by the game's inline table read in f_80a97000 (w8 the index, value + 1; x0 the name, the empty string past the table)"
+at = "before"
+shape = "data"
+thread = "worker"
+args = ["w8:u32:index", "x0:ptr:name"]
+
+[[site]]
+name = "souls.itemNameG"
+doc = "An AssignableItem value's name has been picked by the game's inline table read in f_833c4c10 (w21 the index, value + 1; x3 the name, the empty string past the table)"
+at = "before"
+shape = "data"
+thread = "worker"
+args = ["w21:u32:index", "x3:ptr:name"]
+
+[[site]]
+name = "souls.itemNameH"
+doc = "An AssignableItem value's name has been picked by the game's inline table read in f_833c4c10 (w21 the index, value + 1; x2 the name, the empty string past the table)"
+at = "before"
+shape = "data"
+thread = "worker"
+args = ["w21:u32:index", "x2:ptr:name"]
+
+# Bryblee Souls (SP2.2S diagnosis): the pouch's own add (f_8112d570, what OneShotAddOrRemovePouchContent calls), logged for Souls.
+[[site]]
+name = "souls.pouchAdd"
+doc = "The pouch is asked to add or remove a content (x0 the pouch, x1 the actor name's string: its text at [x1], w2 the count)"
+at = "entry"
+shape = "event"
+thread = "worker"
+args = ["x0:ptr:pouch", "x1:ptr:name", "w2:i32:count"]
+
+[[site]]
+name = "souls.pouchAddDone"
+doc = "The pouch's add or remove has returned (w0 its answer)"
+at = "return"
+shape = "event"
+thread = "worker"
+args = ["w0:u32:answer"]
+
+# Bryblee Souls (SP2.2S diagnosis): probes inside the pouch add (f_8112d570) at the points that can answer 0.
+[[site]]
+name = "souls.addProbeA"
+doc = "Inside the pouch add: the add gives up early (w20 = 0): the hand-item path"
+at = "before"
+shape = "event"
+thread = "worker"
+args = []
+
+[[site]]
+name = "souls.addProbeB"
+doc = "Inside the pouch add: a PouchActorInfo row was looked up by the name at [sp + 0x1a8] (x0 the row, 0 none: the add answers 0)"
+at = "before"
+shape = "event"
+thread = "worker"
+args = ["x0:ptr:row"]
+
+[[site]]
+name = "souls.addProbeC"
+doc = "Inside the pouch add: the name at [sp + 0x98] is about to be hashed and looked up in the pouch map at [pouch + 0x3bb0]"
+at = "before"
+shape = "event"
+thread = "worker"
+args = []
+
+[[site]]
+name = "souls.addProbeD"
+doc = "Inside the pouch add: that lookup (pouch map, then the GameData table) found nothing: the add answers 0"
+at = "before"
+shape = "event"
+thread = "worker"
+args = []
+
+
+# Bryblee Souls (SP2.2S diagnosis): what the game asks the pouch about (Quick Select's item list), HOS_SOULS_TRACE=1.
+[[site]]
+name = "souls.countTrace"
+doc = "The pouch is asked how many of an item it holds (f_805b63e0: x0 the pouch manager, x1 the name's string object)"
+at = "entry"
+shape = "event"
+thread = "worker"
+args = ["x0:ptr:manager", "x1:ptr:name"]
+
+[[site]]
+name = "souls.rowTrace"
+doc = "An item's PouchActorInfo row is looked up (f_805aed10: x0 the name's string object)"
+at = "entry"
+shape = "event"
+thread = "worker"
+args = ["x0:ptr:name"]
+
+# Bryblee Souls: the item slots (UI/Pouch/PouchTable) show Souls only while the mask is worn, and only Souls then.
+[[site]]
+name = "souls.slotCountName"
+doc = "A slot (f_80a8ef20) is about to ask the pouch's count of a candidate (x1 its name's string object)"
+at = "before"
+shape = "event"
+thread = "worker"
+args = ["x1:ptr:name"]
+
+[[site]]
+name = "souls.slotCountDone"
+doc = "The slot has the candidate's count (w0): the callback may make it 0, so the slot passes that candidate by"
+at = "before"
+shape = "data"
+thread = "worker"
+args = ["x0:u64:count"]
+
+[[site]]
+name = "souls.listName"
+doc = "Quick Select's list (f_80a8e0d0) is about to ask f_805b6af0 whether a slot's item goes in (x1 its name's string object)"
+at = "before"
+shape = "event"
+thread = "worker"
+args = ["x1:ptr:name"]
+
+[[site]]
+name = "souls.listKeep"
+doc = "f_805b6af0 has answered (w0, bit 0: the item goes in): the callback may make it 0"
+at = "before"
+shape = "data"
+thread = "worker"
+args = ["x0:u64:keep"]

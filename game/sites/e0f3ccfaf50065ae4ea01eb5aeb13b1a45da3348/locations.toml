@@ -1601,3 +1601,181 @@ name = "player.residentScene"
 function = "f_80965170"
 signature_offset = 0
 signature = "b9405008 7100411f 5400028b f9402c08 f9403d00"
+
+# Bryblee Souls: the AssignableItem enum readers (its hash table at 0x83f163c0, its names at 0x83f0ac60 + offsets at +0x250).
+[[site]]
+name = "souls.hashLookup"
+function = "f_82d833b0"
+signature_offset = 0
+signature = "528006ca 90000009/9f00001f 910f0129 2a1f03e8"
+
+[[site]]
+name = "souls.fieldParse"
+function = "f_82d82fe0"
+signature_offset = 0
+signature = "d503237f d10083ff a9017bfd 910043fd 39403028 71034d1f 54000001/ff00001f b940082a f9400408 528006cc"
+
+[[site]]
+name = "souls.nameCopy"
+function = "f_82d83200"
+signature_offset = 0
+signature = "f9400409 aa0103e8 90000001/9f00001f 91350c21 b9400129 11000529 7100d93f"
+
+[[site]]
+name = "souls.itemNameA"
+function = "f_80424b80"
+offset = 0x1d8
+signature_offset = 0x0
+signature = "f95de009 b4000009/ff00001f d503237f d10143ff a9027bfd"
+guards = [{ offset = 0x1b4, signature = "7100d91f 54000008/ff00001f 90000009/9f00001f 91318129 8b284928 b9425108 8b080129 7100011f 9a89b000" }]
+
+[[site]]
+name = "souls.itemNameB"
+function = "f_805b2b20"
+offset = 0x6c
+signature_offset = 0x48
+signature = "7100d95f 54000008/ff00001f 9000000b/9f00001f 9131816b 8b2a496a b942514a 8b0a016b 7100015f 9a8bb108 910183ea"
+guards = [{ offset = 0x48, signature = "7100d95f 54000008/ff00001f 9000000b/9f00001f 9131816b 8b2a496a b942514a 8b0a016b 7100015f 9a8bb108" }]
+
+[[site]]
+name = "souls.itemNameC"
+function = "f_809d38c0"
+offset = 0x84
+signature_offset = 0x60
+signature = "7100d91f 54000008/ff00001f 90000009/9f00001f 91318129 8b284928 b9425108 8b080129 7100011f 9a89b000 2a1f03e1 94000000/fc000000 5286a6e3"
+guards = [{ offset = 0x60, signature = "7100d91f 54000008/ff00001f 90000009/9f00001f 91318129 8b284928 b9425108 8b080129 7100011f 9a89b000" }]
+
+[[site]]
+name = "souls.itemNameD"
+function = "f_80a8e0d0"
+offset = 0x534
+signature_offset = 0x508
+signature = "7100d91f 54000008/ff00001f 90000009/9f00001f 91318129 8b284928 b9425108 8b080129 7100011f 90000008/9f00001f"
+guards = [{ offset = 0x508, signature = "7100d91f 54000008/ff00001f 90000009/9f00001f 91318129 8b284928 b9425108 8b080129 7100011f 90000008/9f00001f 91350d08 9a89b101" }]
+
+[[site]]
+name = "souls.itemNameE"
+function = "f_80a945f0"
+offset = 0x64
+signature_offset = 0x40
+signature = "7100d95f 54000008/ff00001f 9000000b/9f00001f 9131816b 8b2a496a b942514a 8b0a016b 7100015f 9a8bb108 9100a3ea"
+guards = [{ offset = 0x40, signature = "7100d95f 54000008/ff00001f 9000000b/9f00001f 9131816b 8b2a496a b942514a 8b0a016b 7100015f 9a8bb108" }]
+
+[[site]]
+name = "souls.itemNameF"
+function = "f_80a97000"
+offset = 0x1dc
+signature_offset = 0x0
+signature = "d503237f d10143ff a9027bfd a90357f6 a9044ff4 910083fd 90000008/9f00001f 910aa108"
+guards = [{ offset = 0x1b8, signature = "7100d91f 54000008/ff00001f 90000009/9f00001f 91318129 8b284928 b9425108 8b080129 7100011f 9a89b000" }]
+
+[[site]]
+name = "souls.itemNameG"
+function = "f_833c4c10"
+offset = 0xe0
+signature_offset = 0xbc
+signature = "7100dabf 54000008/ff00001f 90000008/9f00001f 91318108 8b354909 b9425129 8b090108 7100013f 9a88b063"
+guards = [{ offset = 0xbc, signature = "7100dabf 54000008/ff00001f 90000008/9f00001f 91318108 8b354909 b9425129 8b090108 7100013f 9a88b063" }]
+
+[[site]]
+name = "souls.itemNameH"
+function = "f_833c4c10"
+offset = 0x248
+signature_offset = 0x224
+signature = "7100dabf 54000008/ff00001f 90000008/9f00001f 91318108 8b354909 b9425129 8b090108 7100013f 9a88b042"
+guards = [{ offset = 0x224, signature = "7100dabf 54000008/ff00001f 90000008/9f00001f 91318108 8b354909 b9425129 8b090108 7100013f 9a88b042" }]
+
+# Bryblee Souls (SP2.2S diagnosis): the pouch's add (f_8112d570): its entry, and its return.
+[[site]]
+name = "souls.pouchAdd"
+function = "f_8112d570"
+signature_offset = 0
+signature = "d503237f a9ba7bfd a9016ffc a90267fa 910003fd a9035ff8 a90457f6 a9054ff4 d11083ff b90073e7"
+
+[[site]]
+name = "souls.pouchAddDone"
+function = "f_8112d570"
+signature_offset = 0
+signature = "d503237f a9ba7bfd a9016ffc a90267fa 910003fd a9035ff8 a90457f6 a9054ff4 d11083ff b90073e7"
+
+# Bryblee Souls (SP2.2S diagnosis): the pouch add's probes (f_8112d570; each guarded by the words at its point).
+[[site]]
+name = "souls.addProbeA"
+function = "f_8112d570"
+offset = 0xc34
+signature_offset = 0
+signature = "d503237f a9ba7bfd a9016ffc a90267fa 910003fd a9035ff8 a90457f6 a9054ff4 d11083ff b90073e7"
+guards = [{ offset = 0xc34, signature = "2a1f03f4 140010d9" }]
+
+[[site]]
+name = "souls.addProbeB"
+function = "f_8112d570"
+offset = 0x1164
+signature_offset = 0
+signature = "d503237f a9ba7bfd a9016ffc a90267fa 910003fd a9035ff8 a90457f6 a9054ff4 d11083ff b90073e7"
+guards = [{ offset = 0x1164, signature = "b401f1c0 f9404fe8" }]
+
+[[site]]
+name = "souls.addProbeC"
+function = "f_8112d570"
+offset = 0x2a10
+signature_offset = 0
+signature = "d503237f a9ba7bfd a9016ffc a90267fa 910003fd a9035ff8 a90457f6 a9054ff4 d11083ff b90073e7"
+guards = [{ offset = 0x2a10, signature = "f9404fe0 f94002f3" }]
+
+[[site]]
+name = "souls.addProbeD"
+function = "f_8112d570"
+offset = 0x2ac8
+signature_offset = 0
+signature = "d503237f a9ba7bfd a9016ffc a90267fa 910003fd a9035ff8 a90457f6 a9054ff4 d11083ff b90073e7"
+guards = [{ offset = 0x2ac8, signature = "2a1f03f3 14000933" }]
+
+
+# Bryblee Souls (SP2.2S diagnosis): the pouch's count (f_805b63e0) and PouchActorInfo row lookup (f_805aed10), at entry.
+[[site]]
+name = "souls.countTrace"
+function = "f_805b63e0"
+signature_offset = 0
+signature = "d503237f d105c3ff a9117bfd a9126ffc a91367fa a9145ff8 a91557f6 a9164ff4 910443fd 2a0203f4"
+
+[[site]]
+name = "souls.rowTrace"
+function = "f_805aed10"
+signature_offset = 0
+signature = "d00246e8 91018108 f9400108 f9402909 b4000869 d503237f a9be7bfd a9014ffc 910003fd d10783ff"
+
+# Bryblee Souls: a slot's choice among its candidates (f_80a8ef20: the bl to the count, f_805b63e0, and the cmp after it),
+# and Quick Select's list (f_80a8e0d0: the bl to f_805b6af0, and the tbz after it). The instructions after the calls are
+# not jumped to.
+[[site]]
+name = "souls.slotCountName"
+function = "f_80a8ef20"
+offset = 0x1a0
+signature_offset = 0
+signature = "d503237f d10203ff a9027bfd a9036ffc a90467fa a9055ff8 a90657f6 a9074ff4 910083fd aa0403f3 aa0303f5 2a0203f4"   # (12 words: the first 10 are f_80a8fba0's too)
+guards = [{ offset = 0x1a0, signature = "97ec9cc8 7100041f" }]
+
+[[site]]
+name = "souls.slotCountDone"
+function = "f_80a8ef20"
+offset = 0x1a4
+signature_offset = 0
+signature = "d503237f d10203ff a9027bfd a9036ffc a90467fa a9055ff8 a90657f6 a9074ff4 910083fd aa0403f3 aa0303f5 2a0203f4"   # (12 words: the first 10 are f_80a8fba0's too)
+guards = [{ offset = 0x1a4, signature = "7100041f 540000aa" }]
+
+[[site]]
+name = "souls.listName"
+function = "f_80a8e0d0"
+offset = 0x114
+signature_offset = 0
+signature = "d503237f a9ba7bfd a9016ffc a90267fa 910003fd a9035ff8 a90457f6 a9054ff4 d14007ff d12cc3ff"
+guards = [{ offset = 0x114, signature = "97eca243 360002a0" }]
+
+[[site]]
+name = "souls.listKeep"
+function = "f_80a8e0d0"
+offset = 0x118
+signature_offset = 0
+signature = "d503237f a9ba7bfd a9016ffc a90267fa 910003fd a9035ff8 a90457f6 a9054ff4 d14007ff d12cc3ff"
+guards = [{ offset = 0x118, signature = "360002a0 b9449a68" }]
