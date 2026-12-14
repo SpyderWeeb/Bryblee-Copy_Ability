@@ -1,5 +1,6 @@
 #:schema https://longshot.magicbean.dev/schemas/mod.schema.json
 # Bryblee for Longshot 4.x: a standalone mod (no Longshot source changes).
+# v0.3 adds the ZR transform as a puppet (src/transform.ts): Link hidden, the creature's display actor bound to him.
 # v0.2 adds route 1: Stalfos, Phantom Ganon and Lizalfos as content items registered as usable (src/content.ts).
 # v0.1 carries the Bryblee mask (Zora mask slot) and the 24 Soul items as game files (romfs/), and a script that
 # grants test Souls and logs the mask, the hand item and the Souls. The 3.0 build's native hooks (the ZR transform,
@@ -7,15 +8,16 @@
 id = "spyderweeb/bryblee"
 name = "Bryblee"
 author = "SpyderWeeb"
-version = "0.2.3"
+version = "0.5.0"
 api = "0.1"
 runtime = "js"
 entry = "src/main.ts"
 content = "src/content.ts"
 description = "The Bryblee mask and its Souls: enemy Souls kept in Quick Select. Early port from the Longshot 3.0 build."
-permissions = ["state.read", "items.read", "items.grant", "input.write", "content.add", "ui.settings"]
+permissions = ["state.read", "items.read", "items.grant", "input.read", "input.write", "content.add", "actors.read", "actors.write", "actors.spawn", "actors.animate", "state.write", "gfx.world", "ui.settings"]
 requires = ["content.item", "content.item.independentSlot", "items.registerUsable"]
 multiplayer = "all"
+claims = ["input.pad"]   # (the controller filter: Link's B kept from the game while transformed)
 saves = "shared"
 
 [game]
@@ -49,3 +51,18 @@ type = "toggle"
 label = "Remove the 3.0-style Souls"
 default = true
 help = "While Test Souls is Off, takes the 3.0-style Soul items (Item_Soul_<id>) from Link, so only the usable Souls are left."
+
+[[settings]]
+id = "mirrorWeapons"
+type = "toggle"
+label = "Weapons in the left hand"
+default = false
+help = "A form whose creature holds its weapon in its right hand (Stalfos) holds it in its left, its shield in its right."
+
+[[settings]]
+id = "study"
+type = "choice"
+label = "Study a real enemy's animations"
+options = ["Off", "Stalfos", "Lizalfos"]
+default = 0
+help = "Makes that enemy in front of Link for a minute and logs the animations its own behaviour plays (to tune the forms). It fights: be ready."

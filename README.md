@@ -15,6 +15,14 @@ Longshot 3.0 build (branch `Bryblee-sp2-Zora_Replace_Majora`, commit `edd31b8d` 
 
 `romfs-manifest.txt` lists every game file with its size and SHA-256.
 
+## v0.3: the ZR transform (route 2, a puppet)
+
+`src/transform.ts`. With the mask worn and a usable Soul chosen, **ZR** transforms: Link (and the gear on him) is
+hidden, and the creature's own display actor (the monster record's `Enemy_<creature>_Dictionary`, falling back to the
+Soul's `Pouch_Soul_<id>`) is spawned and bound to his hips bone, playing the creature's own animations: idle, walk, run,
+in the air. While transformed: **Y** attacks with the creature's own swings (its weapon's reach in front of it hits each enemy once per swing), **X** jumps (only for a creature that jumps), **A** sprint/roll and **ZL** target/shield stay Link's own (the creature follows: its jump, its guard, facing the target), **ZR** fires a ranged attack when the creature has one (Phantom Ganon's energy ball), **B** turns back, as do taking the mask off, another item or a map change. The states
+that took are logged (`bryblee: form <Soul>: <role> = <state>`).
+
 ## v0.2: route 1 test (Stalfos, Phantom Ganon, Lizalfos)
 
 `src/content.ts` makes each a content item (`Item_M034d9bfb_Soul<id>`, copied from the Boomerang, as the 3.0 Souls were) with its own

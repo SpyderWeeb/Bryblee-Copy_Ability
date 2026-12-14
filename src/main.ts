@@ -9,6 +9,8 @@ import { has } from "longshot";
 import { flags, state, update } from "longshot/game";
 import { grant, held, isSelected, registerUsable, remove, setUsableCount } from "longshot/items";
 import { USABLE_SOULS, usableRef } from "./souls";
+import { end as endForm, studyTick, tick as formTick } from "./transform";
+import { mapLoading } from "longshot/game";
 import log from "longshot/log";
 import settings from "longshot/settings";
 
@@ -62,14 +64,15 @@ function reportSouls() {
 function watchState() {
   const name = has("game.flags.text") ? flags.text(MASK_FLAG) : null;
   const on = flags.get(MASK_ON_FLAG) === 1;
+  wornNow = on && isBryblee(name);
   const mask = `${name ?? ""}|${on}`;
-  if (mask !== lastMask) {
+  if (mask !== lastMask && settings.get("logState")) {
     lastMask = mask;
     const worn = on && isBryblee(name);
     log.info(`bryblee: mask ${worn ? "worn (Bryblee form base)" : "off (Link)"}: D-pad up = ${name || "none"}, on = ${on}`);
   }
   const hand = flags.enumValue(HAND_FLAG) ?? "";
-  if (hand !== lastHand) {
+  if (hand !== lastHand && settings.get("logState")) {
     lastHand = hand;
     log.info(`bryblee: hand item: ${hand || "none"}${hand === "SheikahWarp" ? " (a Soul)" : ""}`);
   }
@@ -90,6 +93,8 @@ for (const s of USABLE_SOULS) {
 }
 let usableGranted = false;
 let lastChosen = "";
+let chosenNow: string | null = null;   // the usable Soul chosen now (one at a time)
+let wornNow = false;
 
 function grantUsableSouls(): boolean {
   if (!usableReady || !settings.get("usableSouls")) return true;
@@ -121,14 +126,19 @@ function removeOldSouls(): boolean {
 
 function watchChosen() {
   if (!usableReady) return;
-  const chosen = USABLE_SOULS.filter((s) => isSelected(usableRef(s.id))).map((s) => s.id).join(",");
+  const picked = USABLE_SOULS.filter((s) => isSelected(usableRef(s.id))).map((s) => s.id);
+  chosenNow = picked[0] ?? null;
+  const chosen = picked.join(",");
   if (chosen !== lastChosen) {
     lastChosen = chosen;
     log.info(`bryblee: chosen usable Soul: ${chosen || "none"}`);
   }
 }
 
-log.info(`bryblee: v0.2.3 loaded (test Souls: ${["off", "set A", "set B", "all 24"][settings.get("testSouls") as number] ?? "?"})`);
+mapLoading.on(() => endForm("a map change"));
+let lastStudy = 0, studyAsked = false;
+
+log.info(`bryblee: v0.5.0 loaded (test Souls: ${["off", "set A", "set B", "all 24"][settings.get("testSouls") as number] ?? "?"})`);
 
 update.on(() => {
   if (state().mode !== "play") return;
@@ -139,5 +149,10 @@ update.on(() => {
   if (!oldRemoved && removeOldSouls()) oldRemoved = true;
   if (!usableGranted && grantUsableSouls()) usableGranted = true;
   watchChosen();
-  if (settings.get("logState")) watchState();
+  watchState();
+  formTick(wornNow, chosenNow);
+  const st = settings.get("study") as number;
+  if (st !== lastStudy) { lastStudy = st; studyAsked = st > 0; }
+  if (studyAsked) { studyAsked = false; void studyTick(["", "Enemy_Stalfos", "Enemy_Lizalfos"][st] || null); }
+  else void studyTick(null);
 });
