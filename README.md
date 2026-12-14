@@ -1,14 +1,33 @@
-# Bryblee (Longshot 4.x mod)
+# Bryblee (Longshot 4.1 mod)
 
-A standalone Longshot mod: a folder in your profile's `mods\`, no change to Longshot's source. Ported from the
-Longshot 3.0 build (branch `Bryblee-sp2-Zora_Replace_Majora`, commit `edd31b8d` plus the uncommitted Souls work).
+A Longshot 4.1 mod for the Ocarina of Time remake. With the Bryblee mask worn and a Soul chosen in Quick Select, ZR
+turns Link into that creature (Stalfos, Lizalfos or Phantom Ganon) with its own idle, moves, attacks and guard; B, taking
+the mask off, another item or a map change turns him back. It installs as a folder in your profile's mods
+(`profile\mods\bryblee\`: `mod.toml`, `README.md`, `src\`, `romfs\`).
+
+## Needs a patched Longshot 4.1
+
+Bryblee is built for Longshot 4.1 with two small local changes to Longshot's own source (branch `bryblee-4.1-port`,
+based on Longshot commit `0c8e4125`; the change is commit `521698f2` there):
+
+| Longshot file | Change | Why Bryblee needs it |
+|---|---|---|
+| `game/crates/api/src/services/animations.rs` | `play()` no longer refuses a state name missing from the list Longshot reads from the creature's graph | That list misses `Wait`, `WeaponAttack` and other states; without it the creatures fall back to stand-in idles and swings |
+| `host/pad_mods.c` | While a registered usable item (a Soul) is selected, only ZR is reserved from the game, not ZL | ZR is the transform; ZL stays the game's, so lock-on, Navi and the camera work while transformed |
+
+Both are in `longshot-patches/0001-bryblee-local-changes.patch`; `longshot-patches/README.md` says how to apply it to a
+Longshot checkout (`git am`) and rebuild. On an unpatched Longshot 4.1 the mod still loads, with the reduced animation
+set and no ZL lock-on while a Soul is selected.
 
 Also in this repository:
 
-- `longshot-patches/`: the two local Longshot changes Bryblee needs (opened animation names; ZL kept for the game while
-  a Soul is selected), as a patch for a Longshot checkout, with how to apply it.
+- `longshot-patches/`: the patch above, with how to apply it.
 - `extras/LinkSwordLog/`: Link Sword Log, a small read-only mod that logs Link's sword and ZL lock-on frame by frame
   (install: its `mod.toml`, `README.md` and `src\` to `profile\mods\link-sword-log\`).
+
+History: Bryblee began inside a Longshot 3.0 build (branch `Bryblee-sp2-Zora_Replace_Majora`, commit `edd31b8d` plus
+the uncommitted Souls work), as changes to the game's code at its hook sites. This repository is its port to Longshot
+4.x as a mod; below: what the port's v0.1 had, then each version's changes, newest first.
 
 ## What v0.1 has
 
