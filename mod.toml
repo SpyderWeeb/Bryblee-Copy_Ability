@@ -1,5 +1,28 @@
 #:schema https://longshot.magicbean.dev/schemas/mod.schema.json
 # Bryblee for Longshot 4.x: a standalone mod (no Longshot source changes).
+# v0.7.9: ZL found: Longshot's host kept ZL from the game while a Soul is selected (local Longshot change: ZR only); the mask lowering off by default.
+# v0.7.8: the mask lowered in the game's state while transformed (the game's ZL lock-on is off while it is worn).
+# v0.7.7: the stick's push into a wall taken out (stick mapped to the world), a ZL test without the controller filter.
+# v0.7.6: the let-go's B held by the filter, no float while climbing, faster sink after the spear, a ZL test.
+# v0.7.5: Link stopped short of walls while transformed (stick kept from the game toward a wall): no climb begins.
+# v0.7.4: no climb shows at all: Link held at the foot of the wall while he lets go.
+# v0.7.3: climbs let go (B), the float glides on its own point and sinks safely, a test setting shows Link while transformed.
+# v0.7.2: Phantom Ganon floats: drawn 0.8 m up, held level over gaps up to 8 m, lunges on over gaps; plants are not targets.
+# v0.7.1: no climbing while transformed (Link's climbs undone, put back on the ground).
+# v0.7.0: Link's own body carried with the creature's through a lunge or a flight, so enemies aim and hit where the creature is.
+# v0.6.9: Phantom Ganon's spear charge and energy ball as the study saw them in his room (timings, heights, the dive).
+# v0.6.8: the energy ball thrown down: at the target, or 45 degrees down to the ground ahead, bursting there.
+# v0.6.7: every state plays on the opened Longshot (energy ball), ZL locks the creature on and holds its guard, the study watches the boss in his room.
+# v0.6.6: the pad filter only while transformed (ZL lock-on), the lunge follows the ground and stops at ledges, facing kept in attacks.
+# v0.6.5: no stutter in the lunge, Phantom Ganon rises for his energy ball (held on him), Phantom Ganon study.
+# v0.6.4: the lunge 10.5 m; Phantom Ganon's whole energy ball attack, the ball growing overhead before the throw.
+# v0.6.3: Phantom Ganon's charge lunges Link 3.5 m forward (short of walls), moved each frame.
+# v0.6.2: clip-length attacks (no stall), the Stalfos's three cuts a press each, Phantom Ganon's spear charge and a wider view.
+# v0.6.1 chains attacks with Link's timing (Link Sword Log): the next cuts in after the last hit, a fresh press starts over.
+# v0.6.0 plays each creature's own idle, run and attacks on a Longshot whose name check is opened (local change),
+#   and attacks chain as Link's sword combo (one press in the window, no queue).
+# v0.5.3 cycles the allowed poses as the idle, and every Y press is its own swing.
+# v0.5.2 restarts an attack whose state is already playing, and skips the Deku Baba's stick-drop actor.
 # v0.5.1 plays only the states Longshot takes on the stand-ins (no frozen idle/walk/air), finds hit targets by health, flinches.
 # v0.3 adds the ZR transform as a puppet (src/transform.ts): Link hidden, the creature's display actor bound to him.
 # v0.2 adds route 1: Stalfos, Phantom Ganon and Lizalfos as content items registered as usable (src/content.ts).
@@ -9,13 +32,13 @@
 id = "spyderweeb/bryblee"
 name = "Bryblee"
 author = "SpyderWeeb"
-version = "0.5.1"
+version = "0.7.9"
 api = "0.1"
 runtime = "js"
 entry = "src/main.ts"
 content = "src/content.ts"
 description = "The Bryblee mask and its Souls: enemy Souls kept in Quick Select. Early port from the Longshot 3.0 build."
-permissions = ["state.read", "items.read", "items.grant", "input.read", "input.write", "content.add", "actors.read", "actors.write", "actors.spawn", "actors.animate", "state.write", "gfx.world", "ui.settings"]
+permissions = ["state.read", "items.read", "items.grant", "input.read", "input.write", "content.add", "actors.read", "actors.write", "actors.spawn", "actors.animate", "state.write", "gfx.world", "ui.settings", "camera.write"]
 requires = ["content.item", "content.item.independentSlot", "items.registerUsable"]
 multiplayer = "all"
 claims = ["input.pad"]   # (the controller filter: Link's B kept from the game while transformed)
@@ -61,9 +84,37 @@ default = false
 help = "A form whose creature holds its weapon in its right hand (Stalfos) holds it in its left, its shield in its right."
 
 [[settings]]
+id = "showLink"
+type = "toggle"
+label = "Show Link while transformed (test)"
+default = false
+help = "Leaves Link drawn under the creature, to test whether the game's own ZL lock-on needs him visible."
+
+[[settings]]
+id = "zlAside"
+type = "toggle"
+label = "ZL test: lift the creature while ZL is held"
+default = false
+help = "Lifts the creature 4 m above Link while ZL is held, to test whether its body blocks the game's lock-on."
+
+[[settings]]
+id = "zlNoFilter"
+type = "toggle"
+label = "ZL test: no controller filter while transformed"
+default = false
+help = "Test only: transformed, the controller reaches the game untouched (Link's sword swings under the creature, walls are not kept off), to see whether the filter blocks the game's ZL lock-on. Takes effect at the next transform."
+
+[[settings]]
+id = "maskOffInForm"
+type = "toggle"
+label = "Lower the mask while transformed (old ZL test)"
+default = false
+help = "Old test (v0.7.8): the mask lowered in the game's own state while transformed. Not the cause of ZL: leave off."
+
+[[settings]]
 id = "study"
 type = "choice"
 label = "Study a real enemy's animations"
-options = ["Off", "Stalfos", "Lizalfos"]
+options = ["Off", "Stalfos", "Lizalfos", "Phantom Ganon"]
 default = 0
-help = "Makes that enemy in front of Link for a minute and logs the animations its own behaviour plays (to tune the forms). It fights: be ready."
+help = "Logs the animations that enemy's own behaviour plays, its height, moves and hits: one already near Link is watched (Phantom Ganon in his room, 3 minutes), else one is made in front of Link for a minute. It fights: be ready."

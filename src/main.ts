@@ -9,7 +9,7 @@ import { has } from "longshot";
 import { flags, state, update } from "longshot/game";
 import { grant, held, isSelected, registerUsable, remove, setUsableCount } from "longshot/items";
 import { USABLE_SOULS, usableRef } from "./souls";
-import { end as endForm, studyTick, tick as formTick } from "./transform";
+import { end as endForm, maskHeldByForm, studyTick, tick as formTick } from "./transform";
 import { mapLoading } from "longshot/game";
 import log from "longshot/log";
 import settings from "longshot/settings";
@@ -138,7 +138,7 @@ function watchChosen() {
 mapLoading.on(() => endForm("a map change"));
 let lastStudy = 0, studyAsked = false;
 
-log.info(`bryblee: v0.5.1 loaded (test Souls: ${["off", "set A", "set B", "all 24"][settings.get("testSouls") as number] ?? "?"})`);
+log.info(`bryblee: v0.7.9 loaded (test Souls: ${["off", "set A", "set B", "all 24"][settings.get("testSouls") as number] ?? "?"})`);
 
 update.on(() => {
   if (state().mode !== "play") return;
@@ -150,9 +150,9 @@ update.on(() => {
   if (!usableGranted && grantUsableSouls()) usableGranted = true;
   watchChosen();
   watchState();
-  formTick(wornNow, chosenNow);
+  formTick(wornNow || maskHeldByForm(), chosenNow);   // (the mask lowered while transformed counts as worn)
   const st = settings.get("study") as number;
   if (st !== lastStudy) { lastStudy = st; studyAsked = st > 0; }
-  if (studyAsked) { studyAsked = false; void studyTick(["", "Enemy_Stalfos", "Enemy_Lizalfos"][st] || null); }
+  if (studyAsked) { studyAsked = false; void studyTick(["", "Enemy_Stalfos", "Enemy_Lizalfos", "Enemy_DungeonBoss_PhantomGanon"][st] || null); }
   else void studyTick(null);
 });
