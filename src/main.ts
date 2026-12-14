@@ -138,7 +138,7 @@ function watchChosen() {
 mapLoading.on(() => endForm("a map change"));
 let lastStudy = 0, studyAsked = false;
 
-log.info(`bryblee: v0.5.0 loaded (test Souls: ${["off", "set A", "set B", "all 24"][settings.get("testSouls") as number] ?? "?"})`);
+log.info(`bryblee: v0.5.1 loaded (test Souls: ${["off", "set A", "set B", "all 24"][settings.get("testSouls") as number] ?? "?"})`);
 
 update.on(() => {
   if (state().mode !== "play") return;

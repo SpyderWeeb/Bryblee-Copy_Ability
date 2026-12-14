@@ -1,4 +1,4 @@
-// Bryblee v0.5: the ZR transform as a puppet, its moves taken from the real creatures.
+// Bryblee v0.5.1: the ZR transform as a puppet, its moves taken from the real creatures.
 //
 // The 3.0 build swapped Link's own model for the Soul's body as the game built him (native hooks). A 4.x script mod
 // cannot rewrite the model the game loads, so Link (and his gear) is hidden and a stand-in of the creature follows him:
@@ -7,9 +7,10 @@
 // moves. Its animations are the states the real creature's own behaviour plays, in the order and for the lengths it
 // plays them (the "Study a real enemy's animations" setting logged them: Stalfos and Lizalfos, v0.4.2).
 //
-// Playing a state: by `actors.play` when Longshot's list of the creature's states has it; else by the stand-in's own
-// behaviour: its slot emptied, it asks for its Wait, and an animation rule plays the state wanted in its place (the
-// game's own play, so any state of the graph runs, looping while it is wanted).
+// Playing a state: by `actors.play`, and only the states Longshot's play takes on the stand-in (each form's `accepted`).
+// v0.5.0 also tried the rest through the stand-in's own behaviour (its slot emptied, a rule playing the state in place
+// of the Wait it would ask for), but the stand-in asks for nothing once emptied: those states never played and the
+// creature froze in its last pose (idle, walk, run, the air and half the attacks). v0.5.1 uses accepted states only.
 //
 // Controls (transformed): Y attacks (each press the creature's next attack, each played through; a press during one
 // queues the next), ZR fires the creature's ranged attack (Phantom Ganon), B turns back. X jumps and A sprints or rolls
@@ -18,7 +19,7 @@
 // transforms; taking the mask off or choosing another item turns back too.
 
 import {
-  animated, animation, clearAnimRate, clearAnimationRules, list, play, remove, setAnimRate, setAnimVar,
+  animated, animation, clearAnimRate, damaged, clearAnimationRules, list, play, remove, setAnimRate, setAnimVar,
   setAnimationRules, setPosition, setRotation, setVisible, spawn, stopAnimation,
 } from "longshot/actors";
 import { world } from "longshot/gfx";
@@ -33,9 +34,11 @@ type Attack = { steps: Step[]; hits: [number, number][] };   // the frames (from
 type Form = {
   puppets: string[];                                 // stand-ins, best first
   mirrored?: string;                                 // the stand-in with its weapons in the other hands
+  accepted: string[];                                // the states Longshot's play takes on the stand-in (probed, v0.4)
   roles: Record<Role, string[]>;                     // states by role, best first
   rates?: Partial<Record<Role, number>>;             // a slot speed for a role that borrows another's state
   attacks: Attack[];                                 // Y: each press the next
+  hurt?: Step;                                       // played when Link (under the creature) is hit
   ranged?: { steps: Step[]; fireAt: number; range: number; power: number; speed: number };   // ZR
   reach: number; radius: number; power: number;      // the weapon's sweep: its centre in front, its width; quarter hearts
   jumps: boolean;                                    // the creature has a jump of its own (X)
@@ -45,28 +48,41 @@ export const FORMS: Record<string, Form> = {
   Stalfos: {   // (the real one: Wait, Walk to close in, Run, QuickTurn, Brake_L/R; its slash, its three cuts, its leap)
     puppets: ["Enemy_Stalfos_BrybleeForm", "Enemy_Stalfos_Haribote"],
     mirrored: "Enemy_Stalfos_BrybleeFormL",
-    roles: { idle: ["Wait", "NoGuardWait"], walk: ["Walk"], run: ["Run", "Walk"], turn: ["QuickTurn"],
-             air: ["JumpAttack_Lp", "Jump_Ed"], jump: ["Jump"], guard: ["GuardShock", "GuardShockQuick"] },
+    accepted: ["NoGuardWait", "Walk", "Jump_Ed", "Jump", "WeaponAttack", "WeaponTripleAttackChance", "GuardShock",
+               "GuardShockQuick", "BackStep_Ed", "BigDamageBack", "DictionaryPose1", "DictionaryPose2", "JumpAttack_St",
+               "QuickTurn", "Sleep", "Stun_Lp"],
+    // (Wait, Run, JumpAttack_Lp, JumpAttack, BackStep and WeaponAttackChance are not taken: never used)
+    roles: { idle: ["NoGuardWait"], walk: ["Walk"], run: ["Walk"], turn: ["QuickTurn"],
+             air: ["Jump_Ed"], jump: ["JumpAttack_St"], guard: ["GuardShock", "GuardShockQuick"] },
+    rates: { run: 1.5 },   // (its Walk, faster, for running)
     attacks: [
-      { steps: [["WeaponAttackChance", 104]], hits: [[38, 62]] },
+      { steps: [["WeaponAttack", 90]], hits: [[30, 56]] },
       { steps: [["WeaponTripleAttackChance", 254]], hits: [[50, 72], [110, 132], [170, 196]] },
-      { steps: [["JumpAttack_St", 25], ["JumpAttack_Lp", 38], ["JumpAttack", 71], ["BackStep", 23], ["BackStep_Ed", 18]],
-        hits: [[63, 85]] },
+      { steps: [["JumpAttack_St", 25], ["Jump_Ed", 30], ["BackStep_Ed", 18]], hits: [[22, 44]] },
     ],
+    hurt: ["BigDamageBack", 40],
     reach: 1.7, radius: 1.7, power: 4, jumps: true,
   },
   Lizalfos: {   // (the real one: Wait, Uproar_Wait and Uproar between fights, Walk, SideWalk, QuickWaitTurn; its slash, its leap)
     puppets: ["Enemy_Lizalfos_BrybleeForm", "Enemy_Dinolfos_Haribote"],
-    roles: { idle: ["Wait", "Uproar_Wait"], walk: ["Walk"], run: ["Run", "Walk"], turn: ["QuickWaitTurn"],
-             air: ["AttackJump", "ReturnJump_St"], jump: ["PreAttackJump", "AttackJump"], guard: ["Uproar_Wait", "Wait"] },
+    accepted: ["WaitBeforeEscapeRun", "WaitBeforeProvoke", "Run", "CliffJump_Ed", "ReturnJump_St", "PreAttackJump",
+               "JumpWeaponAttack", "AttackJump", "QuickWaitTurn", "Appear", "DamageWhileAttacking", "Repelled",
+               "SideWalk", "Turn", "Uproar"],
+    // (Wait, Uproar_Wait, Walk and WeaponAttack are not taken: never used)
+    roles: { idle: ["WaitBeforeProvoke", "WaitBeforeEscapeRun"], walk: ["Run"], run: ["Run"], turn: ["QuickWaitTurn"],
+             air: ["AttackJump", "ReturnJump_St"], jump: ["PreAttackJump", "AttackJump"], guard: ["WaitBeforeProvoke"] },
+    rates: { walk: 0.6 },   // (its Run, slower, for walking)
     attacks: [
-      { steps: [["WeaponAttack", 80]], hits: [[26, 48]] },
+      { steps: [["JumpWeaponAttack", 67]], hits: [[3, 25]] },   // (the leap's landing swing, standing)
       { steps: [["PreAttackJump", 11], ["AttackJump", 50], ["JumpWeaponAttack", 67]], hits: [[64, 86]] },
     ],
+    hurt: ["Repelled", 40],
     reach: 1.6, radius: 1.5, power: 4, jumps: true,
   },
   PhantomGanon: {
     puppets: ["Enemy_PhantomGanon_BrybleeForm", "Enemy_GhostPicturePerformer_PhantomGanon"],
+    accepted: ["Wait", "SpearAttack_Hit", "SpearAttack_Turn", "SpearAttack_End", "BasicAttack", "BasicAttack_Start",
+               "Parry_Ready", "Parry", "Appear", "Parry02", "PhaseChange", "RideJumpAttack_Start", "StrongParry", "Turn_Ride"],
     roles: { idle: ["Wait"], walk: ["Wait"], run: ["Wait"], turn: ["Wait"], air: ["Wait"], jump: [],
              guard: ["Parry_Ready", "Parry"] },
     attacks: [
@@ -96,9 +112,9 @@ let queued = false;
 const hitKeys = new Set<string>();
 type Shot = { ball: any; target: any; from: any; to: any; travelled: number; length: number; frames: number };
 let shot: Shot | null = null;
-const listed: Record<string, Set<string>> = {};   // stand-in file -> the states Longshot's list has (asked once)
-const replaceOk: Record<string, boolean> = {};    // stand-in file -> whether a rule may play a state the list lacks
 let showing = "";                                 // the state asked for now
+let shownAt = 0;                                  // the frame it was asked for
+let hurtPending = false;                          // Link was hit while transformed
 
 const linkInfo = () => list({ type: "Player", limit: 1 })[0] ?? null;
 const puppetInfo = () => (puppetKey ? list({ key: puppetKey, limit: 1 })[0] ?? null : null);
@@ -125,53 +141,33 @@ animated.on((e: any) => {
 });
 
 // ---- playing a state ----------------------------------------------------------------------------------------------
-function names(): string[] {
-  const f = FORMS[form!];
-  const all = new Set<string>([...Object.values(f.roles).flat(), ...f.attacks.flatMap((a) => a.steps.map((s) => s[0])),
-                               ...(f.ranged?.steps.map((s) => s[0]) ?? [])]);
-  return [...all];
-}
-function probe(p: any): Set<string> {
-  if (listed[p.file]) return listed[p.file];
-  const ok = new Set<string>(), no: string[] = [];
-  for (const n of names()) { try { play(p.actor, 0, n, { blend: 0 }); ok.add(n); } catch (e) { no.push(n); } }
-  listed[p.file] = ok;
-  replaceOk[p.file] = true;
-  if (no.length) {
-    try { setAnimationRules([{ key: puppetKey!, slot: 0, name: "Wait", replace: no[0] }]); }
-    catch (e) { replaceOk[p.file] = false; log.warn(`bryblee: form ${form}: a rule cannot play a state Longshot's list lacks: ${e}`); }
-  }
-  log.info(`bryblee: form ${form}: ${p.file}: Longshot's list has ${[...ok].join(", ") || "none"}; the rest (${no.join(", ") || "none"}) ${replaceOk[p.file] ? "through its own Wait" : "cannot play"}`);
-  return ok;
-}
-function playable(p: any, n: string) { return probe(p).has(n) || replaceOk[p.file] === true || n === "Wait"; }
-
-// The stand-in's own plays are kept out, but its Wait (asked whenever its slot is empty) is let through, as `wanted`
-function rules(wanted: string | null, blend: number) {
-  if (!puppetKey) return;
-  const r: any[] = [];
-  if (wanted === "Wait") r.push({ key: puppetKey, slot: 0, name: "Wait", blend });
-  else if (wanted) r.push({ key: puppetKey, slot: 0, name: "Wait", replace: wanted, blend });
-  r.push({ key: puppetKey, slot: 0, cancel: true });
-  setAnimationRules(r);
-}
+const warned = new Set<string>();
+function playable(n: string) { return FORMS[form!].accepted.includes(n); }
+// The stand-in's own plays of its body slot are kept out (should it ask for any)
+function cancelOwn() { if (puppetKey) setAnimationRules([{ key: puppetKey, slot: 0, cancel: true }]); }
 function show(p: any, n: string, blend = 6, rate?: number) {
-  const ok = probe(p);
-  if (ok.has(n) || (n !== "Wait" && replaceOk[p.file] === false)) {
-    rules(null, blend);
-    try { play(p.actor, 0, n, { blend }); } catch (e) { log.warn(`bryblee: form ${form}: ${n}: ${e}`); }
-  } else {
-    rules(n, blend);                                   // (its own Wait, played as `n`: the game's play, any state)
-    stopAnimation(p.actor, 0, { blend });
+  if (!playable(n)) {   // (a state outside the list never plays on a stand-in: skipped, so the last one keeps going)
+    if (!warned.has(`${form}:${n}`)) { warned.add(`${form}:${n}`); log.warn(`bryblee: form ${form}: ${n} is not a state Longshot plays on the stand-in: skipped`); }
+    return;
   }
+  try { play(p.actor, 0, n, { blend }); } catch (e) { log.warn(`bryblee: form ${form}: ${n}: ${e}`); }
   if (rate) setAnimRate(p.actor, 0, rate); else clearAnimRate(p.actor, { slot: 0 });
-  showing = n;
+  showing = n; shownAt = frame;
 }
 function showRole(p: any, r: Role) {
   const f = FORMS[form!];
-  const n = f.roles[r].find((x) => playable(p, x));
+  const n = f.roles[r].find((x) => playable(x));
   if (n) show(p, n, r === "jump" ? 2 : 6, f.rates?.[r]);
   role = r;
+}
+// A state that does not loop ends, and the stand-in's own behaviour plays nothing after it (it would hold its last
+// pose): every 10 frames the body slot is read, and when it is empty or holds another state the role's state plays again.
+let slotLogs = 0;
+function keepAlive(p: any, r: Role) {
+  let now: string | null = null;
+  try { now = animation(p.actor)?.[0]?.name ?? null; } catch (e) { return; }
+  if (slotLogs < 16 && frame % 60 === 0) { slotLogs++; log.info(`bryblee: form ${form}: ${r}: slot 0 reads ${now ?? "empty"} (shown ${showing})`); }
+  if (now !== showing) showRole(p, r);
 }
 
 // ---- Link and the stand-in ----------------------------------------------------------------------------------------
@@ -203,7 +199,7 @@ async function start(soul: string) {
       const now = linkInfo();
       if (!p || !now) { remove(key); continue; }
       puppetKey = key; form = soul; playsLogged = 0; role = null; atk = null; queued = false;
-      rules(null, 6);
+      cancelOwn();
       setLinkShown(now, false);
       log.info(`bryblee: transformed into ${soul} (${type}, key ${key})`);
       return;
@@ -229,7 +225,31 @@ export function end(why: string) {
 
 // ---- hits ---------------------------------------------------------------------------------------------------------
 function forward() { return { x: Math.sin(yaw * Math.PI / 180), z: Math.cos(yaw * Math.PI / 180) }; }
-function isEnemy(a: any) { return /^Enemy_/.test(a.file || a.type) && a.key !== puppetKey && (a.life ?? 0) > 0 && a.position; }
+// A target: anything with health left but Link, the stand-in, characters and Link's gear (v0.5.0 counted only actor
+// files named Enemy_*, and its swings never found the Deku Baba in front of them)
+function isEnemy(a: any) {
+  if (!a.position || a.key === puppetKey || (a.life ?? 0) <= 0) return false;
+  if (/Enemy/.test(a.type || "") || /^Enemy_/.test(a.file || "")) return true;
+  return !/^(Player|Npc)/.test(a.type || "") && !/^(Player|Npc|Armor_|Weapon_|Obj_)/.test(a.file || "");
+}
+// What is near a swing, logged for the first attacks: each actor's type, file, life and distance, and whether it is a target
+let scans = 0;
+function scan(at: any) {
+  if (scans >= 15 || !at) return;
+  scans++;
+  const near = list({ near: { position: at, within: 5 }, nearest: true, limit: 8 })
+    .filter((a: any) => a.key !== puppetKey && a.type !== "Player" && a.position);
+  const say = near.map((a: any) => `${a.type || "?"}/${a.file || "?"} life ${a.life ?? "-"} ` +
+    `${Math.hypot(a.position.x - at.x, a.position.z - at.z).toFixed(1)}m${isEnemy(a) ? " (target)" : ""}`);
+  log.info(`bryblee: form ${form}: near the attack: ${say.join(", ") || "nothing within 5 m"}`);
+}
+// What the hits did (the game's own count): each actor hit while Link is a creature, and Link's own hits (his flinch)
+let hitLogs = 0;
+damaged.on((e: any) => {
+  if (!form) return;
+  if (e.type === "Player") { hurtPending = true; return; }
+  if (hitLogs++ < 30) log.info(`bryblee: form ${form}: ${e.type || e.file} took ${e.amount} (life left ${e.life}, from ${e.sourceKind ?? "a script"})`);
+});
 
 // Through a sweep's frames, each enemy whose body is within the weapon's reach in front of the creature takes one hit
 function swingHits(p: any, link: any) {
@@ -243,6 +263,7 @@ function swingHits(p: any, link: any) {
     if (dy < -1.5 || dy > 3) continue;
     hitKeys.add(a.key);
     if (a.actor.damage(f.power, link.actor)) log.info(`bryblee: form ${form}: the swing hit ${a.file || a.type}`);
+    else log.info(`bryblee: form ${form}: the swing reached ${a.file || a.type}, but the game refused the hit`);
   }
 }
 
@@ -286,6 +307,7 @@ function flyShot(link: any) {
 // ---- attacks ------------------------------------------------------------------------------------------------------
 function beginAttack(p: any, a: Attack, ranged: boolean) {
   atk = { a, n: 0, step: 0, stepAt: 0, ranged }; hitKeys.clear(); role = null;
+  if (a.hits.length || ranged) scan(p.position);
   show(p, a.steps[0][0], 3);
   try { setSpeedRate(0.25); } catch (e) { /* */ }   // (Link held nearly still: the creature attacks in place)
 }
@@ -354,6 +376,12 @@ export function tick(maskWorn: boolean, chosen: string | null) {
   guardFrames = b.zl && speed < 0.3 ? guardFrames + 1 : 0;
   flyShot(link);
 
+  // Link hit: the creature's flinch (any melee attack under way stops)
+  if (hurtPending) {
+    hurtPending = false;
+    if (f.hurt && !(atk && atk.ranged)) { atk = null; queued = false; beginAttack(p, { steps: [f.hurt], hits: [] }, false); }
+  }
+
   // attacks: Y the next of the creature's attacks (a press during one queues the next), ZR its ranged attack
   if (yPress && atk && !atk.ranged) queued = true;
   if (!atk) {
@@ -373,6 +401,7 @@ export function tick(maskWorn: boolean, chosen: string | null) {
   if (want === "turn" && role === "idle") want = "idle";   // (a turn on the spot: the idle stays, the creature turns)
   if (want !== role) showRole(p, want);
   else if (frame % 20 === 0 && (want === "guard") ) showRole(p, want);   // (its guard plays once: asked again)
+  else if (frame % 10 === 0 && frame - shownAt >= 10) keepAlive(p, want);   // (a state that ended: played again)
   // the locomotion blend's inputs: straight ahead at Link's speed
   if (frame % 5 === 0 && (want === "walk" || want === "run")) {
     setAnimVar(p.actor, "DirectionAngle", 0);

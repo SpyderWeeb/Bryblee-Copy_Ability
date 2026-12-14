@@ -15,6 +15,20 @@ Longshot 3.0 build (branch `Bryblee-sp2-Zora_Replace_Majora`, commit `edd31b8d` 
 
 `romfs-manifest.txt` lists every game file with its size and SHA-256.
 
+## v0.5.1: animation and hit fixes
+
+- Each form plays only the states Longshot's `play` takes on its stand-in (`accepted` in `src/transform.ts`). v0.5.0
+  also tried the others through the stand-in's own Wait and an animation rule, but the stand-in asks for nothing once its
+  slot is emptied, so those never played and the creature froze (Lizalfos idle and walk, Stalfos idle and run, the
+  Stalfos air pose mid-backflip, the Lizalfos slash, the Stalfos slash and leap).
+- Stalfos: idle NoGuardWait, run = Walk at 1.5x, jump JumpAttack_St, air Jump_Ed, slash WeaponAttack, leap
+  JumpAttack_St > Jump_Ed > BackStep_Ed. Lizalfos: idle WaitBeforeProvoke, walk = Run at 0.6x, slash JumpWeaponAttack.
+- No more probe burst at the first transform (every state played in one frame).
+- A state that ends is played again (the body slot is read every 10 frames; logged `slot 0 reads ...`).
+- Hit targets: anything with health but Link, the stand-in, characters and gear (was: actor files named Enemy_*).
+  Logged: `near the attack: ...` (first 15 attacks), `... took N (life left ...)` from the game's damaged event.
+- Flinch: Link hit while transformed plays Stalfos BigDamageBack or Lizalfos Repelled.
+
 ## v0.3: the ZR transform (route 2, a puppet)
 
 `src/transform.ts`. With the mask worn and a usable Soul chosen, **ZR** transforms: Link (and the gear on him) is

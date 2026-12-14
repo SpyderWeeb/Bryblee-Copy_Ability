@@ -1,5 +1,6 @@
 #:schema https://longshot.magicbean.dev/schemas/mod.schema.json
 # Bryblee for Longshot 4.x: a standalone mod (no Longshot source changes).
+# v0.5.1 plays only the states Longshot takes on the stand-ins (no frozen idle/walk/air), finds hit targets by health, flinches.
 # v0.3 adds the ZR transform as a puppet (src/transform.ts): Link hidden, the creature's display actor bound to him.
 # v0.2 adds route 1: Stalfos, Phantom Ganon and Lizalfos as content items registered as usable (src/content.ts).
 # v0.1 carries the Bryblee mask (Zora mask slot) and the 24 Soul items as game files (romfs/), and a script that
@@ -8,7 +9,7 @@
 id = "spyderweeb/bryblee"
 name = "Bryblee"
 author = "SpyderWeeb"
-version = "0.5.0"
+version = "0.5.1"
 api = "0.1"
 runtime = "js"
 entry = "src/main.ts"
