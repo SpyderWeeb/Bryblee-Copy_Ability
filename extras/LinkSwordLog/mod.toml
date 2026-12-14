@@ -1,0 +1,29 @@
+#:schema https://longshot.magicbean.dev/schemas/mod.schema.json
+# Link Sword Log: a timeline of Link's own sword in the log, to tune the Bryblee forms' combos against.
+# Read only: it changes nothing in the game.
+id = "spyderweeb/link-sword-log"
+name = "Link Sword Log"
+author = "SpyderWeeb"
+version = "0.2.0"
+api = "0.1"
+runtime = "js"
+entry = "src/main.ts"
+description = "Logs each Y/B press, Link's body animations around it, and the hits and blocks his sword makes, frame by frame."
+permissions = ["state.read", "input.read", "actors.read", "ui.settings"]
+
+[game]
+builds = ["*"]
+
+[[settings]]
+id = "on"
+type = "toggle"
+label = "Log Link's sword"
+default = true
+help = "Each Y/B/ZL press opens a timeline of 150 frames (held ZL keeps it open): Link's body animations (slots 0-3), Navi's, the hits and blocks he deals."
+
+[[settings]]
+id = "always"
+type = "toggle"
+label = "Log his body animations without a press too"
+default = false
+help = "Logs every body animation Link plays, walking included (a lot of lines)."

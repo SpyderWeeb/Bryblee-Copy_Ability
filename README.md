@@ -3,6 +3,13 @@
 A standalone Longshot mod: a folder in your profile's `mods\`, no change to Longshot's source. Ported from the
 Longshot 3.0 build (branch `Bryblee-sp2-Zora_Replace_Majora`, commit `edd31b8d` plus the uncommitted Souls work).
 
+Also in this repository:
+
+- `longshot-patches/`: the two local Longshot changes Bryblee needs (opened animation names; ZL kept for the game while
+  a Soul is selected), as a patch for a Longshot checkout, with how to apply it.
+- `extras/LinkSwordLog/`: Link Sword Log, a small read-only mod that logs Link's sword and ZL lock-on frame by frame
+  (install: its `mod.toml`, `README.md` and `src\` to `profile\mods\link-sword-log\`).
+
 ## What v0.1 has
 
 | Part | Where | State |
