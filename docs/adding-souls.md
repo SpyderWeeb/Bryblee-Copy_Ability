@@ -264,9 +264,14 @@ cmd /c "mise run build -- game D:\LongShot4.0\build\clean-4.1.0\longshot-game.ex
   `work\SP2.2A-Bryblee-Mask-Proof-TestBuild`, `build\SP2.2A-Bryblee-Mask-Proof-Build`.
 - **`gamefs.compress` writes temp files beside its output**, which the connected folders refuse to delete. Compress
   into a scratch folder in the VM home, then `cat` the result into `romfs/` and the profile.
-- **Some tools still point at the old `~/mnt/Souls-staging` path** for their `sys.path`: `gen_forms.py` and `usable_souls.py`.
-  The tools now live at `~/mnt/LongShot3.0/New_Ivan_Build/work/Souls-staging/tools`, and `rest_icons.py` and
-  `form_weapons.py` already use that path.
+- **Tool paths**: every tool now uses `~/mnt/LongShot3.0/New_Ivan_Build/work/Souls-staging/tools` for its `sys.path`
+  (v0.10.0 fixed `gen_forms.py` and `usable_souls.py`).
+- **Batches** (v0.10.0): `gen_forms.py <tree> <mod romfs> <out> [<id> ...]` makes only the ids given, and reads the
+  RSDB tables from `<out>` when an earlier run wrote them there, so a batch adds to them. `form_weapons.py` takes
+  `BRYBLEE_ONLY=<id>,<id>` and the scratch romfs as its mod romfs; a creature with no attack sensor unit is skipped,
+  logged. `gen_form_sounds.py` takes `BRYBLEE_ONLY` too and prints the `SFX` lines.
+- **`usable_souls.py`** reads the GameDataList from its second argument: give it the mod's own `romfs/`, which holds
+  the current list and the 3.0 `Item_Soul_<id>` icons, not the 3.0 overlay (it would lose the Souls already made).
 - **No number on the tile**: the Souls are made from the Boomerang, whose tile draws no count, so the rest time is on
   the HUD instead.
 - **The stand-ins have no AI**: anything enemies do through their AI (the damage flash, light, reactions) the mod has
@@ -401,3 +406,55 @@ with a form), **Take the usable Souls away (test)**, **Show the hit areas (test)
 animations** (add a new creature to its list, `src/main.ts` `studyTick`, when building its Soul). Made permanent and
 removed: the energy ball's kind and look, Link silenced, the forms' own sounds, the weapon hit thickness (+0.3 m), the
 state log, the 3.0 Test Souls grant (Set A / Set B / All) and its Remove the 3.0-style Souls.
+
+---
+
+## 12. The v0.10.0 Souls: status and what to test
+
+Built on 2026-12-16 from the game files alone, while the user was away; nothing of it has run in the game yet.
+
+**How each was made.** `gen_forms.py` (stand-in), `form_weapons.py` (weapon, where the creature has an attack sensor
+unit), `usable_souls.py` (item, icons), `rest_icons.py` (grey placeholder), `gen_form_sounds.py` `PATTERNS` (sounds),
+`soul_bottles.py` (the bottle, already done for all of them in v0.9.36). The states are each graph's AS commands;
+the frame counts its clips' lengths; the hit windows its baev `AtCollision` frames where one matched the clip, else a
+guess. The tools that read them: `survey.py` / `survey_all.py` in the VM home (a state list, clip lengths and
+AtCollision frames per creature; not in the repo: they print game data).
+
+| Soul | Actor(s) that drop it | Weapon | Blocks | Camera (R17) | Flier | Notes |
+|---|---|---|---|---|---|---|
+| Moblin | Enemy_Moblin | game | no | 1.3 | | spear thrust (Discover), charge |
+| Great Moblin | Enemy_Moblin_Club | game | no | 1.6 | | **no walk or turn in its graph**: walks with its Wait (slides) |
+| Dinolfos | Enemy_Dinolfos | game | no | | | slash, step rush, leap; Lizalfos-like dodges; no land sound |
+| Skull Kid | Enemy_SkullKid | script | no | | | attacks guessed (no AtCollision in its graph) |
+| Wolfos | Enemy_Wolfos, _White | game | yes (Guard) | | | claw, pounce (guess) |
+| Dark Link | Enemy_MiddleBoss_DarkLink | script | yes | | | **the player's own graph**: may not walk on a stand-in |
+| Gerudo Thief | Enemy_MiddleBoss_GerudoThief (_02 to _04) | script | yes (Guard) | | | double cut, cut, spin |
+| Iron Knuckle | Enemy_IronKnuckle_Silver / Black / White, Nabooru | script | no | 1.4 | | its pack's sensor is its body only |
+| Kotake | boss: owed | script | no | 1.6 | yes | beam as a sweep in front; her ice shot not yet |
+| Twinrova | boss: owed | script | no | 1.8 | yes | blasts as sweeps, rush |
+| Ganondorf | boss: owed | script | yes (Parry) | 1.6 | yes | ZR: the light ball (Phantom Ganon's ball); dives |
+| Ganon | boss: owed (both halves) | script | no | 2.2 | | blades, sweep, rush, jump attack (guess) |
+| Stalchild | Enemy_Stalchild, _Big | game | no | | | one swipe |
+| King Dodongo | boss: owed | script | no | 2.2 | | fire as a sweep in front, roll |
+| Dodongo | Enemy_Dodongo | script | no | 1.3 | | fire as a sweep, tail spin |
+| Tektite | Enemy_Tektite_Red, _Blue | game | no | | | hops; jump blow |
+
+**To test, each Soul** (grant them with **Every usable Soul at once (test)**):
+
+1. ZR with the mask: the form appears with its own model, Link hidden and silent (R5). Log: `transformed into <id>`,
+   then `its own states play`.
+2. Standing: its idle plays (R6). Walking and running: its walk and run, footsteps (R7). Stand still with ZL: an idle
+   still plays (R16).
+3. Y: each attack in turn; the hit lands on an enemy (R9). For a `game` weapon, watch the log: if no blow lands,
+   set `gameWeapon: false` in its `FORMS` entry (the script's hits then).
+4. ZL + A with the stick forward (where it has a leap), sideways and back (where it has hops) (R10, R12).
+5. Get hit: red flash and its hurt state (R13). Block with ZL: only Wolfos, Dark Link, Gerudo Thief and Ganondorf
+   block (R14).
+6. The camera: wider for the large ones and the fliers (R17).
+7. Kill one of the creature in the world (with Link not owning its Soul): it drops the bottled Soul (R1).
+8. Anything wrong: turn on **Study a real enemy's animations** with that creature, and send the log: the frames and
+   states are corrected from it.
+
+**Not yet**: Kotake's, Twinrova's and King Dodongo's ranged attacks (each needs its own shot, not Phantom Ganon's
+ball); the grey icons (run `tools/grey_souls.py` on Windows: the sixteen are in its `SOULS`).
+

@@ -69,6 +69,23 @@ the uncommitted Souls work), as changes to the game's code at its hook sites. Th
 
 `romfs-manifest.txt` lists every game file with its size and SHA-256.
 
+## v0.10.0: sixteen new Souls (untested in game)
+
+Every Soul of the 3.0 list now has a form, except the Business Scrub, the grabbers (Gibdo, ReDead, Dead Hand: later)
+and the creatures fixed to one spot (Deku Baba, the spiders, the Deku Scrub). New: **Moblin, Great Moblin, Dinolfos,
+Skull Kid, Wolfos, Dark Link, Gerudo Thief, Iron Knuckle, Kotake, Twinrova, Ganondorf, Ganon, Stalchild, King
+Dodongo, Dodongo, Tektite**. Each has:
+
+- its stand-in (`Enemy_<id>_BrybleeForm`, its own model and animations), and its usable item, icons and grey icon;
+- its sounds (`tools/gen_form_sounds.py` `PATTERNS`), its drop (`DROPS`), or its owed Soul for a boss (`BOSS_SOULS`);
+- a `FORMS` entry built from the game files alone: its states, clip lengths and hit frames, guessed where the graph
+  says nothing (marked "(guess)" in `src/transform.ts`). All of them need the opened name check (`accepted` is empty).
+
+The game's own weapon hits (`gameWeapon`) are on for the Moblin, Great Moblin, Dinolfos, Wolfos, Stalchild and Tektite;
+the others hit by script. The `study` setting lists the sixteen creatures, to correct the frames.
+
+The status and the test list for each are in `docs/adding-souls.md` section 12.
+
 ## v0.9.37: fewer settings
 
 Made permanent and removed from the settings: Phantom Ganon's energy ball (the game's own, the dark green orb), Silence

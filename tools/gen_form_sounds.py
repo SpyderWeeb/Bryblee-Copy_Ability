@@ -62,6 +62,77 @@ SOUNDS={
   'appear':('Enemy_DungeonBoss_PhantomGanon',['SE_Enemy_DungeonBoss_PhantomGanon_LaughVoice00','SE_Enemy_DungeonBoss_PhantomGanon_LaughVoice01','SE_Enemy_DungeonBoss_PhantomGanon_LaughVoice02']),
  },
 }
+# (v0.10.0) The new forms' groups by pattern: (archive, a regex searched in the asset's name, at most this many), the
+# assets matched in name order; a group nothing matches is left out (logged). The counts made are printed as the
+# SFX lines for src/transform.ts
+import re
+PATTERNS={
+ 'Moblin':{'step':('Enemy_Moblin',r'FootStep\d',3),'rattle':('Enemy_Moblin',r'Armor\d',3),'swing':('Enemy_Moblin',r'AttackSt\d',1),
+   'attack':('Enemy_Moblin',r'NormalVoice\d',4),'land':('Enemy_Moblin',r'RagdollLand\d',2),'guard':('Enemy_Moblin',r'StunVoice\d',1),
+   'hurt':('Enemy_Moblin',r'StunVoice\d|AttackEndVoice\d',2),'appear':('Enemy_Moblin',r'FindVoice\d|DiscoverVoice\d',3)},
+ 'GreatMoblin':{'step':('Enemy_Moblin_Club',r'FootStep\d',3),'rattle':('Enemy_Moblin_Club',r'Moblin_Armor\d',3),
+   'swing':('Enemy_Moblin_Club',r'Club_Swing\d',1),'slam':('Enemy_MoblinClub_ShockWave',r'ShockWave\d',1),
+   'attack':('Enemy_Moblin_Club',r'Club_NormalVoice\d',4),'land':('Enemy_Moblin_Club',r'Moblin_RagdollLand\d',2),
+   'hurt':('Enemy_Moblin_Club',r'Moblin_StunVoice\d',1),'appear':('Enemy_Moblin_Club',r'DemoGrowl|DemoLaugh',2)},
+ 'Dinolfos':{'step':('Enemy_Dinolfos',r'(^|_)FootStep\d',3),'rattle':('Enemy_Dinolfos',r'ArmorNoise\d',3),'swing':('Enemy_Dinolfos',r'_Swing\d',3),
+   'attack':('Enemy_Dinolfos',r'_AttackVoice\d',3),'leapvoice':('Enemy_Dinolfos',r'JumpAttackVoice\d',2),'leap':('Enemy_Dinolfos',r'_JumpAttack\d',1),
+   'slam':('Enemy_Dinolfos',r'JumpAttackLand\d',1),'jump':('Enemy_Dinolfos',r'JumpVoice\d',3),'hop':('Enemy_Dinolfos',r'BackStep\d',3),
+   'land':('Enemy_Dinolfos',r'(^|_)Land\d',3),'guard':('Enemy_Dinolfos',r'RepelledVoice\d',2),'hurt':('Enemy_Dinolfos',r'DamageSmall\d',2),
+   'appear':('Enemy_Dinolfos',r'AppearVoice\d',3)},
+ 'SkullKid':{'step':('Enemy_SkullKid',r'Npc_SkullKid_FootStep\d',4),'attack':('Enemy_SkullKid',r'_AttackVoice\d',3),
+   'hop':('Enemy_SkullKid',r'DodgeVoice\d',3),'jump':('Enemy_SkullKid',r'_Dodge\d',2),'land':('Enemy_SkullKid',r'LandVoice\d',2),
+   'hurt':('Enemy_SkullKid',r'_DamageVoice\d',3),'appear':('Enemy_SkullKid',r'NoticeVoice\d',3)},
+ 'Wolfos':{'step':('Enemy_Wolfos',r'FootStepS_\d',3),'run':('Enemy_Wolfos',r'FootStepL_\d',3),'rattle':('Enemy_Wolfos',r'Breath_\d',4),
+   'swing':('Enemy_Wolfos',r'^(?!.*White).*AttackWhoosh\d',3),'attack':('Enemy_Wolfos',r'Voice_Attack\d',4),'jump':('Enemy_Wolfos',r'Voice_Jump\d',3),
+   'hop':('Enemy_Wolfos',r'BackFlip$',1),'land':('Enemy_Wolfos',r'FootStepLand_\d',2),'guard':('Enemy_Wolfos',r'GuardShock_\d',3),
+   'hurt':('Enemy_Wolfos',r'Voice_Damage\d',2),'appear':('Enemy_Wolfos',r'Voice_Intimidate\d|Voice_Appear\d',3)},
+ 'DarkLink':{'step':('Enemy_MiddleBoss_DarkLink',r'FootStep_Walk_Stone\d',4),'run':('Enemy_MiddleBoss_DarkLink',r'FootStep_Run_Stone\d',4),
+   'swing':('Enemy_MiddleBoss_DarkLink',r'AttackSwing',1),'attack':('Enemy_MiddleBoss_DarkLink',r'Voice_SwordAttack_[SM]_\d',4),
+   'leapvoice':('Enemy_MiddleBoss_DarkLink',r'Voice_JumpAttack_\d',2),'slam':('Enemy_MiddleBoss_DarkLink',r'JumpAttackGroundHit_\d',2),
+   'hop':('Enemy_MiddleBoss_DarkLink',r'Voice_BackFlip_\d|Voice_SideStep_\d',4),'land':('Enemy_MiddleBoss_DarkLink',r'FootStep_Land_Stone\d',2),
+   'guard':('Enemy_MiddleBoss_DarkLink',r'DarkLink_Guard\d',3),'hurt':('Enemy_MiddleBoss_DarkLink',r'Voice_Damage_[SM]_\d',3),
+   'appear':('Enemy_MiddleBoss_DarkLink',r'Voice_ReturnToWait_\d',3)},
+ 'GerudoThief':{'step':('Enemy_MiddleBoss_GerudoThief',r'FootStep\d',4),'swing':('Enemy_MiddleBoss_GerudoThief',r'DoubleAttack(First|Second)\d',2),
+   'attack':('Enemy_MiddleBoss_GerudoThief',r'(First|Second)?AttackVoice\d',4),'hop':('Enemy_MiddleBoss_GerudoThief',r'Flip\d|FlipVoice\d',3),
+   'jump':('Enemy_MiddleBoss_GerudoThief',r'JumpVoice\d',2),'land':('Enemy_MiddleBoss_GerudoThief',r'Down\d',1),
+   'guard':('Enemy_MiddleBoss_GerudoThief',r'GuardVoice\d',2),'hurt':('Enemy_MiddleBoss_GerudoThief',r'DamageVoice\d',3),
+   'appear':('Enemy_MiddleBoss_GerudoThief',r'BattleStart\d',1)},
+ 'IronKnuckle':{'step':('Enemy_IronKnuckle',r'Foot_ArmorOn\d',3),'rattle':('Enemy_IronKnuckle',r'Armor_Cmn\d',4),
+   'swing':('Enemy_IronKnuckle',r'WeaponAttack_Swing\d|WeaponDoubleAttack_Swing\d',2),'swingbig':('Enemy_IronKnuckle',r'WeaponAttackBack_Swing\d',1),
+   'attack':('Enemy_IronKnuckle',r'_AttackVoice\d|PreWeapon\w*Voice\d',4),'hurt':('Enemy_IronKnuckle',r'DamageVoice\d',2),
+   'guard':('Enemy_IronKnuckle',r'Chain\d',2),'appear':('Enemy_IronKnuckle',r'StandUpVoice\d',1)},
+ 'Kotake':{'fly':('Enemy_DungeonBoss_Kotake',r'FlyLoop\d',1),'attack':('Enemy_DungeonBoss_Kotake',r'BeamAttackStart\d',1),
+   'swing':('Enemy_DungeonBoss_Kotake',r'ChargeStartMove\d',1),'hurt':('Enemy_DungeonBoss_Kotake',r'BarrierBreak\d',1),
+   'appear':('Enemy_DungeonBoss_Kotake',r'Kotake_Appear\d|Provoke\d',2)},
+ 'Twinrova':{'fly':('Enemy_DungeonBoss_Twinrova',r'Fly_C_00',1),'attack':('Enemy_DungeonBoss_Twinrova',r'Attack_(Fire|Ice)\d',2),
+   'swing':('Enemy_DungeonBoss_Twinrova',r'Feint_(Fire|Ice)\d',2),'charge':('Enemy_DungeonBoss_Twinrova',r'PreRushAttack\d',1),
+   'dash':('Enemy_DungeonBoss_Twinrova',r'RushAttack_Start\d',1),'guard':('Enemy_DungeonBoss_Twinrova',r'BarrierGuardBeam\d',1),
+   'hurt':('Enemy_DungeonBoss_Twinrova',r'_Down\d',1),'appear':('Enemy_DungeonBoss_Twinrova',r'Kotake_Appear\d',1)},
+ 'Ganondorf':{'fly':('Enemy_DungeonBoss_Ganondorf',r'FlyLoop\d',1),'attack':('Enemy_DungeonBoss_Ganondorf',r'SpecialAttack\d',1),
+   'swing':('Enemy_DungeonBoss_Ganondorf',r'SpecialAttack_Hiit\d',1),'ballstart':('Enemy_DungeonBoss_Ganondorf',r'LightBallCharge\d',1),
+   'guard':('Enemy_DungeonBoss_Ganondorf',r'StrongParryReady\d',1),'hurt':('Enemy_DungeonBoss_Ganondorf',r'_Damage\d',2),
+   'appear':('Enemy_DungeonBoss_Ganondorf',r'AuraSparkLoop\d',1)},
+ 'Ganon':{'step':('Enemy_DungeonBoss_Ganon',r'FootStepp\d',4),'swing':('Enemy_DungeonBoss_Ganon',r'LeftWeaponAttack\d',3),
+   'attack':('Enemy_DungeonBoss_Ganon',r'(Left|Right)WeaponAttackVoice\d',4),'leapvoice':('Enemy_DungeonBoss_Ganon',r'JumpAttac\w*Voice\w*\d',2),
+   'slam':('Enemy_DungeonBoss_Ganon',r'JumpAttack_Land\d',1),'jump':('Enemy_DungeonBoss_Ganon',r'_JumpVoice\d',2),
+   'rattle':('Enemy_DungeonBoss_Ganon',r'TailMove\d',1),'hurt':('Enemy_DungeonBoss_Ganon',r'TailReaction\d',3),
+   'appear':('Enemy_DungeonBoss_Ganon',r'RoarVoice\d',2)},
+ 'Stalchild':{'step':('Enemy_Stalchild',r'Stulchild_Walk\d',4),'rattle':('Enemy_Stalchild',r'Stulchild_Shake\d',3),
+   'swing':('Enemy_Stalchild',r'Stulchild_Attack\d',2),'attack':('Enemy_Stalchild',r'Stulchild_Voice_Attack\d',4),
+   'land':('Enemy_Stalchild',r'Stulchild_BoneLand\d',2),'guard':('Enemy_Stalchild',r'Stulchild_Guard\d',2),
+   'hurt':('Enemy_Stalchild',r'Stulchild_Voice_Damage\d',3),'appear':('Enemy_Stalchild',r'Stulchild_Voice_Appear\d',3)},
+ 'KingDodongo':{'step':('Enemy_DungeonBoss_Dodongo',r'FootStep\d',4),'attack':('Enemy_DungeonBoss_Dodongo',r'InhaleVoice\d',1),
+   'swing':('Enemy_DungeonBoss_Dodongo',r'FireShot\d',1),'charge':('Enemy_DungeonBoss_Dodongo',r'RollingVoice\d',1),
+   'dash':('Enemy_DungeonBoss_Dodongo',r'RollingStart\d',1),'dashend':('Enemy_DungeonBoss_Dodongo',r'WallHit\d',2),
+   'hurt':('Enemy_DungeonBoss_Dodongo',r'DamageVoice\d',2),'appear':('Enemy_DungeonBoss_Dodongo',r'DownEndVoice\d',1)},
+ 'Dodongo':{'step':('Enemy_Dodongo',r'FootStep_[LR]\d',4),'rattle':('Enemy_Dodongo',r'WalkVoice\d',3),'swing':('Enemy_Dodongo',r'SpinAttack_Woosh\d',1),
+   'attack':('Enemy_Dodongo',r'AttackVoice\d|SpinAttackVoice\d',3),'hurt':('Enemy_Dodongo',r'DamageVoice\d',3),
+   'appear':('Enemy_Dodongo',r'DiscoverVoice\d',2)},
+ 'Tektite':{'step':('Enemy_Tektite_Red',r'Foot_Land\d',3),'attack':('Enemy_Tektite_Red',r'_AttackVoice\d',3),'swing':('Enemy_Tektite_Red',r'_Attack\d',1),
+   'jump':('Enemy_Tektite_Red',r'_Jump\d',3),'hop':('Enemy_Tektite_Red',r'Roll\d',2),'land':('Enemy_Tektite_Red',r'Land_SmallJump_Stone\d',3),
+   'hurt':('Enemy_Tektite_Red',r'DamageVoice\d',3),'appear':('Enemy_Tektite_Red',r'NoticeVoice\d',3)},
+}
+ONLY=os.environ.get('BRYBLEE_ONLY','').split(',') if os.environ.get('BRYBLEE_ONLY') else None
 u16=lambda b,o: struct.unpack_from('<H',b,o)[0]; u32=lambda b,o: struct.unpack_from('<I',b,o)[0]
 def archive_assets(arc):
     b=fs.read('Sound','Resource',arc+'.bars.zs'); n=len(b); cnt=u32(b,0xc); pairs=0x10+4*cnt
@@ -96,27 +167,42 @@ def decode(w):
             out+=struct.pack('<h',s); h2=h1; h1=s; got+=1
         i+=8
     return rate,bytes(out),got,n
-total=0; made=0
-for soul,groups in SOUNDS.items():
-    cache={}
+total=0; made=0; counts={}
+def expand(soul):
+    if soul in SOUNDS: return {g:(a,n) for g,(a,n) in SOUNDS[soul].items()}
+    out={}
+    for g,(a,rx,mx) in PATTERNS[soul].items():
+        keys=sorted(k for k in archive_assets(a) if re.search(rx,k))[:mx]
+        if keys: out[g]=(a,keys)
+        else: print(f'{soul}: {g}: nothing in {a} matches {rx}')
+    return out
+for soul in list(SOUNDS)+list(PATTERNS):
+    if ONLY and soul not in ONLY: continue
+    groups=expand(soul); cache={}; counts[soul]={}
     for group,(arc,names) in groups.items():
         if arc not in cache: cache[arc]=archive_assets(arc)
-        for i,name in enumerate(names):
-            w=cache[arc].get(name)
-            assert w is not None, (arc,name)
-            if u16(w,0xc):   # (prefetch: the whole wave is streamed)
-                key=name if name in stream_by else (arc.replace('Enemy_','SE_Enemy_')+'_'+name if (arc.replace('Enemy_','SE_Enemy_')+'_'+name) in stream_by else None)
-                if key is None:
-                    cand=[k for k in stream_by if k.endswith(name)]
-                    assert len(cand)==1, (name,cand[:5])
-                    key=cand[0]
-                w=open(os.path.join(STREAM,stream_by[key]),'rb').read()
-            rate,pcm,got,n=decode(w)
-            assert got>0 and n-got<14, (name,got,n)   # (a loop's last frame may be short)
+        i=0
+        for name in names:
+            try:
+                w=cache[arc].get(name)
+                assert w is not None, (arc,name)
+                if u16(w,0xc):   # (prefetch: the whole wave is streamed)
+                    key=name if name in stream_by else (arc.replace('Enemy_','SE_Enemy_')+'_'+name if (arc.replace('Enemy_','SE_Enemy_')+'_'+name) in stream_by else None)
+                    if key is None:
+                        cand=[k for k in stream_by if k.endswith(name)]
+                        assert len(cand)==1, (name,cand[:5])
+                        key=cand[0]
+                    w=open(os.path.join(STREAM,stream_by[key]),'rb').read()
+                rate,pcm,got,n=decode(w)
+                assert got>0 and n-got<14, (name,got,n)   # (a loop's last frame may be short)
+            except AssertionError as e:
+                if soul in SOUNDS: raise
+                print(f'{soul}: {group}: {name} skipped ({e})'); continue
             for out in OUTS:
                 d=os.path.join(out,'sounds',soul); os.makedirs(d,exist_ok=True)
                 with wave.open(os.path.join(d,f'{group}_{i}.wav'),'wb') as f:
                     f.setnchannels(1); f.setsampwidth(2); f.setframerate(rate); f.writeframes(pcm)
-            total+=len(pcm); made+=1
-            print(f'{soul}/{group}_{i}: {name} ({got/rate:.2f} s)')
-print(made,'sounds,',round(total/1e6,2),'MB of PCM in each folder')
+            total+=len(pcm); made+=1; i+=1
+        if i: counts[soul][group]=i
+print('made',made,'sounds,',total//2,'samples')
+for soul,c in counts.items(): print(f"  {soul}: {{ "+', '.join(f'{k}: {v}' for k,v in c.items())+' },')

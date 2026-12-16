@@ -1,5 +1,6 @@
 #:schema https://longshot.magicbean.dev/schemas/mod.schema.json
 # Bryblee for Longshot 4.x: a standalone mod (no Longshot source changes).
+# v0.10.0: sixteen new Souls (Moblin, Great Moblin, Dinolfos, Skull Kid, Wolfos, Dark Link, Gerudo Thief, Iron Knuckle, Kotake, Twinrova, Ganondorf, Ganon, Stalchild, King Dodongo, Dodongo, Tektite): stand-ins, sounds, drops; untested in game.
 # v0.7.9: ZL found: Longshot's host kept ZL from the game while a Soul is selected (local Longshot change: ZR only); the mask lowering off by default.
 # v0.7.8: the mask lowered in the game's state while transformed (the game's ZL lock-on is off while it is worn).
 # v0.7.7: the stick's push into a wall taken out (stick mapped to the world), a ZL test without the controller filter.
@@ -32,7 +33,7 @@
 id = "spyderweeb/bryblee"
 name = "Bryblee"
 author = "SpyderWeeb"
-version = "0.9.37"
+version = "0.10.0"
 api = "0.1"
 runtime = "js"
 entry = "src/main.ts"
@@ -72,6 +73,6 @@ help = "Draws where each form's swing can hit: gold, red on its hit frames, and 
 id = "study"
 type = "choice"
 label = "Study a real enemy's animations"
-options = ["Off", "Stalfos", "Lizalfos", "Phantom Ganon", "Phantom Ganon's energy ball (the game's)", "Phantom Ganon's energy ball (the mod's copy)"]
+options = ["Off", "Stalfos", "Lizalfos", "Phantom Ganon", "Phantom Ganon's energy ball (the game's)", "Phantom Ganon's energy ball (the mod's copy)", "Moblin", "Great Moblin", "Dinolfos", "Skull Kid", "Wolfos", "Dark Link", "Gerudo Thief", "Iron Knuckle", "Kotake", "Twinrova", "Ganondorf", "Ganon", "Stalchild", "King Dodongo", "Dodongo", "Tektite"]
 default = 0
 help = "Logs the animations that enemy's own behaviour plays, its height, moves and hits: one already near Link is watched (Phantom Ganon in his room, 3 minutes), else one is made in front of Link for a minute. It fights: be ready. The two energy balls are made 6 m in front of Link, 1.5 m up, for a minute: does it glow? (the game's own may fly at Link)."

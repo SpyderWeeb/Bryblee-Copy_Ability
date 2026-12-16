@@ -21,11 +21,21 @@ import { USABLE_SOULS, usableRef } from "./souls";
 const oldItem = (id: string) => `Item_Soul_${id}`;
 const FORMS = new Set(USABLE_SOULS.map((s) => s.id));
 // Bosses whose own drop has no Soul, by their actor: the Soul owed at their defeat
-const BOSS_SOULS: Record<string, string> = { Enemy_DungeonBoss_PhantomGanon: "PhantomGanon" };
+const BOSS_SOULS: Record<string, string> = { Enemy_DungeonBoss_PhantomGanon: "PhantomGanon",
+  // (v0.10.0)
+  Enemy_DungeonBoss_Dodongo: "KingDodongo", Enemy_DungeonBoss_Kotake: "Kotake", Enemy_DungeonBoss_Twinrova: "Twinrova",
+  Enemy_DungeonBoss_Ganondorf: "Ganondorf", Enemy_DungeonBoss_Ganon: "Ganon", Enemy_DungeonBoss_Ganon_SecondHalfBattle: "Ganon" };
 // The creatures that drop a form's Soul, by their actor file (not the forms' own stand-ins, Enemy_<id>_BrybleeForm)
 // (every placed kind of the creature: the Stalfos's weak, always-respawning and child-era ones, the Lizalfos's Dodongo's
 // Cavern miniboss pair; not the bestiary's _Dictionary models)
-const DROPS: [RegExp, string][] = [[/^Enemy_Stalfos(_Weak|_AlwaysRespawn|_ForChild)?$/, "Stalfos"], [/^Enemy_(MiddleBoss_)?Lizalfos$/, "Lizalfos"]];
+const DROPS: [RegExp, string][] = [[/^Enemy_Stalfos(_Weak|_AlwaysRespawn|_ForChild)?$/, "Stalfos"], [/^Enemy_(MiddleBoss_)?Lizalfos$/, "Lizalfos"],
+  // (v0.10.0: every placed kind: the white Wolfos, the big Stalchild, the blue Tektite, the Iron Knuckles' colours and
+  // Nabooru's, the Gerudo Fortress's four thieves; the middle bosses as any creature)
+  [/^Enemy_Moblin$/, "Moblin"], [/^Enemy_Moblin_Club$/, "GreatMoblin"], [/^Enemy_Dinolfos$/, "Dinolfos"],
+  [/^Enemy_SkullKid$/, "SkullKid"], [/^Enemy_Wolfos(_White)?$/, "Wolfos"], [/^Enemy_MiddleBoss_DarkLink$/, "DarkLink"],
+  [/^Enemy_MiddleBoss_GerudoThief(_0[234])?$/, "GerudoThief"],
+  [/^Enemy_(IronKnuckle_(Silver|Black|White)|MiddleBoss_IronKnuckle_Nabooru)$/, "IronKnuckle"],
+  [/^Enemy_Stalchild(_Big)?$/, "Stalchild"], [/^Enemy_Dodongo$/, "Dodongo"], [/^Enemy_Tektite_(Red|Blue)$/, "Tektite"]];
 const DROP_AFTER = 20;   // (frames after the death: the game's own drop, if it makes one, comes first)
 type Drop = { id: string; at: { x: number; y: number; z: number } | null; due: number; key: string };
 const drops: Drop[] = [];

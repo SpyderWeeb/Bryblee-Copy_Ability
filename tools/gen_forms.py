@@ -6,7 +6,7 @@ creature's model fields. usage: gen_forms.py <tree romfs (game files, dictionari
 import os,sys,copy
 T,MOD,OUT=sys.argv[1:4]
 CS=os.path.expanduser('~/mnt/reference/OoT-Character-Select/tools')   # (bfres.py, npcrig.py: OoT Character Select, MIT)
-sys.path[:0]=[os.path.expanduser('~/mnt/Souls-staging/tools'),CS]
+sys.path[:0]=[os.path.expanduser('~/mnt/LongShot3.0/New_Ivan_Build/work/Souls-staging/tools'),CS]
 import gamefs,byml2,subprocess
 from make_body import swap_hands   # (the 3.0 Soul bodies' weapon swap: a rigid weapon bone moved to the other hand, mirrored)
 fs=gamefs.RomFS(T)
@@ -15,14 +15,40 @@ FORMS={   # Soul -> (the creature's actor, its ASRef)
   'Stalfos':('Enemy_Stalfos',None),
   'Lizalfos':('Enemy_Lizalfos',None),
   'PhantomGanon':('Enemy_DungeonBoss_PhantomGanon',None),
+  # (v0.10.0: the rest of the 3.0 list, less the Business Scrub, the grabbers and the creatures fixed to one spot)
+  'Moblin':('Enemy_Moblin',None),
+  'GreatMoblin':('Enemy_Moblin_Club',None),
+  'Dinolfos':('Enemy_Dinolfos',None),
+  'SkullKid':('Enemy_SkullKid',None),
+  'Wolfos':('Enemy_Wolfos',None),
+  'DarkLink':('Enemy_MiddleBoss_DarkLink',None),
+  'GerudoThief':('Enemy_MiddleBoss_GerudoThief',None),
+  'IronKnuckle':('Enemy_IronKnuckle_Silver',None),
+  'Kotake':('Enemy_DungeonBoss_Kotake',None),
+  'Twinrova':('Enemy_DungeonBoss_Twinrova',None),
+  'Ganondorf':('Enemy_DungeonBoss_Ganondorf',None),
+  'Ganon':('Enemy_DungeonBoss_Ganon',None),
+  'Stalchild':('Enemy_Stalchild',None),
+  'KingDodongo':('Enemy_DungeonBoss_Dodongo',None),
+  'Dodongo':('Enemy_Dodongo',None),
+  'Tektite':('Enemy_Tektite_Red',None),
 }
+ONLY=[a for a in sys.argv[4:]]   # (v0.10.0: soul ids to make; none: all)
 SWAP=('ASRef','AnimationRef','ModelInfoRef','ELinkRef','SLinkRef','AnimeDrivenMoveRef')
 # A creature holding its weapon in its right hand also gets a variant with its weapons swapped (Enemy_<Soul>_BrybleeFormL):
 # its model as Model/Bryblee_<Soul>_L.<fmdb>.bfres, the weapon bone (right) moved to the left hand at the mirror image of
 # its rest place and the shield's (left) to the right (make_body.swap_hands). Its animations are the creature's own.
 MIRROR={'Stalfos':('Weapon_R','Weapon_L','Wrist_R','Wrist_L')}
-def read_mod(rel):
-    return subprocess.run(['zstd','-dqc','-D',fs.dict_for(rel),os.path.join(MOD,rel)],capture_output=True,check=True).stdout
+def read_mod(rel):   # (v0.10.0: the tables already written to OUT by an earlier run of a batch, else the mod's)
+    root=OUT if os.path.exists(os.path.join(OUT,rel)) else MOD
+    return subprocess.run(['zstd','-dqc','-D',fs.dict_for(rel),os.path.join(root,rel)],capture_output=True,check=True).stdout
+def chain_comps(src,creature):   # (v0.10.0: the components with its $parent chain's, the nearest wins: Kotake's, the Club Moblin's)
+    k=f'Actor/{creature}.engine__actor__ActorParam.bgyml'; out={}
+    while k and k in src:
+        y=byml2.load(src[k])[0]
+        for n,v in y.get('Components',{}).items(): out.setdefault(n,v)
+        par=y.get('$parent'); k=(par[len('Work/'):-len('.gyml')]+'.bgyml') if par else None
+    return out
 def actor_param(files,name):
     k=f'Actor/{name}.engine__actor__ActorParam.bgyml'; return k,byml2.load(files[k])
 tpl=gamefs.sarc(fs.read('Pack','Actor',TEMPLATE+'.pack.zs'))
@@ -31,10 +57,11 @@ AI='RSDB/ActorInfo.Product.111.rstbl.byml.zs'; GAI='RSDB/GameActorInfo.Product.1
 ai,aie,aiv=byml2.load(read_mod(AI)); gai,gaie,gaiv=byml2.load(read_mod(GAI))
 arow={r['__RowId']:r for r in ai}; grow={r['__RowId']:r for r in gai}
 variants=[(soul,creature,'') for soul,(creature,_) in FORMS.items()]+[(soul,FORMS[soul][0],'L') for soul in MIRROR]
+if ONLY: variants=[v for v in variants if v[0] in ONLY]
 for soul,creature,var in variants:
     name=f'Enemy_{soul}_BrybleeForm{var}'
     src=gamefs.sarc(fs.read('Pack','Actor',creature+'.pack.zs'))
-    ck,(cp,_,_)=actor_param(src,creature)
+    ck,(cp,_,_)=actor_param(src,creature); cp={'Components':chain_comps(src,creature)}
     files={k:v for k,v in tpl.items() if k!=tk}
     comps={}
     for ref in SWAP:

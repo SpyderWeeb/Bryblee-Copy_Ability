@@ -22,7 +22,32 @@ import gamefs,byml2
 fs=gamefs.RomFS(T)
 TEMPLATE='Enemy_Dinolfos_Haribote'
 PLAYER_AFFILIATION=145979025
-FORMS={'Stalfos':'Enemy_Stalfos','Lizalfos':'Enemy_Lizalfos'}   # (Phantom Ganon: his spear and ball later)
+FORMS={'Stalfos':'Enemy_Stalfos','Lizalfos':'Enemy_Lizalfos',   # (Phantom Ganon: his spear and ball later)
+       # (v0.10.0: the new forms; one whose graph has no attack sensor unit is skipped, logged, its hits by script)
+       'Moblin':'Enemy_Moblin','GreatMoblin':'Enemy_Moblin_Club','Dinolfos':'Enemy_Dinolfos','SkullKid':'Enemy_SkullKid',
+       'Wolfos':'Enemy_Wolfos','DarkLink':'Enemy_MiddleBoss_DarkLink','GerudoThief':'Enemy_MiddleBoss_GerudoThief',
+       'IronKnuckle':'Enemy_IronKnuckle_Silver','Kotake':'Enemy_DungeonBoss_Kotake','Twinrova':'Enemy_DungeonBoss_Twinrova',
+       'Ganondorf':'Enemy_DungeonBoss_Ganondorf','Ganon':'Enemy_DungeonBoss_Ganon','Stalchild':'Enemy_Stalchild',
+       'KingDodongo':'Enemy_DungeonBoss_Dodongo','Dodongo':'Enemy_Dodongo','Tektite':'Enemy_Tektite_Red'}
+ONLY=os.environ.get('BRYBLEE_ONLY','').split(',') if os.environ.get('BRYBLEE_ONLY') else None   # (v0.10.0: these Souls only)
+def chain(src,creature):   # the actor's components with its $parent chain's (the nearest wins)
+    k=f'Actor/{creature}.engine__actor__ActorParam.bgyml'; out={}
+    while k and k in src:
+        y=byml2.load(src[k])[0]
+        for n,v in y.get('Components',{}).items(): out.setdefault(n,v)
+        par=y.get('$parent'); k=bg(par) if par else None
+    return out
+def controller_set(src,creature):   # its controller set: its physics component's, else any of the pack's with an Atk unit
+    c=chain(src,creature); keys=[]
+    pr=c.get('PhysicsRef','').lstrip('?')
+    if pr in src:
+        cp=byml2.load(src[pr])[0].get('ControllerSetPath')
+        if cp and bg(cp) in src: keys.append(bg(cp))
+    keys+=[k for k in src if k.startswith('Phive/ControllerSetParam/')]
+    for k in keys:
+        y=byml2.load(src[k])
+        if any(e['Name']=='Atk' for e in y[0].get('ControllerSensorNamePathAry',[])): return y
+    raise LookupError('no controller set with an Atk sensor unit')
 def bg(work):   # "Work/X.gyml" -> pack file "X.bgyml"
     return work[len('Work/'):-len('.gyml')]+'.bgyml'
 def wk(pack):   # pack file "X.bgyml" -> "Work/X.gyml"
@@ -32,16 +57,17 @@ def read_pack(root,rel):
     r=subprocess.run(['zstd','-dqc','-D',fs.dicts['pack.zsdic'],os.path.join(root,rel)],capture_output=True,check=True)
     return gamefs.sarc(r.stdout)
 player=gamefs.sarc(fs.read('Pack','Actor','Player_Child.pack.zs'))
-for soul,creature in FORMS.items():
+def make(soul,creature):
     name=f'Enemy_{soul}_BrybleeForm'
     rel=f'Pack/Actor/{name}.pack.zs'
+    if not os.path.exists(os.path.join(MOD,rel)): print(name,': no stand-in pack in',MOD); return
     files=dict(read_pack(MOD,rel))
     src=gamefs.sarc(fs.read('Pack','Actor',creature+'.pack.zs'))
     ak=f'Actor/{name}.engine__actor__ActorParam.bgyml'
     ap,ae,av=byml2.load(files[ak])
     if 'GameParameterTableRef' in ap['Components'] and 'Bryblee' in ap['Components']['GameParameterTableRef']:
-        print(name,': already carries its weapon'); continue
-    cset,ce,cv=byml2.load(src[f'Phive/ControllerSetParam/{creature}.phive__ControllerSetParam.bgyml'])
+        print(name,': already carries its weapon'); return
+    cset,ce,cv=controller_set(src,creature)
     dummy,de,dv=byml2.load(files['Phive/ControllerSetParam/Enemy_Dummy.phive__ControllerSetParam.bgyml'])
     # its attack sensor unit, and the sensors and shapes it names
     atk_unit=next(e for e in cset['ControllerSensorNamePathAry'] if e['Name']=='Atk')
@@ -74,7 +100,8 @@ for soul,creature in FORMS.items():
     phys=copy.deepcopy(phys); phys['ControllerSetPath']=wk(csp)
     pp=f'Component/Physics/{name}.engine__component__PhysicsParam.bgyml'; files[pp]=byml2.dump(phys,pe,pv)
     # its attack data, on the player's side
-    apk=next(k for k in src if k.startswith('GameBalance/AttackParam/'))
+    apk=next((k for k in src if k.startswith('GameBalance/AttackParam/')),None)
+    if not apk: raise LookupError('no AttackParam in its pack')
     atk,te,tv=byml2.load(src[apk]); atk=copy.deepcopy(atk)
     for a in atk['AttackParams']: a['ForceOverwriteAffiliation']=PLAYER_AFFILIATION
     atp=f'GameBalance/AttackParam/Bryblee_{soul}.game__gamebalance__AttackParam.bgyml'; files[atp]=byml2.dump(atk,te,tv)
@@ -83,7 +110,7 @@ for soul,creature in FORMS.items():
     table={'$parent':wk(tpl_table),'Components':{'gamebalance_AttackParam':ref(atp)}}
     gtp=f'GameParameter/GameParameterTable/{name}.engine__actor__GameParameterTable.bgyml'; files[gtp]=byml2.dump(table,ge,gv)
     # the actor: these components
-    comps=ap['Components']; cp=byml2.load(src[f'Actor/{creature}.engine__actor__ActorParam.bgyml'])[0]['Components']
+    comps=ap['Components']; cp=chain(src,creature)
     comps['PhysicsRef']=ref(pp); comps['GameParameterTableRef']=ref(gtp)
     for k in ('SwordBlurRef','XLinkRef'):
         if k in cp:
@@ -95,3 +122,7 @@ for soul,creature in FORMS.items():
         fs.compress(data,rel,os.path.join(root,rel),like=f'Pack/Actor/{TEMPLATE}.pack.zs')
     print(name,': weapon',sorted(unit_names),'sensors',[s['Name'] for s in new_sensors],'shapes',[s['Name'] for s in shapes],
           'attack params',len(atk['AttackParams']),'->',len(files),'files')
+for soul,creature in FORMS.items():
+    if ONLY and soul not in ONLY: continue
+    try: make(soul,creature)
+    except Exception as e: print(f'Enemy_{soul}_BrybleeForm : no game weapon ({type(e).__name__}: {e})')

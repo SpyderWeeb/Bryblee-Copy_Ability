@@ -1,4 +1,4 @@
-// Bryblee v0.9.37: the ZR transform as a puppet, its moves taken from the real creatures.
+// Bryblee v0.10.0: the ZR transform as a puppet, its moves taken from the real creatures.
 //
 // The 3.0 build swapped Link's own model for the Soul's body as the game built him (native hooks). A 4.x script mod
 // cannot rewrite the model the game loads, so Link (and his gear) is hidden and a stand-in of the creature follows him:
@@ -249,6 +249,330 @@ export const FORMS: Record<string, Form> = {
     view: 1.8,    // (R17: a flier. v0.9.3's 1.35 left his head and shoulders above the picture; 1.8 since v0.9.17)
     ranged: { steps: [["BasicAttack_Start", 18], ["BasicAttack", 52]], fireAt: 24, range: 15, power: 6, speed: 18 },
     reach: 2.2, radius: 2.0, power: 8, jumps: false,
+  },
+  // ---- v0.10.0: the rest of the 3.0 list (docs/adding-souls.md section 11). Built while the user was away, from the
+  // game files alone (no study yet): the states are the creatures' own AS commands (AS/<graph>.root.asb), the frames
+  // their clips' lengths (Enemy_<creature>_Animation.anim.bfres), the hits their AtCollision frames
+  // (AnimationEvent/AsNode/<graph>.baev) where the graph has them, else a guess marked "(guess)". They need the
+  // opened name check (fullPlay): `accepted` is empty, stock Longshot's list never probed for them. Test each and
+  // correct the frames by the study (setting "Study a real enemy's animations").
+  Moblin: {
+    // (the spear Moblin: Wait, Walk, Run; its spear thrust at Discover (AtCollision 25-45), its charge (Run); no shield)
+    puppets: ["Enemy_Moblin_BrybleeForm"],
+    accepted: [],
+    extra: ["Wait", "Walk", "Run", "Discover", "AttackHit"],
+    roles: { idle: ["Wait"], walk: ["Walk"], run: ["Run", "Walk"], turn: ["TurnL90", "Wait"], air: ["Wait"], jump: [],
+             guard: ["Wait"] },
+    attacks: [
+      { steps: [["Discover", 50]], hits: [[25, 45]] },   // (Discover 50: its spear thrust, AtCollision 25-45)
+      // (its charge: Run_St 14, Run_Lp looped (guess 50), Stop (guess 40); the Body sensor hurts as it runs)
+      { steps: [["Run_St", 14], ["Run", 50], ["Stop", 40]], hits: [[14, 64]], lunge: { from: 14, to: 64, distance: 9 } },
+    ],
+    hurt: ["Stun_St", 12],
+    track: { state: "Walk", angle: 90 },
+    walkSpeed: 1.4,   // (BSA/MovementParam: WalkSpeed 1.4, RunSpeed 11.6)
+    view: 1.3,        // (R17: large)
+    gameWeapon: true, // (sensors Punch_R, Punch_Upper_R, Body)
+    reach: 1.8, radius: 1.5, power: 4, jumps: false,
+  },
+  GreatMoblin: {
+    // (the club Moblin: its graph has no walk or turn of its own, only Wait, Search and its club slam: it walks with
+    // its Wait, sliding (R6 not met: flagged))
+    puppets: ["Enemy_GreatMoblin_BrybleeForm"],
+    accepted: [],
+    extra: ["Wait", "Attack", "AttackSuccess", "Search"],
+    roles: { idle: ["Wait"], walk: ["Wait"], run: ["Wait"], turn: ["Wait"], air: ["Wait"], jump: [], guard: ["Wait"] },
+    idleCycle: [["Wait", 118], ["Search", 350]],
+    attacks: [
+      { steps: [["Attack", 75]], hits: [[51, 57]] },   // (Attack_MM 75: the club down, AtCollision 51-57)
+      { steps: [["Attack", 75], ["AttackSuccess", 60]], hits: [[51, 57]] },   // (and its laugh after)
+    ],
+    hurt: ["Stun_Start", 12],
+    view: 1.6,        // (R17: large)
+    gameWeapon: true, // (sensors Head, Body, Kick; shapes AtkHead, Weapon: its club)
+    reach: 2.4, radius: 2.0, power: 8, jumps: false,
+  },
+  Dinolfos: {
+    // (a Lizalfos's bigger kin: the same graph's shape. WeaponAttack 65 (AtCollision 32-40), its step attack (the
+    // Attack_Step clips), its leap; dodges; no shield)
+    puppets: ["Enemy_Dinolfos_BrybleeForm", "Enemy_Dinolfos_Haribote"],
+    accepted: [],
+    extra: ["Wait", "Walk", "Run", "WeaponAttack", "Uproar_Wait"],
+    roles: { idle: ["Wait"], walk: ["Walk"], run: ["Run"], turn: ["QuickWaitTurn"], air: ["AttackJump"],
+             jump: ["PreAttackJump", "AttackJump"], guard: ["Uproar_Wait", "Wait"] },
+    attacks: [
+      { steps: [["WeaponAttack", 65]], hits: [[32, 40]] },
+      // (ForwardStepAttack: Attack_Step_St 55, Attack_Step_Lp 15 looped (AtCollision through it), Attack_Step_Ed 66)
+      { steps: [["ForwardStepAttack", 85], ["ForwardStepAttack_Ed", 66]], hits: [[55, 85]], lunge: { from: 55, to: 85, distance: 5 } },
+      // (its leap: PreAttackJump 10, Attack_Jump_St 35, Attack_Jump_Lp (guess 20), Attack_Jump_Ed 76; hit on landing (guess))
+      { steps: [["PreAttackJump", 10], ["AttackJump_St", 35], ["AttackJump", 20], ["AttackJump_Ed", 40]], hits: [[65, 75]],
+        leap: { from: 10, to: 65, height: 2.5, gap: 2.0, min: 1.5, max: 8, none: 5 } },
+    ],
+    hurt: ["DamageWhileAttacking", 20],
+    hops: { left: { air: [["SideStepDodge_St", 20], ["SideStepDodge_Lp", 1]], land: ["SideStepDodge_Ed", 5], angle: -90 },
+            right: { air: [["SideStepDodge_St", 20], ["SideStepDodge_Lp", 1]], land: ["SideStepDodge_Ed", 5], angle: 90 },
+            back: { air: [["BackStep", 32]], angle: 0 } },
+    track: { state: "SideWalk", angle: 90 },
+    walkSpeed: 4.0,
+    gameWeapon: true, // (sensors Elbow_R (shape Atk_Weapon), Kick (Atk_Rush), Body)
+    reach: 1.7, radius: 1.5, power: 4, jumps: true,
+  },
+  SkullKid: {
+    // (no weapon sensor: its hits are the script's. AttackOnce / Twice / Thrice: Attack_St 24 then Attack_Ed (guess);
+    // Dodge picks its side by DirectionAngle; a back flip; no block)
+    puppets: ["Enemy_SkullKid_BrybleeForm"],
+    accepted: [],
+    extra: ["Battle_Wait", "Wait", "Walk", "AttackOnce"],
+    roles: { idle: ["Battle_Wait", "Wait"], walk: ["Walk"], run: ["Walk"], turn: ["Walk"], air: ["Jump_Start"],
+             jump: ["Jump_Start"], guard: ["Battle_Wait"] },
+    rates: { run: 1.6 },
+    attacks: [
+      { steps: [["AttackOnce", 60]], hits: [[18, 34]] },   // (guess)
+      { steps: [["AttackThrice", 120]], hits: [[18, 34], [48, 64], [78, 94]], segments: true },   // (guess)
+    ],
+    hurt: ["SmallDamage", 36],
+    hops: { left: { air: [["Dodge", 40]], angle: -90 }, right: { air: [["Dodge", 40]], angle: 90 },
+            back: { air: [["Backflip_Start", 36], ["Backflip_Loop", 1]], land: ["Backflip_End", 21], angle: 0 } },
+    track: { state: "Walk", angle: 90 },   // (its Walk: Walk_F / _L / _R / _B by direction)
+    walkSpeed: 3.0,
+    reach: 1.2, radius: 1.2, power: 2, jumps: true,
+  },
+  Wolfos: {
+    blocks: true,   // (its arms' guard: Guard, GuardShock)
+    puppets: ["Enemy_Wolfos_BrybleeForm"],
+    accepted: [],
+    extra: ["Wait", "Walk", "Run", "NoWeaponAttack", "Guard"],
+    roles: { idle: ["Wait"], walk: ["Walk"], run: ["Run"], turn: ["Turn", "QuickTurn"], air: ["Jump_Lp"],
+             jump: ["Jump_St"], guard: ["Guard", "GuardShock"] },
+    attacks: [
+      { steps: [["NoWeaponAttack", 55]], hits: [[38, 55]] },   // (Attack_01 55, AtCollision 38-55)
+      // (its pounce (guess): Jump_St 41, Jump_Lp, Jump_Ed 28)
+      { steps: [["Jump_St", 41], ["Jump_Lp", 20], ["Jump_Ed", 28]], hits: [[50, 66]],
+        leap: { from: 30, to: 61, height: 1.2, gap: 1.0, min: 1, max: 7, none: 4 } },
+    ],
+    hurt: ["SmallDamage", 40],
+    hops: { left: { air: [["BackStep_St", 27], ["BackStep_Lp", 1]], land: ["BackStep_Ed", 42], angle: -90 },
+            right: { air: [["BackStep_St", 27], ["BackStep_Lp", 1]], land: ["BackStep_Ed", 42], angle: 90 },
+            back: { air: [["BackFlip", 36]], land: ["BackStep_Ed", 37], angle: 0 } },
+    track: { state: "Walk", angle: 90 },   // (SideWalk 40 is its walk's side blend)
+    walkSpeed: 5.5,
+    gameWeapon: true, // (sensors Punch_L, Punch_R: its claws)
+    reach: 1.4, radius: 1.3, power: 4, jumps: true,
+  },
+  DarkLink: {
+    blocks: true,   // (his shield)
+    // (his graph is the player's own (Player_Adult_Dark, the player's AnimationParam): Wait, Move, Jump, CutS1 to S5,
+    // the jump cut, SideStep, BackFlip, CrouchGuard. The player's graph reads many variables: test whether it walks)
+    puppets: ["Enemy_DarkLink_BrybleeForm"],
+    accepted: [],
+    extra: ["Wait", "Move", "CutS1", "LockOnWait"],
+    roles: { idle: ["Wait", "DarkWait"], walk: ["Move"], run: ["Move"], turn: ["Move"], air: ["Jump", "Fall"], jump: ["Jump"],
+             guard: ["CrouchGuard", "LockOnWait"] },
+    attacks: [   // (Sword_Attack_Horizontal 37 / 37 / 43, AtCollision 1-7 of each, after its 5-frame Pre)
+      { steps: [["CutS1", 37], ["CutS2", 37], ["CutS3", 43]], hits: [[6, 12], [43, 49], [80, 88]], segments: true },
+      // (his jump cut: Sword_Attack_Jump_St 12, Sword_Attack_Jump 20, Sword_Attack_Jump_Land 60)
+      { steps: [["CutJumpSt", 12], ["CutJumpEd", 20], ["CutJumpLand", 40]], hits: [[30, 38]],
+        leap: { from: 6, to: 32, height: 1.0, gap: 1.2, min: 1, max: 6, none: 3 } },
+    ],
+    hurt: ["DamageS", 30],
+    hops: { left: { air: [["SideStep", 20]], land: ["SideStepLand", 10], angle: -90 },
+            right: { air: [["SideStep", 20]], land: ["SideStepLand", 10], angle: 90 },
+            back: { air: [["BackFlip", 30]], angle: 0 } },
+    track: { state: "Move", angle: 90 },
+    walkSpeed: 5.4,
+    reach: 1.4, radius: 1.3, power: 4, jumps: true,
+  },
+  GerudoThief: {
+    blocks: true,   // (her twin swords' guard: Guard, QuickGuard)
+    puppets: ["Enemy_GerudoThief_BrybleeForm"],
+    accepted: [],
+    extra: ["Wait", "Walk", "Run", "DoubleAttack_v1", "Guard"],
+    roles: { idle: ["Wait"], walk: ["Walk"], run: ["Run"], turn: ["Turn"], air: ["Jump_Lp"], jump: ["Jump_St"],
+             guard: ["Guard", "QuickGuard"] },
+    guardHold: 12, guardIdle: "Wait",
+    attacks: [
+      // (DoubleAttack_v1: _First 70 (AtCollision 37-53), _Second 80 (27-40, from 70: 97-110))
+      { steps: [["DoubleAttack_v1", 150]], hits: [[37, 53], [97, 110]], segments: true },
+      { steps: [["DoubleAttack_v2", 115]], hits: [[34, 60]] },   // (Attack 115, AtCollision 34-60)
+      // (her spin: SpinAttack_St 143, SpinAttack 26 looped (AtCollision through it), SpinAttack_Ed 33)
+      { steps: [["SpinAttack", 200]], hits: [[143, 190]], lunge: { from: 143, to: 190, distance: 5 } },
+    ],
+    hurt: ["SmallDamage", 25],
+    hops: { left: { air: [["BackStep", 32]], angle: -90 }, right: { air: [["BackStep", 32]], angle: 90 },
+            back: { air: [["BackFlip", 45]], angle: 0 } },
+    track: { state: "Walk", angle: 90 },   // (Walk_L / Walk_R / Walk_B)
+    walkSpeed: 6.0,
+    reach: 1.5, radius: 1.5, power: 4, jumps: true,
+  },
+  IronKnuckle: {
+    // (its axe: WeaponAttack (Attack_Single_St 83, AtCollision 50-56, then _Ed 62), its double swing, its back swing;
+    // no shield. Its weapon sensor is its body alone in the pack: the script's hits)
+    puppets: ["Enemy_IronKnuckle_BrybleeForm"],
+    accepted: [],
+    extra: ["Wait", "Walk", "Run", "WeaponAttack"],
+    roles: { idle: ["Wait"], walk: ["Walk"], run: ["Run", "Walk"], turn: ["Turn"], air: ["Wait"], jump: [], guard: ["Wait"] },
+    attacks: [
+      { steps: [["WeaponAttack", 145]], hits: [[50, 56]] },
+      { steps: [["WeaponDoubleAttackFirst", 60], ["WeaponDoubleAttackSecond", 152]], hits: [[39, 60], [83, 112]], segments: true },
+      { steps: [["WeaponAttackBack", 160]], hits: [[55, 85]] },
+    ],
+    hurt: ["SmallDamageFront", 45],
+    track: { state: "Walk", angle: 90 },
+    walkSpeed: 1.0,
+    view: 1.4,      // (R17: large)
+    reach: 2.2, radius: 2.0, power: 8, jumps: false,
+  },
+  Kotake: {
+    // (a flier on her broom: Fly; her ice beam (BeamAttack_Start 79, _Loop, _End 43) as a sweep in front, her
+    // charge (Move_Attack_Charge). Her ranged ice is not the energy ball: later)
+    puppets: ["Enemy_Kotake_BrybleeForm"],
+    accepted: [],
+    extra: ["Wait", "Fly"],
+    roles: { idle: ["Wait", "Fly"], walk: ["Fly"], run: ["Fly"], turn: ["Fly_Turn", "Fly"], air: ["Fly"], jump: [], guard: ["Wait"] },
+    attacks: [
+      { steps: [["BeamAttack_Start", 79], ["BeamAttack_Loop", 60], ["BeamAttack_End", 43]], hits: [[79, 139]] },
+      { steps: [["Move_Attack_Charge", 170]], hits: [[130, 170]], lunge: { from: 130, to: 170, distance: 10 } },
+    ],
+    hurt: ["SmallDamage", 40],
+    track: { state: "Fly", angle: 90 },
+    float: { lift: 1.2, gap: 8 },
+    view: 1.6,      // (R17: a flier)
+    reach: 3.0, radius: 2.0, power: 4, jumps: false,
+  },
+  Twinrova: {
+    // (a flier: Fly; her blast (PreAttack 130, Attack_L 142) and her rush (RushAttack_Start 198, _Loop, _End 90, the
+    // rush's AtCollision through its loop); fire or ice as the sounds')
+    puppets: ["Enemy_Twinrova_BrybleeForm"],
+    accepted: [],
+    extra: ["Wait", "Fly"],
+    roles: { idle: ["Wait", "Fly"], walk: ["Fly"], run: ["Fly"], turn: ["TurnWait", "Fly"], air: ["Fly"], jump: [], guard: ["Wait"] },
+    attacks: [
+      { steps: [["PreAttack", 60], ["Attack_L", 142]], hits: [[90, 130]] },
+      { steps: [["PreAttack", 60], ["Attack_R", 142]], hits: [[90, 130]] },
+      { steps: [["RushAttack_Start", 198], ["RushAttack_Loop", 52], ["RushAttack_End", 90]], hits: [[198, 250]],
+        lunge: { from: 198, to: 250, distance: 14 } },
+    ],
+    hurt: ["Down_Damage", 48],
+    track: { state: "Fly", angle: 90 },
+    float: { lift: 1.5, gap: 8 },
+    view: 1.8,      // (R17: a flier, large)
+    reach: 3.0, radius: 2.5, power: 6, jumps: false,
+  },
+  Ganondorf: {
+    blocks: true,   // (his parry: Parry_Ready, Parry)
+    // (he floats as Phantom Ganon does; his light ball is the same ball (BasicAttack_Start 30, _Loop 60, _Shoot 80);
+    // Y: his dive and ground blow (SpecialAttack: Attack_Ground_St 40, _Lp, _Ed 55), and the strong one)
+    puppets: ["Enemy_Ganondorf_BrybleeForm"],
+    accepted: [],
+    extra: ["Wait", "Fly"],
+    roles: { idle: ["Wait"], walk: ["Fly", "Wait"], run: ["Fly", "Wait"], turn: ["Turn", "Wait"], air: ["Wait"], jump: [],
+             guard: ["Parry_Ready", "Parry"] },
+    attacks: [
+      { steps: [["SpecialAttack_Start", 40], ["SpecialAttack_Loop", 20], ["SpecialAttack_End", 55]], hits: [[58, 70]],
+        alt: [[0, 0.8], [30, 3.0], [50, 0], [115, 0.8]] },
+      { steps: [["SpecialAttackStrong_Start", 154], ["SpecialAttackStrong_Loop", 20], ["SpecialAttackStrong_End", 80]],
+        hits: [[172, 186]], alt: [[0, 0.8], [140, 3.5], [170, 0], [254, 0.8]] },
+    ],
+    ranged: { steps: [["BasicAttack_Start", 30], ["BasicAttack_Loop", 60], ["BasicAttack_Shoot", 80]],
+              chargeFrom: 30, fireAt: 100, hold: { up: 2.6, ahead: 0.4 }, range: 15, power: 6, speed: 18 },
+    hurt: ["LightBallDamage_Start", 30],
+    track: { state: "Fly", angle: 90 },   // (Move_F / _B / _L / _R)
+    float: { lift: 0.8, gap: 8 },
+    view: 1.6,      // (R17: a flier)
+    reach: 0.5, radius: 3.0, power: 8, jumps: false,
+  },
+  Ganon: {
+    // (the beast: Move, his blades (Left/RightHandWeaponAttack), his area sweep (AtCollision 10-22 of its end, from 58:
+    // 68-80), his rush (Rush_Ed's AtCollision 14-119), his jump attack)
+    puppets: ["Enemy_Ganon_BrybleeForm"],
+    accepted: [],
+    extra: ["Wait", "Move"],
+    roles: { idle: ["Wait"], walk: ["Move"], run: ["Move"], turn: ["Turn", "Wait"], air: ["Wait"], jump: [], guard: ["Wait"] },
+    rates: { run: 1.5 },
+    attacks: [
+      { steps: [["LeftHandWeaponAttack", 155]], hits: [[95, 115]] },   // (guess: Attack_L_St 90, _Lp 20, _Ed 45)
+      { steps: [["LeftAreaAttack", 174]], hits: [[68, 80]] },
+      { steps: [["RushAttack", 200]], hits: [[30, 150]], lunge: { from: 30, to: 150, distance: 12 } },
+      { steps: [["JumpAttack_Start", 40], ["JumpAttack_Loop", 30], ["JumpAttack_End", 60]], hits: [[70, 82]],
+        leap: { from: 30, to: 70, height: 3.0, gap: 2.0, min: 2, max: 10, none: 6 } },
+    ],
+    hurt: ["Tail_NearDamage", 40],
+    track: { state: "Move", angle: 90 },
+    walkSpeed: 1.9,
+    view: 2.2,      // (R17: very large)
+    reach: 3.0, radius: 3.0, power: 8, jumps: false,
+  },
+  Stalchild: {
+    puppets: ["Enemy_Stalchild_BrybleeForm"],
+    accepted: [],
+    extra: ["Wait", "Walk", "NoWeaponAttack"],
+    roles: { idle: ["Wait"], walk: ["Walk"], run: ["Walk"], turn: ["Walk"], air: ["Wait"], jump: [], guard: ["Wait"] },
+    rates: { run: 1.8 },
+    attacks: [{ steps: [["NoWeaponAttack", 72]], hits: [[27, 40]] }],   // (Attack 72, AtCollision 27-40)
+    hurt: ["SmallDamage", 30],
+    track: { state: "Walk", angle: 90 },   // (Walk_L30 / Walk_R30)
+    walkSpeed: 1.3,
+    gameWeapon: true, // (sensors Punch_L, Punch_R)
+    reach: 1.0, radius: 1.0, power: 2, jumps: false,
+  },
+  KingDodongo: {
+    // (his fire breath (Inhale_Start 70, Attack_Fire_Start 50, Attack_Fire_End 80) as a sweep in front, his roll
+    // (Rolling_St 155, AtCollision 138-146, then Rolling looped and its end); no jump, no block)
+    puppets: ["Enemy_KingDodongo_BrybleeForm"],
+    accepted: [],
+    extra: ["Wait", "Walk_Loop"],
+    roles: { idle: ["Wait"], walk: ["Walk_Loop"], run: ["Walk_Loop"], turn: ["Walk_Loop"], air: ["Wait"], jump: [], guard: ["Wait"] },
+    rates: { run: 1.5 },
+    attacks: [
+      { steps: [["Inhale_Start", 70], ["Attack_Fire_Start", 50], ["Attack_Fire_End", 80]], hits: [[110, 170]] },
+      { steps: [["Rolling_Start", 155], ["Rolling_Loop", 100], ["Rolling_End", 50]], hits: [[138, 255]],
+        lunge: { from: 138, to: 255, distance: 16 } },
+    ],
+    hurt: ["Damage", 30],
+    track: { state: "Walk_Loop", angle: 90 },
+    walkSpeed: 3.5,
+    view: 2.2,      // (R17: very large)
+    reach: 4.0, radius: 2.5, power: 6, jumps: false,
+  },
+  Dodongo: {
+    // (its fire (Attack_Start_Upper: Fire_St 75, Fire 60, Fire_Ed 45) as a sweep in front, its tail spin (SpinSign 62,
+    // AtCollision 57-62, then Spin 72, AtCollision 0-30))
+    puppets: ["Enemy_Dodongo_BrybleeForm"],
+    accepted: [],
+    extra: ["Wait", "Walk"],
+    roles: { idle: ["Wait"], walk: ["Walk"], run: ["Walk"], turn: ["Turn", "Walk"], air: ["Wait"], jump: [], guard: ["Wait"] },
+    rates: { run: 1.6 },
+    attacks: [
+      { steps: [["Attack_Start_Upper", 75], ["Attack_Loop", 60], ["Attack_End", 45]], hits: [[75, 135]] },
+      { steps: [["SpinAttack", 134]], hits: [[57, 92]] },
+    ],
+    hurt: ["Damage", 28],
+    track: { state: "Walk", angle: 90 },   // (Walk_L30 / L60 / R30 / R60)
+    walkSpeed: 1.5,
+    view: 1.3,      // (R17: large)
+    reach: 2.5, radius: 2.0, power: 4, jumps: false,
+  },
+  Tektite: {
+    // (it hops: its jump (PreJump 10, Jump_St, Jump_Lp 31) and its landing blow (Attack 33, AtCollision from 3)
+    puppets: ["Enemy_Tektite_BrybleeForm"],
+    accepted: [],
+    extra: ["Wait", "Walk", "Jump_Start"],
+    roles: { idle: ["Wait"], walk: ["Walk"], run: ["Walk"], turn: ["Turn", "Walk"], air: ["Jump_Start"],
+             jump: ["PreJump", "Jump_Start"], guard: ["Wait"] },
+    rates: { run: 1.5 },
+    attacks: [
+      { steps: [["AttackHit", 26]], hits: [[3, 20]] },
+      { steps: [["PreJump", 10], ["Jump_Start", 31], ["AttackHit", 26]], hits: [[41, 52]],
+        leap: { from: 10, to: 41, height: 2.0, gap: 0.3, min: 1, max: 7, none: 4 } },
+    ],
+    hurt: ["SmallDamage", 28],
+    hops: { left: { air: [["JumpSmall", 22]], land: ["JumpSmallEnd", 25], angle: -90 },
+            right: { air: [["JumpSmall", 22]], land: ["JumpSmallEnd", 25], angle: 90 },
+            back: { air: [["JumpSmall", 22]], land: ["JumpSmallEnd", 25], angle: 0 } },
+    track: { state: "Walk", angle: 90 },
+    walkSpeed: 3.0,
+    gameWeapon: true, // (sensors Body, Punch_L, Punch_R)
+    reach: 1.2, radius: 1.2, power: 2, jumps: true,
   },
 };
 
@@ -1064,9 +1388,32 @@ const SFX: Record<string, Record<string, number>> = {   // group -> its variants
   Lizalfos: { step: 3, run: 3, rattle: 3, swing: 1, attack: 3, leapvoice: 3, leap: 1, jump: 3, hop: 1, land: 3, guard: 2, hurt: 2, appear: 3 },
   PhantomGanon: { fly: 1, swing: 2, attack: 2, charge: 1, chargevoice: 2, dash: 1, dashend: 1, ballstart: 2, ballcharge: 1,
                   throwvoice: 2, shoot: 1, ballloop: 1, burst: 1, guard: 2, hurt: 2, appear: 3 },
+  // (v0.10.0: tools/gen_form_sounds.py PATTERNS, the counts it printed)
+  Moblin: { step: 3, rattle: 3, swing: 1, attack: 4, land: 2, guard: 1, hurt: 2, appear: 3 },
+  GreatMoblin: { step: 3, rattle: 3, swing: 1, slam: 1, attack: 4, land: 2, hurt: 1, appear: 2 },
+  Dinolfos: { step: 3, rattle: 3, swing: 3, attack: 3, leapvoice: 2, leap: 1, slam: 1, jump: 3, hop: 3, guard: 2, hurt: 2, appear: 3 },
+  SkullKid: { step: 4, attack: 3, hop: 3, jump: 2, land: 2, hurt: 3, appear: 3 },
+  Wolfos: { step: 3, run: 3, rattle: 4, swing: 3, attack: 4, jump: 3, hop: 1, land: 2, guard: 3, hurt: 2, appear: 3 },
+  DarkLink: { step: 4, run: 4, swing: 1, attack: 4, leapvoice: 2, slam: 2, hop: 4, land: 2, guard: 3, hurt: 3, appear: 3 },
+  GerudoThief: { step: 4, swing: 2, attack: 4, hop: 3, jump: 2, land: 1, guard: 2, hurt: 3, appear: 1 },
+  IronKnuckle: { step: 3, rattle: 4, swing: 2, swingbig: 1, attack: 4, hurt: 2, guard: 2, appear: 1 },
+  Kotake: { fly: 1, attack: 1, swing: 1, hurt: 1, appear: 2 },
+  Twinrova: { fly: 1, attack: 2, swing: 2, charge: 1, dash: 1, guard: 1, hurt: 1, appear: 1 },
+  Ganondorf: { fly: 1, attack: 1, swing: 1, ballstart: 1, guard: 1, hurt: 2, appear: 1 },
+  Ganon: { step: 4, swing: 3, attack: 4, leapvoice: 2, slam: 1, jump: 2, rattle: 1, hurt: 3, appear: 2 },
+  Stalchild: { step: 4, rattle: 3, swing: 2, attack: 4, land: 2, guard: 2, hurt: 3, appear: 3 },
+  KingDodongo: { step: 4, attack: 1, swing: 1, charge: 1, dash: 1, dashend: 2, hurt: 2, appear: 1 },
+  Dodongo: { step: 4, rattle: 3, swing: 1, attack: 3, hurt: 3, appear: 2 },
+  Tektite: { step: 3, attack: 3, swing: 1, jump: 3, hop: 2, land: 3, hurt: 3, appear: 3 },
 };
 // a footstep each this many metres, walking and running (the creature's own stride, by eye from its clips)
-const STRIDE: Record<string, { walk: number; run: number }> = { Stalfos: { walk: 1.0, run: 1.7 }, Lizalfos: { walk: 0.9, run: 1.5 } };
+const STRIDE: Record<string, { walk: number; run: number }> = { Stalfos: { walk: 1.0, run: 1.7 }, Lizalfos: { walk: 0.9, run: 1.5 },
+  // (v0.10.0, first guesses by size: the study corrects them)
+  Moblin: { walk: 1.3, run: 2.2 }, GreatMoblin: { walk: 1.6, run: 2.4 }, Dinolfos: { walk: 1.0, run: 1.6 },
+  SkullKid: { walk: 0.6, run: 1.0 }, Wolfos: { walk: 0.9, run: 1.6 }, DarkLink: { walk: 0.8, run: 1.4 },
+  GerudoThief: { walk: 0.8, run: 1.4 }, IronKnuckle: { walk: 1.4, run: 2.0 }, Ganon: { walk: 3.0, run: 4.0 },
+  Stalchild: { walk: 0.6, run: 0.9 }, KingDodongo: { walk: 2.5, run: 3.5 }, Dodongo: { walk: 1.2, run: 1.8 },
+  Tektite: { walk: 0.8, run: 1.2 } };
 let bank: Record<string, any[]> = {};
 let flyVoice: any = null, sfxLogs = 0, stepDist = 0;
 function sfxLoad(soul: string) {
