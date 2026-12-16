@@ -263,6 +263,8 @@ fn named_with(name: &str, kind: FeatureKind, audio_groups: bool, drawn: Drawn, p
         "items.registerUsable" | "items.isSelected" | "items.setUsableCount" | "items.setUsableIcon" => {
             game_core::equipment::available()
         }
+        "items.setSelectorOnly" | "items.setSelectorShown" => game_core::equipment::selector_filter_available(),
+        "items.selectUsable" => game_core::equipment::available(),
         "content.item.independentSlot" => game_core::equipment::independent_slots_available(),
         "rules" | "rules.remove" => rules.damage || rules.spawn,
         "rules.damageTaken" | "rules.damageTaken.add" | "rules.damageDealt" | "rules.damageDealt.add" => rules.damage,

@@ -1,4 +1,4 @@
-// Bryblee v0.9.28: the ZR transform as a puppet, its moves taken from the real creatures.
+// Bryblee v0.9.37: the ZR transform as a puppet, its moves taken from the real creatures.
 //
 // The 3.0 build swapped Link's own model for the Soul's body as the game built him (native hooks). A 4.x script mod
 // cannot rewrite the model the game loads, so Link (and his gear) is hidden and a stand-in of the creature follows him:
@@ -38,6 +38,7 @@ import * as itemsNs from "longshot/items";
 import { save } from "longshot/storage";
 import { USABLE_SOULS, usableRef } from "./souls";
 import settings from "longshot/settings";
+import { showActionPrompt } from "longshot/ui";
 
 type Role = "idle" | "walk" | "run" | "turn" | "air" | "jump" | "guard" | "track";   // (track: turning on the spot, v0.8.3)
 type Step = [string, number];                       // a state and how many frames it plays
@@ -82,11 +83,12 @@ type Form = {
   fullRanged?: Ranged;                               // ZR with its extra states
   reach: number; radius: number; power: number;      // the weapon's sweep: its centre in front, its width; quarter hearts
   jumps: boolean;                                    // the creature has a jump of its own (X)
-  view?: number;                                     // the camera's field of view scaled while in this form (wider: more of a tall creature)
+  view?: number;                                     // the camera's field of view scaled while in this form (R17: a flier or a large creature)
   rangedLift?: number;                               // metres the creature rises through its ranged attack (and comes down after)
   blocks?: boolean;                                  // (v0.9.17) it has a shield or a block of its own: Link's block counts.
                                                      // Without it a hit Link blocks is taken as if he had no shield
   guardHold?: number;                                // its guard state held still (speed 0) this many frames in, while ZL is held
+  guardIdle?: string;                                // (v0.9.34) after guardHold frames, this state loops instead (its idle's weight shift)
   // Its weapon's hit shape, the game's own (Phive/ShapeParam/Enemy_<creature>_Atk_*, on the bone its
   // RigidBodyControllerSensorParam names): a segment `a`-`b` in that bone's space, `r` round it (v0.8.5)
   blade?: { bone: string; a: [number, number, number]; b: [number, number, number]; r: number };
@@ -118,7 +120,10 @@ export const FORMS: Record<string, Form> = {
     extra: ["Wait", "Run", "WeaponAttackChance", "JumpAttack_Lp", "JumpAttack", "BackStep"],
     roles: { idle: ["Wait", "NoGuardWait"], walk: ["Walk"], run: ["Run", "Walk"], turn: ["QuickTurn"],
              air: ["Jump_Ed"], jump: ["JumpAttack_St"], guard: ["GuardShock", "GuardShockQuick"] },
-    guardHold: 8,   // (GuardShock: the shield braced, held)
+    guardHold: 8,   // (GuardShock: the shield braced)
+    // (v0.9.34: then its own Wait, its weight shifting foot to foot, as the real one stands guard; a blocked hit braces
+    // again, GuardShockQuick. v0.9.9 to v0.9.33 held GuardShock still: no shuffle while ZL was held)
+    guardIdle: "Wait",
     rates: { run: 1.5 },   // (a borrowed state's speed: its Walk, faster, when Run does not play)
     // (its real idle, Wait, is not a state Longshot's play takes: a standing creature moves between these instead)
     idleCycle: [["NoGuardWait", 150], ["DictionaryPose1", 100], ["NoGuardWait", 150], ["DictionaryPose2", 100]],
@@ -241,8 +246,7 @@ export const FORMS: Record<string, Form> = {
                   chargeFrom: 30, fireAt: 104, hold: { up: 2.9, ahead: 0.4 }, range: 15, power: 6, speed: 18,
                   alt: [[0, 0.8], [30, 4.6], [165, 4.6], [195, 0.8]] },
     float: { lift: 0.8, gap: 8 },   // (he cannot jump: he floats; the real one flies 4.2 to 4.7 m up)
-    view: 1.35,   // (v0.9.3: the setting "Phantom Ganon's view" chooses it, 1.8 by default: at 1.35 his head and shoulders were
-                  // above the picture, more so as he rises)
+    view: 1.8,    // (R17: a flier. v0.9.3's 1.35 left his head and shoulders above the picture; 1.8 since v0.9.17)
     ranged: { steps: [["BasicAttack_Start", 18], ["BasicAttack", 52]], fireAt: 24, range: 15, power: 6, speed: 18 },
     reach: 2.2, radius: 2.0, power: 8, jumps: false,
   },
@@ -266,7 +270,7 @@ const hopAir: Record<string, number> = { left: 18, right: 18, back: 24 };       
 let turnSm = 0, trackHold = 0;         // how fast the creature turns (degrees a frame, smoothed, + left) and the frames tracking holds
 let lastA = false, aHold = false, aLogs = 0;      // A kept from the game while held: a press that was the form's jump attack (ZL + A)
 let airFrames = 0;                     // frames Link has been off the ground (a slope or a step flickers it)
-let guardFrames = 0;
+let guardFrames = 0, guardIdled = false, braceNow = false;
 let holdUntilUp = false;               // B and Y kept from the game after turning back, until they are let go
 // the attack under way: which, its frame, its step
 let atk: { a: Attack; n: number; step: number; stepAt: number; ranged: boolean; base?: { x: number; y: number; z: number };
@@ -387,7 +391,7 @@ let gameBallOk = true;   // (false once the game made none: the picture from the
 type GameBall = { key: string | null; actor: any; gone: boolean; born: number; emits: number };
 // (v0.9.8: the setting's choices: 0 the ball drawn, 1 the old picture (v0.9.4), 2 the ball drawn and the game's ball
 // actor with it (a test: in v0.9.5 to v0.9.7 it showed nothing, moving or standing still))
-const ballMode = () => Number(settings.get("pgBall") ?? 0);
+const ballMode = () => 3;   // (v0.9.37: the game's own ball, the setting "Phantom Ganon's energy ball" removed: its default since v0.9.13)
 function gameBallNew(at: V3): GameBall | null {
   if (!gameBallOk || (ballMode() !== 2 && ballMode() !== 3)) return null;
   const g: GameBall = { key: null, actor: null, gone: false, born: 0, emits: 0 };
@@ -410,7 +414,7 @@ function gameBallMove(g: GameBall | null, at: V3) {
   // (v0.9.12: emitted twice. At 3 frames its light and shadow showed but no particles (v0.9.11 run): the particles come
   // from its effect file, likely still loading for a ball just made; at 40 frames, still in his hand, again)
   if (ballMode() === 3 && g.emits < EMIT_AT.length && frame >= g.born + EMIT_AT[g.emits]) {
-    emitKeys(g.actor, PG_BALL_LOOKS[Number(settings.get("pgBallLook") ?? 2)] ?? PG_BALL_LOOKS[0],
+    emitKeys(g.actor, PG_BALL_LOOKS[2]   /* (v0.9.37: the dark green orb, the setting removed) */,
              `form ${form}: the game's ball, ${frame - g.born} frames old`);
     g.emits++;
   }
@@ -435,21 +439,60 @@ function naviTarget(link: any) {
   const navi = all.find((a: any) => a.file === "Npc_Navi" || a.type === "Npc_Navi");
   if (!navi?.position || Math.hypot(navi.position.x - link.position.x, navi.position.z - link.position.z) < 1.5) return null;
   let best: any = null, bestD = 3;
+  // (v0.9.34: and in front of Link, within 15 m: Navi drifting by an enemy to his side is not a lock-on)
+  const ly = (link.rotation?.yaw ?? yaw) * Math.PI / 180, lf = { x: Math.sin(ly), z: Math.cos(ly) };
   for (const a of all) {
     if (!isEnemy(a)) continue;
+    const ex = a.position.x - link.position.x, ez = a.position.z - link.position.z, ed = Math.hypot(ex, ez);
+    if (ed > 15 || (ed > 0.1 && (ex * lf.x + ez * lf.z) / ed < 0)) continue;
+    if (inSight(link, a) === false) continue;   // (v0.9.35: not one behind a wall)
     const d = Math.hypot(a.position.x - navi.position.x, a.position.z - navi.position.z);
     if (d < bestD) { best = a; bestD = d; }
   }
   return best;
 }
+// Whether Link can see an enemy (v0.9.35): a ray from his chest to it, against the world's own collision (not
+// characters), clear but for its last 0.6 m (a Skullwalltula flat on a wall). A Skullwalltula in the next room, through
+// the hallway's wall, turned the Stalfos to the wall. Rays settle a frame or so later: an enemy not yet asked is not
+// taken this frame; an answer is kept 30 frames; at most 6 asked a frame
+const sight = new Map<string, { ok: boolean; at: number }>();
+const sightAsked = new Set<string>();
+let sightFrame = -1, sightCasts = 0;
+function inSight(link: any, a: any): boolean | null {
+  const s = sight.get(a.key);
+  const fresh = s && frame - s.at < 30;
+  if (!fresh && !sightAsked.has(a.key) && link?.position && a.position) {
+    if (sightFrame !== frame) { sightFrame = frame; sightCasts = 0; }
+    if (sightCasts < 6) {
+      sightCasts++;
+      sightAsked.add(a.key);
+      const from = { x: link.position.x, y: link.position.y + 1.0, z: link.position.z };
+      const to = { x: a.position.x, y: a.position.y + 0.6, z: a.position.z };
+      const len = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z);
+      try {
+        void ray(from, to, { characters: false, water: false, ignore: puppetKey ?? undefined }).then((h: any) => {
+          sightAsked.delete(a.key);
+          sight.set(a.key, { ok: !h?.hit || h.distance >= len - 0.6, at: frame });
+        }).catch(() => sightAsked.delete(a.key));
+      } catch (e) { sightAsked.delete(a.key); }
+    }
+  }
+  if (sight.size > 64) for (const [k, v] of sight) if (frame - v.at > 120) sight.delete(k);
+  return s ? s.ok : null;
+}
 function pickTarget(link: any) {
   if (!link?.position) return null;
   const fw = forward();
   let best: any = null, bestScore = Infinity;
-  for (const a of list({ near: { position: link.position, within: 15 }, nearest: true, limit: 64 })) {
+  // (v0.9.34: only an enemy in front, within 60 degrees of the way the creature faces and 12 m, as the game's own lock-on
+  // takes one; none: ZL keeps the way it faces. v0.9.33 took the nearest anywhere within 15 m, a Skullwalltula on a
+  // wall to its side: ZL by a chest turned the Stalfos away from it)
+  for (const a of list({ near: { position: link.position, within: 12 }, nearest: true, limit: 64 })) {
     if (!isEnemy(a)) continue;
     const dx = a.position.x - link.position.x, dz = a.position.z - link.position.z, d = Math.hypot(dx, dz);
     const ahead = d > 0.1 ? (dx * fw.x + dz * fw.z) / d : 1;   // (1 straight ahead, -1 behind)
+    if (ahead < 0.5) continue;
+    if (inSight(link, a) !== true) continue;   // (v0.9.35: one Link can see)
     const score = d * (2 - ahead);                              // (near and in front first)
     if (score < bestScore) { best = a; bestScore = score; }
   }
@@ -659,11 +702,59 @@ function raiseMask(putBack: boolean) {
 }
 let lastUp = false;
 let padSub: any = null;
+let inPlay = true;
+/** Whether the game is in play now (main.ts, every frame in any mode). */
+export function setInPlay(on: boolean) { inPlay = on; }
+// A creature lifts nothing and opens no chest (v0.9.31): while one is near Link, A is kept from the game. Liftable things
+// are the actors whose snapshot has a liftable state (pots, boxes, rocks, bombs: `lift`, free on the ground); chests are
+// the game's treasure boxes, Obj_TBox_* (not their pedestals). Looked for every 5 frames.
+// (v0.9.33: the ring hidden a little further out than the game shows it, and kept hidden until Link is further away
+// again, so neither its open nor its close is seen; looked for every 2 frames)
+const GRAB_NEAR = 2.5, CHEST_NEAR = 3.0, GRAB_FAR = 3.5, CHEST_FAR = 4.0;
+const CHEST = /^Obj_(HrlCity_Shop_)?TBox_(A_|GlassTruth)/;
+let grabNear = false, grabLogged = "";
+// (v0.9.32: and the action ring's "Lift" / "Open" is not shown: the ring's A holds the game's empty command, "Empty",
+// while one is near, through longshot/ui's showActionPrompt, permission ui.hud; given back as it goes)
+let grabHandle: any = null, grabPromptWarned = false;
+function grabPrompt(on: boolean) {
+  if (on && !grabHandle) {
+    // (v0.9.33, Longshot patch 0006: "none" draws no button, so nothing of the ring shows; on a Longshot without it,
+    // the A button with no text)
+    for (const button of ["none", "A"]) {
+      try { grabHandle = showActionPrompt(button as any, "Empty"); break; }
+      catch (e) { if (button === "A" && !grabPromptWarned) { grabPromptWarned = true; log.warn(`bryblee: the action ring cannot be emptied: ${e}`); } }
+    }
+  } else if (!on && grabHandle) {
+    try { grabHandle.release(); } catch (e) { /* */ }
+    grabHandle = null;
+  }
+}
+function grabWatch(link: any) {
+  if (frame % 2 !== 0) return;
+  // (near: within the near distances; once near, until past the far ones)
+  const grab = grabNear ? GRAB_FAR : GRAB_NEAR, chest = grabNear ? CHEST_FAR : CHEST_NEAR;
+  let found = "";
+  try {
+    for (const a of list({ near: { position: link.position, within: Math.max(grab, chest) }, limit: 24 })) {
+      if (a.key === puppetKey || a.type === "Player" || !a.position) continue;
+      const d = Math.hypot(a.position.x - link.position.x, a.position.z - link.position.z);
+      if ((a.lift === "free" && d <= grab) || (CHEST.test(a.file || "") && d <= chest)) { found = a.file || a.type || "?"; break; }
+    }
+  } catch (e) { /* */ }
+  grabNear = !!found;
+  grabPrompt(grabNear);
+  if (found && found !== grabLogged) log.info(`bryblee: form ${form}: ${found} near: A kept from the game, the action ring hidden`);
+  grabLogged = found;
+}
 function padHold(on: boolean) {
   if (on && !padSub) {
     try {
       padSub = pad.intercept((d: any) => {
         if (!form && !holdUntilUp) return;
+        // (v0.9.34: out of play (a got-item message, a talk, a cutscene) the controller is the game's: its A goes on
+        // through the message; the form's tick runs only in play, so what it kept from the game (A by a heart or a pot)
+        // would otherwise stay kept)
+        if (!inPlay) return;
         d.buttons.y = false;
         // (a let-go: B held for the game by the filter itself, 8 frames; v0.7.5's press() never reached the game: Link
         // hung on the vines with the Let Go prompt up)
@@ -671,6 +762,7 @@ function padHold(on: boolean) {
         stickOffWall(d);   // (a wall ahead: no stick into it)
         if (form && !FORMS[form].jumps) d.buttons.x = false;
         if (form && aHold) d.buttons.a = false;   // (ZL + A: the form's leap, not Link's jump attack, roll or hop)
+        if (form && grabNear) d.buttons.a = false;   // (v0.9.31: a pot, a box or a chest by Link: not lifted, not opened)
       });
     } catch (e) { log.warn(`bryblee: Link's buttons cannot be kept from the game while transformed: ${e}`); }
   } else if (!on && padSub) {
@@ -718,6 +810,7 @@ function show(p: any, n: string, blend = 6, rate?: number, restart = false) {
 let trackLogs = 0;
 function showRole(p: any, r: Role) {
   const f = FORMS[form!];
+  if (r === "guard") guardIdled = false;
   if (r === "track") {
     if (f.track) show(p, f.track.state, 8);
     if (trackLogs++ < 10) log.info(`bryblee: form ${form}: turning on the spot (${turnSm > 0 ? "left" : "right"}, ${Math.abs(turnSm).toFixed(1)} degrees a frame): ${f.track?.state}`);
@@ -947,7 +1040,7 @@ async function start(soul: string) {
 const LINK_SOUNDS = "Player|Player_Child|Player_Adult|Weapon_Sword_*|Weapon_Shield_*";
 let linkQuiet: any = null, quietTried = false, quietNow = false;
 function linkSounds(transformed: boolean) {
-  const want = transformed && settings.get("muteLink") !== false;
+  const want = transformed;   // (v0.9.37: always, the setting "Silence Link while transformed" removed)
   if (!linkQuiet) {
     if (!want || quietTried) return;
     quietTried = true;
@@ -979,7 +1072,7 @@ let flyVoice: any = null, sfxLogs = 0, stepDist = 0;
 function sfxLoad(soul: string) {
   sfxFree();
   const g = SFX[soul];
-  if (!g || settings.get("formSounds") === false) return;
+  if (!g) return;   // (v0.9.37: always, the setting "The forms' own sounds" removed)
   try {
     for (const [k, n] of Object.entries(g)) { bank[k] = []; for (let i = 0; i < n; i++) bank[k].push(audio.load(`sounds/${soul}/${k}_${i}.wav`)); }
   } catch (e) { log.warn(`bryblee: form ${soul}: its sounds cannot be loaded: ${e}`); sfxFree(); }
@@ -1006,13 +1099,11 @@ function sfx(group: string, opts: any = {}, at?: V3): any {
     return actor ? audio.playOn(snd, actor, o) : snd.play(opts);
   } catch (e) { if (sfxLogs++ < 6) log.warn(`bryblee: form ${form}: sound ${group}: ${e}`); return null; }
 }
-const PG_VIEWS = [1.35, 1.6, 1.8, 2.0];
 let viewNow = 1, viewLogAt = 0;
 function viewOf(soul: string): number {
   const f = FORMS[soul];
   if (!f.view) return 1;
-  if (soul === "PhantomGanon") return PG_VIEWS[2];   // (v0.9.17: 1.8x, fixed; its setting removed)
-  return f.view;
+  return f.view;   // (v0.9.36: each form's own, R17: a flier's or a large creature's; Phantom Ganon's 1.8x, fixed since v0.9.17)
 }
 function applyView(soul: string) {
   const want = viewOf(soul);
@@ -1031,6 +1122,7 @@ function viewTick() {
 
 export function end(why: string) {
   if (!form) return;
+  grabNear = false; grabPrompt(false);
   raiseMask(why !== "the mask came off" && why !== "D-pad up");
   if (puppetKey) remove(puppetKey);
   if (shot) { try { shot.ball?.release(); } catch (e) { /* */ } try { shot.hum?.stop(); } catch (e) { /* */ } ballFxDrop(shot.fx); gameBallDrop(shot.game); shot = null; }
@@ -1211,7 +1303,7 @@ const BODY_R = 0.5, BODY_LOW = 0.2, BODY_HIGH = 1.6;
 // The blade's reach round its line: the game's own radius plus the setting's (v0.8.6: the game's alone, 0.08 to 0.15 m,
 // passed by bodies the swing plainly met)
 const BLADE_THICK = [0, 0.15, 0.3, 0.5];
-const bladeR = (f: Form) => (f.blade?.r ?? 0) + (BLADE_THICK[settings.get("bladeThick") as number] ?? 0.3);
+const bladeR = (f: Form) => (f.blade?.r ?? 0) + BLADE_THICK[2]   /* (v0.9.37: +0.3 m, the setting "Weapon hit thickness" removed) */;
 const lerp3 = (u: V3, v: V3, t: number): V3 => ({ x: u.x + (v.x - u.x) * t, y: u.y + (v.y - u.y) * t, z: u.z + (v.z - u.z) * t });
 // How near the blade came to an enemy's body since last frame (0, a half and a whole of the way)
 function bladeGap(e: any, r: number): number {
@@ -1421,7 +1513,7 @@ function unblock(e: any) {
 let blockLogs = 0;
 guarded.on((e: any) => {
   if (form && e.type === "Player") {
-    if (FORMS[form].blocks || e.nayrusLove) sfx("guard");   // (v0.9.7: Link blocked: the creature's guard voice)
+    if (FORMS[form].blocks || e.nayrusLove) { sfx("guard"); if (FORMS[form].blocks && role === "guard") braceNow = true; }   // (v0.9.7: Link blocked: the creature's guard voice; v0.9.34: and its brace)
     else unblock(e);
   }
   if (!form || !puppetKey || blockLogs >= 40) return;
@@ -1741,6 +1833,7 @@ export function tick(maskWorn: boolean, chosen: string | null) {
   // the one in front first, kept while ZL is held and it lives; it faces it, walking or standing. No enemy: Link's facing.
   if (b.zl) {
     let t = zlTarget ? list({ key: zlTarget, limit: 1 })[0] : null;
+    if (t && inSight(link, t) === false) { log.info(`bryblee: form ${form}: ZL let go of ${t.file || t.type}: out of sight`); t = null; zlTarget = null; }
     if (!t || !isEnemy(t)) { t = pickTarget(link); zlTarget = t?.key ?? null; if (t) log.info(`bryblee: form ${form}: ZL on ${t.file || t.type}`); }
     // the game's own lock-on, as Navi shows it: she flies to the enemy it holds (Longshot 4.1 does not give its target);
     // the enemy nearest her is the mark when it is not ours (v0.8.3 took the nearest in front: two Wolfos, the wrong one)
@@ -1752,6 +1845,7 @@ export function tick(maskWorn: boolean, chosen: string | null) {
     if (v && speed > 0.3 && !atk && !hop) yaw = Math.atan2(v.x, v.z) * 180 / Math.PI;   // (and through a hop: it hops sideways or back)   // (kept through an attack: a lunge's moves turned it)
   }
   wallWatch(link);
+  grabWatch(link);
   // a climb undone (not in a carried attack, which places Link itself): the fallback, if one begins all the same
   if (!carried() && link.position) {
     let now: string | null = null;
@@ -1889,8 +1983,15 @@ export function tick(maskWorn: boolean, chosen: string | null) {
   } else want = speed < 3 ? "walk" : "run";
   if (want === "turn" && role === "idle") want = "idle";   // (a turn on the spot: the idle stays, the creature turns)
   if (want !== role) showRole(p, want);
-  else if (want === "guard" && f.guardHold !== undefined && frame - shownAt === f.guardHold) {
-    try { setAnimRate(p.actor, 0, 0); } catch (e) { /* */ }   // (the guard braced and held while ZL is)
+  else if (want === "guard" && braceNow) {   // (a blocked hit: the brace again, then the guard's idle)
+    braceNow = false;
+    const q = f.roles.guard.slice().reverse().find((x) => playable(x)) ?? f.roles.guard[0];
+    show(p, q, 4, undefined, true); guardIdled = false;
+  }
+  else if (want === "guard" && f.guardHold !== undefined && !guardIdled && frame - shownAt >= f.guardHold) {
+    guardIdled = true;
+    if (f.guardIdle && playable(f.guardIdle)) show(p, f.guardIdle, 12);   // (its idle's weight shift, the shield up)
+    else { try { setAnimRate(p.actor, 0, 0); } catch (e) { /* */ } }     // (the guard braced and held while ZL is)
   }
   else if (want === "guard" && f.guardHold === undefined && frame % 20 === 0) showRole(p, want);
   else if (want === "idle" && idleCycleOn(f)) {   // (the idle cycle: the next pose when this one's time is up)

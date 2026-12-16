@@ -1,7 +1,7 @@
 # Longshot files changed for Bryblee
 
 These are whole Longshot source files, already changed for Bryblee. To use them, copy this folder's contents over a
-Longshot checkout and rebuild Longshot. They are the same changes as `../longshot-patches/0001` to `0004`, in another
+Longshot checkout and rebuild Longshot. They are the same changes as `../longshot-patches/0001` to `0006`, in another
 form: use one or the other, not both.
 
 Longshot is free software under the GNU GPL v3 (`LICENSE`, here as Longshot ships it). These files are modified
@@ -51,6 +51,9 @@ git checkout -b bryblee-4.1-port 0c8e4125
 | 0002 | `host/audio_source.h`, `host/nn_audio.c`, `host/pad_speaker.c`, `host/pad_speaker.h`, `game/crates/api/src/services/pad_routes.rs`, `game/crates/modtool/src/testing_game/hooks.rs`, `game/modapi/schema/types.toml`, `game/modapi/testing/longshot-testing.d.ts`, `docs/modding/audio.md`, `docs/modding/reference.md` | A "silent" sound route: Link makes no sound while transformed |
 | 0003 | `game/crates/game-core/src/{anim,locations}.rs`, `layout/anim.rs`, `game/sites/sites.toml`, `game/modapi/schema/actors.toml`, `game/crates/api/src/services/{actors,animations,features}.rs`, docs | `actors.emitEffect`: a creature's own effects (Phantom Ganon's energy ball) |
 | 0004 | `game/crates/game-core/src/{anim,equipment,locations}.rs`, `layout/anim.rs`, `game/sites/sites.toml`, `game/modapi/schema/{actors,items}.toml`, `game/crates/api/src/services/{actors,animations,items,features}.rs`, docs | `actors.tint` (the red flash when a form is hit), `items.setUsableIcon` (the grey Soul while it rests) |
+
+| 0005 | `game/sites/sites.toml`, `game/crates/game-core/src/{equipment,engine}.rs`, `game/crates/api/src/services/{items,features}.rs`, `game/modapi/schema/items.toml`, `builder/crates/sites/tests/site_owners.txt`, `docs/modding/items.md` | `items.setSelectorOnly`, `items.setSelectorShown` (Quick Select by the mask), `items.selectUsable` (a Soul put on ZR) |
+| 0006 | `game/crates/game-core/src/{action_prompt,locations}.rs`, `game/sites/sites.toml`, `game/modapi/ui/longshot-ui.d.ts`, `docs/modding/ui.md`, `builder/crates/sites/tests/site_owners.txt` | `showActionPrompt("none", ...)`: the action ring hidden (no "Pick Up" or "Open" by pots and chests while transformed) |
 
 These files contain no game code and no game files. The game addresses they name are from build `e0f3ccfa` of the
 game, the one Longshot 4.1 runs.

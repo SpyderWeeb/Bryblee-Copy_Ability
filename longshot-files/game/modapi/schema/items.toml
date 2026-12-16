@@ -121,6 +121,46 @@ throws = ["UnknownNameError", "ArgumentError"]
 unknown_name = { list = "items", param = "item" }
 
 [[function]]
+name = "setSelectorOnly"
+since = "0.1"
+permission = "input.write"
+contexts = ["mod"]
+doc = """While on, Quick Select lists only registered usable items (every mod's), and of those not the ones left out with \
+`setSelectorShown`: for a mode where only a mod's own items are used (a mask worn, say). Both its sorts, from the list's \
+next making (the next time it opens). Off again, the game's items show as before. A mod's asks go when it stops. Bryblee \
+local change (patch 0005). **Preview**: not confirmed by a run."""
+params = [{ name = "only", type = "bool", doc = "True: only registered usable items; false: every item again (as far as this mod asked)." }]
+
+[[function]]
+name = "selectUsable"
+since = "0.1"
+permission = "input.write"
+contexts = ["mod"]
+doc = """Puts this mod's registered usable item on ZR, as confirming it in Quick Select does (`isSelected` then says so, \
+and ZR is reserved from the game's item use), or, with an empty string, takes this mod's item off ZR (the game's own \
+item in Link's hand is used again). Quick Select opens only when it lists two items or more: a mod with one item may \
+select it itself. Bryblee local change (patch 0005). **Preview**: not confirmed by a run."""
+params = [{ name = "item", type = "string", doc = "This mod's registered content reference, such as :Beacon; empty to take this mod's item off ZR." }]
+throws = ["UnknownNameError"]
+unknown_name = { list = "items", param = "item" }
+
+[[function]]
+name = "setSelectorShown"
+since = "0.1"
+permission = "input.write"
+contexts = ["mod"]
+doc = """Leaves an item out of Quick Select's list (`shown` false), or lets it back in: any item Link has, by the game's \
+name (`Item_Bomb`) or this mod's content reference (`:Beacon`), from the list's next making. Link still has it; the \
+pause menu's Items page still shows it. At most 256 left out, of all mods. A mod's asks go when it stops. Bryblee local \
+change (patch 0005). **Preview**: not confirmed by a run."""
+params = [
+  { name = "item", type = "string", doc = "The item: the game's name of it, or this mod's content reference." },
+  { name = "shown", type = "bool", doc = "False: left out; true: listed again." },
+]
+throws = ["UnknownNameError", "LimitError"]
+unknown_name = { list = "items", param = "item" }
+
+[[function]]
 name = "registerUsable"
 since = "0.1"
 permission = "input.write"

@@ -85,6 +85,7 @@ locations! {
     effects_emit = "effects.emit",
     /// A model's damage colour (the model, two 3x4 float matrices), as the enemies' flash sets it. Bryblee local change.
     effects_modelColor = "effects.modelColor",
+    ring_closeNode = "ring.closeNode",
     /// GameActor's vtable: an actor is a GameActor when its first word is this.
     actors_vtable = "actors.vtable",
     /// The character controller's position change.

@@ -103,6 +103,28 @@ pub fn register(owner: &str, name: &str) -> bool {
     }
     true
 }
+/// Puts this mod's registered item on ZR, as confirming it in Quick Select does (`None`: takes off the one on ZR when it
+/// is this mod's, giving ZR back to the game's item). False when the item is not this mod's registered one. Bryblee local
+/// change (patch 0005): Quick Select opens only with two items or more, so a mod with one may select it itself.
+pub fn select_usable(owner: &str, name: Option<&str>) -> bool {
+    let mut r = registry();
+    match name {
+        None => {
+            if r.current().is_some_and(|i| i.owner == owner) {
+                r.select(None);
+            }
+            true
+        }
+        Some(n) => {
+            let Some(i) = r.find(n.as_bytes()) else { return false };
+            if !r.items[i].as_ref().is_some_and(|it| it.owner == owner) {
+                return false;
+            }
+            r.select(Some(i));
+            true
+        }
+    }
+}
 /// Whether the native confirmation callback selected this mod's item.
 pub fn selected(owner: &str, name: &str) -> bool {
     registry().current().is_some_and(|i| i.owner == owner && i.name == name)
@@ -206,6 +228,7 @@ pub fn display_for_test(owner: &str, name: &str) -> Option<(i32, bool)> {
 
 /// Release registrations and return input to the game when a mod stops.
 pub fn drop_owner(owner: &str) {
+    drop_selector_owner(owner);
     let mut r = registry();
     if r.current().is_some_and(|i| i.owner == owner) {
         r.select(None);
@@ -564,4 +587,113 @@ mod tests {
         assert!(!selected("test/one", "Item_TestBeacon"));
         assert!(!set_count("test/one", "Item_TestBeacon", 3));
     }
+}
+
+// ---- Quick Select's filter (Bryblee local change, patch 0005) ----
+//
+// Quick Select's list (f_80a8e0d0) asks the game, item by item, whether each goes in (`items.selectorName` names the item,
+// `items.selectorKeep` has the answer; the By Recently Selected sort the same, `items.selectorRecent*`). A mod may leave
+// items out: any item by name (`hidden`), or every item but the registered usable ones (`only`, a mod's own: a Soul set,
+// say, while a mask is worn). Worker callbacks: the name read at the first site is kept for the second, on that thread.
+#[derive(Default)]
+struct Filter {
+    /// The mods asking that only registered usable items show (and of those, not the hidden ones).
+    only: Vec<String>,
+    /// Items left out, by the game's name, each with the mod that asked.
+    hidden: Vec<(String, String)>,
+}
+static FILTER: LazyLock<Mutex<Filter>> = LazyLock::new(|| Mutex::new(Filter::default()));
+fn filter() -> MutexGuard<'static, Filter> {
+    FILTER.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+thread_local! {
+    static ASKED: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+/// While `on`, only registered usable items show in Quick Select (this mod's ask; any mod's keeps it so).
+pub fn set_selector_only(owner: &str, on: bool) {
+    host_sys::log::info(&format!("items: Quick Select: {owner} asks {}", if on { "only registered usable items" } else { "every item" }));
+    let mut f = filter();
+    f.only.retain(|o| o != owner);
+    if on {
+        f.only.push(owner.to_owned());
+    }
+}
+/// An item left out of Quick Select (`shown` false) or let back in, by the game's name of it.
+pub fn set_selector_shown(owner: &str, name: &str, shown: bool) -> bool {
+    let mut f = filter();
+    f.hidden.retain(|(o, n)| !(o == owner && n == name));
+    if !shown {
+        if f.hidden.len() >= 256 {
+            return false;
+        }
+        f.hidden.push((owner.to_owned(), name.to_owned()));
+    }
+    true
+}
+/// A mod stopped: its asks go.
+pub fn drop_selector_owner(owner: &str) {
+    let mut f = filter();
+    f.only.retain(|o| o != owner);
+    f.hidden.retain(|(o, _)| o != owner);
+}
+/// An item's name without the game's actor prefix (`Item_`, `Pouch_`): Quick Select may ask by either actor of an item.
+fn bare(name: &[u8]) -> &[u8] {
+    name.strip_prefix(b"Item_").or_else(|| name.strip_prefix(b"Pouch_")).unwrap_or(name)
+}
+/// Whether Quick Select may list this item, as the mods asked.
+fn selector_keeps(name: &[u8]) -> bool {
+    let f = filter();
+    if f.hidden.iter().any(|(_, n)| bare(n.as_bytes()) == bare(name)) {
+        return false;
+    }
+    if f.only.is_empty() {
+        return true;
+    }
+    drop(f);
+    let r = registry();
+    r.find(name).is_some()
+        || r.items.iter().flatten().any(|i| bare(i.name.as_bytes()) == bare(name))
+}
+/// The names Quick Select asked about, each logged once for each answer (at most 160): what the filter is matched against.
+static SELECTOR_SEEN: LazyLock<Mutex<Vec<(Vec<u8>, bool, bool)>>> = LazyLock::new(|| Mutex::new(Vec::new()));
+fn selector_log(name: &[u8], kept: bool, asked: bool) {
+    let Ok(mut seen) = SELECTOR_SEEN.lock() else { return };
+    if seen.len() >= 160 || seen.iter().any(|(n, k, a)| n == name && *k == kept && *a == asked) {
+        return;
+    }
+    seen.push((name.to_vec(), kept, asked));
+    host_sys::log::info(&format!(
+        "items: Quick Select asked about {} (the game: {}): {}",
+        String::from_utf8_lossy(name),
+        if asked { "in" } else { "out" },
+        if kept { "listed" } else { "left out" }
+    ));
+}
+pub(crate) fn selector_name(site: &mut SiteCx<'_, '_>) -> i32 {
+    let c = site.guest();
+    let mut buf = [0u8; CAP];
+    let name = mem::read_ptr(c.x(1), 0).and_then(|p| name_at(p, &mut buf)).map(<[u8]>::to_vec).unwrap_or_default();
+    ASKED.with(|a| *a.borrow_mut() = name);
+    0
+}
+pub(crate) fn selector_keep(site: &mut SiteCx<'_, '_>) -> i32 {
+    let c = site.guest();
+    let name = ASKED.with(|a| std::mem::take(&mut *a.borrow_mut()));
+    if name.is_empty() {
+        return 0;
+    }
+    let asked = c.x(0) & 1 != 0;
+    let kept = asked && selector_keeps(&name);
+    selector_log(&name, kept, asked);
+    if asked && !kept {
+        c.set_x(0, 0);
+    }
+    0
+}
+/// Whether this build has Quick Select's filter sites.
+#[must_use]
+pub fn selector_filter_available() -> bool {
+    ["items.selectorName", "items.selectorKeep", "items.selectorRecentName", "items.selectorRecentKeep"]
+        .iter()
+        .all(|name| game_sites::placed(name))
 }

@@ -39,8 +39,8 @@ Both are in `longshot-patches/0001-bryblee-local-changes.patch`; `longshot-patch
 Longshot checkout (`git am`) and rebuild. On an unpatched Longshot 4.1 the mod still loads, with the reduced animation
 set and no ZL lock-on while a Soul is selected.
 
-Later versions use three more Longshot changes, `longshot-patches/0002` to `0004` (commit `4d8bf12d` on the same
-branch): Link's sounds made silent while transformed (0002), a creature's own effects (`actors.emitEffect`, 0003), and
+Later versions use five more Longshot changes, `longshot-patches/0002` to `0006` (commits `4d8bf12d` and `2adf70fa` on
+the same branch): Link's sounds made silent while transformed (0002), a creature's own effects (`actors.emitEffect`, 0003), and
 the red flash and the grey resting icon (`actors.tint`, `items.setUsableIcon`, 0004). Without them the mod logs once and
 goes on without those parts.
 
@@ -68,6 +68,99 @@ the uncommitted Souls work), as changes to the game's code at its hook sites. Th
 | Mask worn, hand item and Souls held, logged | `src/main.ts`, setting **Log mask and hand changes** | New: replaces the SP1 state shell |
 
 `romfs-manifest.txt` lists every game file with its size and SHA-256.
+
+## v0.9.37: fewer settings
+
+Made permanent and removed from the settings: Phantom Ganon's energy ball (the game's own, the dark green orb), Silence
+Link while transformed, The forms' own sounds, Weapon hit thickness (+0.3 m), Log mask and hand changes (always
+logged), and the 3.0 Test Souls grant (Off / Set A / Set B / All) with its Remove the 3.0-style Souls: it gave the old
+3.0 items, of which only the three with a form ever became usable. **Every usable Soul at once (test)** is the grant to
+use. Left: that, Take the usable Souls away (test), Show the hit areas (test), Study a real enemy's animations.
+
+## v0.9.36
+
+- **Every Soul drops as a bottle.** The other 20 Souls' pickups and got-item models were still the 3.0 placeholder, the
+  Deku Nut: `tools/soul_bottles.py` run for them (not the Business Scrub, which gets no Soul). Their pouch actors and
+  the 3.0 Soul bodies were checked: each uses its own creature's model.
+- **The rules every Soul follows, R1 to R20**, are written down in `docs/adding-souls.md` section 11, with which
+  creatures get a Soul (none for creatures fixed to one spot, none for the Business Scrub). R17's wider camera is now
+  for large creatures as well as fliers: each form's `view`, Phantom Ganon's 1.8 set there instead of in code.
+
+## v0.9.35
+
+- **ZL takes only an enemy Link can see.** A ray from his chest to the enemy, against the world's own collision, must be
+  clear but for its last 0.6 m (a Skullwalltula flat on a wall). A Skullwalltula in the next room, through the hallway's
+  wall, turned the Stalfos to the wall. A held target that goes out of sight is let go. The game's own lock-on (by Navi)
+  is checked the same way.
+
+## v0.9.34
+
+- **ZL with no enemy ahead keeps the creature's facing.** Its own lock-on takes only an enemy within 60 degrees of the
+  way it faces and 12 m (the game's, by Navi, one in front of Link within 15 m). It took the nearest anywhere within
+  15 m, so a Skullwalltula on a side wall turned the Stalfos away from the chest it faced.
+- **The Stalfos's guard shuffles.** ZL standing: `GuardShock` braces the shield for 8 frames, then its own `Wait`
+  loops (its weight shifting foot to foot) instead of `GuardShock` held still. A blocked hit braces again
+  (`GuardShockQuick`). New form field `guardIdle`.
+- A got-item message (a new item picked up while transformed) can be gone through with A again. The form's tick runs
+  only in play, so A kept from the game by a heart or a pot nearby stayed kept through the message; out of play the
+  controller is now wholly the game's.
+
+## v0.9.33
+
+- **No action ring at all by pots and chests** while transformed. Longshot patch 0006: `showActionPrompt("none", ...)`
+  hides the game's ring while held (its opens skipped, an open one closed). v0.9.33's first try, the ring's L place,
+  left a dark pane and let the game's "Pick Up" / "Open" through for a moment.
+- The ring is hidden from a little further out (2.5 m for something liftable, 3 m for a chest, looked for every 2
+  frames) and kept hidden until Link is further away (3.5 m, 4 m), so neither its open nor its close shows.
+
+## v0.9.32
+
+- **No "Lift" or "Open" on the action ring** while transformed: with a pot or chest near (A kept from the game since
+  v0.9.31), the ring's A shows the game's empty command (`showActionPrompt("A", "Empty")`).
+- **A Soul on ZR by the mask** (v0.9.31's last change, patch 0005's `items.selectUsable`): Quick Select opens only with
+  two items or more, so the mod puts the last chosen Soul (or the first held) on ZR when the mask goes on, and takes it
+  off when the mask comes off.
+- **Every kind of the creature drops its Soul**: `Enemy_Stalfos`, `_Weak`, `_AlwaysRespawn`, `_ForChild`;
+  `Enemy_Lizalfos` and `Enemy_MiddleBoss_Lizalfos` (Dodongo's Cavern).
+
+## v0.9.31
+
+- **A Soul is a bottle with a soul in it.** The dropped Soul and its got-item model are now the game's bottled Poe (a
+  purple soul in a jar) instead of a Deku Nut, for the Stalfos, Lizalfos and Phantom Ganon Souls
+  (`tools/soul_bottles.py`: their packs and their `RSDB/ActorInfo` rows).
+- **Quick Select follows the mask.** Worn: only the Souls are listed. Off: Link's own items, no Souls. This uses a new
+  Longshot change, `longshot-patches/0005` (`items.setSelectorOnly`, `items.setSelectorShown`: Quick Select's own question
+  whether each item goes in, the same place the 3.0 build filtered). Without it the mod logs once and lists everything.
+- **A creature lifts nothing and opens no chest.** While a pot, box, rock or bomb (anything liftable, lying free) is
+  within 1.8 m of Link, or a treasure box within 2.6 m, A is kept from the game while transformed.
+
+## v0.9.30
+
+v0.9.29's run: no Stalfos dropped its Soul, and the test's take-away took none of the usable Souls.
+
+- **The mod drops the Soul itself.** When a Stalfos (`Enemy_Stalfos`, `Enemy_Stalfos_Weak`) or a Lizalfos
+  (`Enemy_Lizalfos`) dies and Link does not have its Soul, `Obj_Soul_<id>` is spawned where it fell, 20 frames later,
+  unless the game's own drop made one meanwhile. In v0.9.29 the game never dropped it: the pickup's pack was never
+  even loaded.
+- **The take-away writes the game's ownership flags.** `items.remove` takes none of an item made from the Boomerang
+  ("took 0"), so the test now sets `IsGet.<item>` and `PouchData.<item>.StockNum` to 0. What Link holds a second later
+  is logged.
+
+## v0.9.29: the Souls are found
+
+The usable Souls are no longer given at the start. Each creature with a form drops its own Soul until Link has it
+(`src/drops.ts`):
+
+- The drop is the game's own: the creatures' drop tables from the 3.0 Souls work drop `Obj_Soul_<id>`. Picking it up
+  gives the 3.0 item (`Item_Soul_<id>`, with the game's "got" message), which the mod turns into the usable Soul and
+  takes back.
+- A drop of a Soul Link already has is taken away as it appears (`actors.despawn`, permission `actors.remove`), so a
+  Stalfos stops dropping its Soul once it is unlocked. A drop of a Soul with no form yet is taken away too, while Test
+  Souls is Off.
+- Phantom Ganon's own drop has no Soul. Beating him leaves it owed: it appears before Link once he is back in play, and
+  again until he picks it up. What is owed is kept with the save.
+- Settings: **Usable Souls test** is gone. **Every usable Soul at once (test)** gives them all. **Take the usable Souls
+  away (test)** takes them away to find again; turn it off afterwards.
 
 ## v0.9.28
 

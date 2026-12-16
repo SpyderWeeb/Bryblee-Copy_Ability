@@ -749,6 +749,39 @@ impl ItemsApi for Services {
         Ok(game_core::equipment::selected(cx.mod_id.as_str(), &self.own_usable_name(cx.mod_id, item)?))
     }
 
+    fn select_usable(&self, cx: &mut CallCx<'_>, item: &str) -> ApiResult<()> {
+        // (Bryblee local change, patch 0005)
+        if item.is_empty() {
+            game_core::equipment::select_usable(cx.mod_id.as_str(), None);
+            return Ok(());
+        }
+        let name = self.own_usable_name(cx.mod_id, item)?;
+        if game_core::equipment::select_usable(cx.mod_id.as_str(), Some(&name)) {
+            Ok(())
+        } else {
+            Err(not_an_item(item))
+        }
+    }
+
+    fn set_selector_only(&self, cx: &mut CallCx<'_>, only: bool) -> ApiResult<()> {
+        // (Bryblee local change, patch 0005)
+        game_core::equipment::set_selector_only(cx.mod_id.as_str(), only);
+        Ok(())
+    }
+
+    fn set_selector_shown(&self, cx: &mut CallCx<'_>, item: &str, shown: bool) -> ApiResult<()> {
+        // (Bryblee local change, patch 0005)
+        let name = self.item_name(cx.mod_id, item);
+        if !game_core::items::name_ok(&name) {
+            return Err(not_an_item(&name));
+        }
+        if game_core::equipment::set_selector_shown(cx.mod_id.as_str(), &name, shown) {
+            Ok(())
+        } else {
+            Err(ApiError::limit("Quick Select leaves out at most 256 items, of all mods"))
+        }
+    }
+
     fn set_usable_icon(&self, cx: &mut CallCx<'_>, item: &str, icon: &str) -> ApiResult<()> {
         // (Bryblee local change)
         let name = self.own_usable_name(cx.mod_id, item)?;

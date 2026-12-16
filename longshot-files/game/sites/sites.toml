@@ -3315,6 +3315,53 @@ signature = "910006d6 aa1503e0 94000000/fc000000 eb20c2df 5400000b/ff00001f 8b18
 guards = [{ offset = 0xcf0, signature = "52877218 14000000/fc000000" }]
 builds.e0f3ccfa = { fn = "f_80a8e0d0", offset = 0x180 }
 
+# (Bryblee local change, patch 0005) Quick Select's list (f_80a8e0d0) asks f_805b6af0 whether each slot's item goes in
+# (+0x114, x1 the item name's string object) and tests the answer (+0x118, w0 bit 0); its By Recently Selected sort asks
+# again for each recent item (+0xbe8, +0xbec). The callbacks may answer 0: the item is left out of the list.
+[[site]]
+name = "items.selectorName"
+doc = "Quick Select's list is about to ask whether a slot's item goes in (x1 its name's string object)"
+at = "before"
+shape = "event"
+thread = "worker"
+args = ["x1:ptr:name"]
+signature_offset = 0x108
+signature = "aa0003e1 aa1303e0 aa1703e3 94000000/fc000000 36000000/fff8001f b9449a68"
+builds.e0f3ccfa = { fn = "f_80a8e0d0", offset = 0x114 }
+
+[[site]]
+name = "items.selectorKeep"
+doc = "The answer for the slot's item (w0, bit 0: it goes in): the callback may make it 0"
+at = "before"
+shape = "data"
+thread = "worker"
+args = ["x0:u64:keep"]
+signature_offset = 0x108
+signature = "aa0003e1 aa1303e0 aa1703e3 94000000/fc000000 36000000/fff8001f b9449a68"
+builds.e0f3ccfa = { fn = "f_80a8e0d0", offset = 0x118 }
+
+[[site]]
+name = "items.selectorRecentName"
+doc = "Quick Select's By Recently Selected sort is about to ask whether a recent item goes in (x1 its name's string object)"
+at = "before"
+shape = "event"
+thread = "worker"
+args = ["x1:ptr:name"]
+signature_offset = 0xbe0
+signature = "aa1303e0 aa1803e3 94000000/fc000000 36000000/fff8001f f9401be0"
+builds.e0f3ccfa = { fn = "f_80a8e0d0", offset = 0xbe8 }
+
+[[site]]
+name = "items.selectorRecentKeep"
+doc = "The answer for the recent item (w0, bit 0: it goes in): the callback may make it 0"
+at = "before"
+shape = "data"
+thread = "worker"
+args = ["x0:u64:keep"]
+signature_offset = 0xbe0
+signature = "aa1303e0 aa1803e3 94000000/fc000000 36000000/fff8001f f9401be0"
+builds.e0f3ccfa = { fn = "f_80a8e0d0", offset = 0xbec }
+
 [[site]]
 name = "items.inventoryOpenWidget"
 engine = "game_equipment_inventoryOpenWidget"
@@ -3405,6 +3452,18 @@ args = ["x0:ptr:screen", "w19:u32:mode"]
 signature_offset = 0x6c
 signature = "f9400908 f9467421 d63f0100 b4000000/ff00001f b942e008 aa0003f4 6b13011f 54000001/ff00001f"   # (ldr x8, [x8, #16]; ldr x1, [x1, #0xce8]; blr x8; cbz x0, *; ldr w8, [x0, #0x2e0]; mov x20, x0; cmp w8, w19; b.ne *)
 builds.e0f3ccfa = { fn = "f_80464a90", offset = 0x7c, to = 0x164 }   # (the mode's test; to: the node's return)
+
+[[site]]
+name = "ring.open"
+engine = "hos_site_ring_open"
+doc = "The game's open of the action ring (OneShotOpenDoCommand's, f_8342bdf0: w0 the action's type, w1 the mode), after its prologue; non-zero skips the open (Bryblee local change, patch 0006)"
+at = "jump"
+shape = "data"
+thread = "worker"
+args = ["x21:u64:type"]
+signature_offset = 0
+signature = "d503237f d102c3ff a9077bfd f90043f7 a90957f6 a90a4ff4 9101c3fd 90000000/9f000000 90000000/9f000000 aa0003f5 52883c22 aa0103f6"
+builds.e0f3ccfa = { fn = "f_8342bdf0", offset = 0x24, to = 0x534 }   # (mov x21, x0; to: the epilogue)
 
 [[site]]
 name = "ring.update"
@@ -3500,6 +3559,9 @@ builds.e0f3ccfa = { fn = "f_8045db00" }
 [[location]]
 name = "effects.emit"             # (an effect link's found key emitted: that node's emit; Bryblee local change)
 builds.e0f3ccfa = { fn = "f_80460630" }
+[[location]]
+name = "ring.closeNode"           # (the action ring closed as the game's OneShotCloseDoCommand node closes it: w0 the mode; Bryblee local change, patch 0006)
+builds.e0f3ccfa = { fn = "f_80464a90" }
 [[location]]
 name = "effects.modelColor"       # (a model's damage colour: two 3x4 matrices; the enemies' flash; Bryblee local change)
 builds.e0f3ccfa = { fn = "f_80d930d0" }

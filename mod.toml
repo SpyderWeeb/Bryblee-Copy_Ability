@@ -32,13 +32,13 @@
 id = "spyderweeb/bryblee"
 name = "Bryblee"
 author = "SpyderWeeb"
-version = "0.9.28"
+version = "0.9.37"
 api = "0.1"
 runtime = "js"
 entry = "src/main.ts"
 content = "src/content.ts"
 description = "The Bryblee mask and its Souls: enemy Souls kept in Quick Select. Early port from the Longshot 3.0 build."
-permissions = ["state.read", "items.read", "items.grant", "input.read", "input.write", "content.add", "actors.read", "actors.write", "actors.spawn", "actors.animate", "state.write", "gfx.world", "ui.settings", "camera.write", "audio.pad", "audio", "ui.hud", "storage"]
+permissions = ["state.read", "items.read", "items.grant", "input.read", "input.write", "content.add", "actors.read", "actors.write", "actors.spawn", "actors.remove", "actors.animate", "state.write", "gfx.world", "ui.settings", "camera.write", "audio.pad", "audio", "ui.hud", "storage"]
 requires = ["content.item", "content.item.independentSlot", "items.registerUsable"]
 multiplayer = "all"
 claims = ["input.pad"]   # (the controller filter: Link's B kept from the game while transformed)
@@ -48,33 +48,18 @@ saves = "shared"
 builds = ["*"]
 
 [[settings]]
-id = "testSouls"
-type = "choice"
-label = "Test Souls"
-options = ["Off", "Set A (13)", "Set B (11)", "All 24"]
-default = 0
-help = "Gives Link one of each Soul in the set when he has none of it (in play). Set A and B match the 3.0 launcher's sets."
+id = "allSouls"
+type = "toggle"
+label = "Every usable Soul at once (test)"
+default = false
+help = "Turned on: gives Link every usable Soul he does not have. Off, the Souls are found: each creature drops its own Soul until Link has it (Phantom Ganon's appears before Link after his defeat)."
 
 [[settings]]
-id = "logState"
+id = "resetSouls"
 type = "toggle"
-label = "Log mask and hand changes"
-default = true
-help = "Writes the mask, the item in Link's hand and the Souls held to the log as they change."
-
-[[settings]]
-id = "usableSouls"
-type = "toggle"
-label = "Usable Souls test (Stalfos, Phantom Ganon, Lizalfos)"
-default = true
-help = "Gives Link the three route-1 Souls (content items Longshot registers as usable) when he has none of them."
-
-[[settings]]
-id = "removeOldSouls"
-type = "toggle"
-label = "Remove the 3.0-style Souls"
-default = true
-help = "While Test Souls is Off, takes the 3.0-style Soul items (Item_Soul_<id>) from Link, so only the usable Souls are left."
+label = "Take the usable Souls away (test)"
+default = false
+help = "Turned on: takes every usable Soul from Link, so they can be found again. Turn it off afterwards."
 
 [[settings]]
 id = "showHitbox"
@@ -82,44 +67,6 @@ type = "toggle"
 label = "Show the hit areas (test)"
 default = false
 help = "Draws where each form's swing can hit: gold, red on its hit frames, and a ring on each enemy near it (green: inside). For tuning reach and radius."
-
-[[settings]]
-id = "formSounds"
-type = "toggle"
-label = "The forms' own sounds"
-default = true
-help = "The creature's own footsteps, swings, voices, jumps, landings, hurt and guard sounds while you are it (the game's own sound files, made into the mod's sounds/ folder by tools/gen_form_sounds.py). Taken in as you transform."
-
-[[settings]]
-id = "muteLink"
-type = "toggle"
-label = "Silence Link while transformed"
-default = true
-help = "Link's voice, steps, sword and shield are not heard while you are a creature (the low-health beep still is). Needs the local Longshot change (the silent sound route)."
-
-[[settings]]
-id = "pgBall"
-type = "choice"
-label = "Phantom Ganon's energy ball"
-options = ["Drawn: a core, its shell and sparks", "The old flat picture", "Drawn, with the game's ball actor (test)", "The game's own ball and effects (Longshot patch 0003)"]
-default = 3
-help = "How his energy ball looks. The last choice makes a copy of the game's ball and emits its own effects on it (which ones: the next setting); it needs Longshot with longshot-patches/0003, and without it the ball is drawn. Hits are the mod's either way."
-
-[[settings]]
-id = "pgBallLook"
-type = "choice"
-label = "Phantom Ganon's ball: the game's effects"
-options = ["Light and shadow only (LightBall_Dark)", "The evil ball and its trail", "The dark green orb: the finishing ball and its trail", "The yellow-white orb: the light ball and its trail"]
-default = 2
-help = "Which of the game ball's own effects are emitted on it, with the ball setting's last choice. In the v0.9.12 study the dark green orb (the finishing ball) and the yellow-white orb (the light ball) showed; the evil ball key alone showed nothing new."
-
-[[settings]]
-id = "bladeThick"
-type = "choice"
-label = "Weapon hit thickness (test)"
-options = ["The game's own", "+0.15 m", "+0.3 m", "+0.5 m"]
-default = 2
-help = "How far round the weapon's line a swing reaches, added to the game's own (0.15 m Stalfos, 0.08 m Lizalfos). Show the hit areas draws it as the rings on the blade."
 
 [[settings]]
 id = "study"

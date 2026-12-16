@@ -89,6 +89,7 @@ Use `<Id>` for the Soul (e.g. `Moblin`) and `<Actor>` for the real enemy's actor
 | `hops` | Its own `left` / `right` / `back` for ZL + A with the stick sideways or back | `air` steps, `land`, `angle` (DirectionAngle) |
 | `track` | Turning on the spot while ZL holds an enemy | `{ state, angle }`, a side-walk or fly blend |
 | `guardHold` | Its guard state frozen this many frames in while ZL is held | Stalfos 8 |
+| `guardIdle` | After `guardHold`, this state loops instead of the frozen guard (its idle's weight shift); a blocked hit braces again | Stalfos `Wait` (v0.9.34) |
 | `blocks` | It has a shield or a block | Without it, a hit Link blocks is taken as if he had no shield (`unblock`) |
 | `gameWeapon` | Its stand-in carries the creature's weapon (`form_weapons.py`): the game makes the hits | Real blows: flinch, knockback, guard, effects |
 | `blade` | The weapon's hit shape: `bone`, segment `a`-`b`, radius `r` | For the hit-box drawing and fallback hits |
@@ -117,7 +118,7 @@ Shared machinery, nothing per Soul:
 - The hit-box drawing (setting `showHitbox`).
 
 A Soul with something unique, such as Phantom Ganon's energy ball (`BALL_TYPE`, `PG_BALL_KEYS`/`PG_BALL_LOOKS`,
-`gameBall*`, settings `pgBall`/`pgBallLook`), needs its own code. Keep it keyed by the Soul and gated the way the ball is.
+`gameBall*`), needs its own code. Keep it keyed by the Soul.
 
 ---
 
@@ -188,8 +189,7 @@ Everything here is keyed by the Soul id. A new Soul only needs its grey icon fil
 | `ballstart`, `ballcharge`, `throwvoice`, `shoot`, `ballloop`, `burst` | A ranged attack: charging, throwing, the flight, the hit |
 
 - **Link's own sounds** (voice, steps, sword, shield) are routed "silent" while transformed (`linkSounds`, patch 0002;
-  setting `muteLink`). Nothing per Soul.
-- **Setting `formSounds`** turns the forms' sounds off.
+  always, since v0.9.37). Nothing per Soul.
 
 ---
 
@@ -282,3 +282,122 @@ cmd /c "mise run build -- game D:\LongShot4.0\build\clean-4.1.0\longshot-game.ex
   - its pre-commit hook does not run from the VM (CRLF), so commits made there are `--no-verify`.
 - **Candidate Souls**: the 3.0 build's 24 Souls are listed in `src/main.ts` (`SET_A`, `SET_B`). Their 3.0 items and
   icons (`Item_Soul_<id>`) are the source `usable_souls.py` renames for a usable Soul.
+
+---
+
+## 10. Souls found in the world (v0.9.29 to v0.9.32), and what a new Soul needs for it
+
+The Souls are no longer handed out at the start. Each form's creature drops its own Soul until Link has it, and the
+mask decides what Quick Select shows. Everything below is shared code; a new Soul only needs the per-Soul entries listed
+at the end of this section.
+
+**Drops** (`src/drops.ts`):
+- When a creature in `DROPS` dies (matched by its actor file) and Link does not hold that Soul's usable item, the mod
+  spawns the Soul pickup `Obj_Soul_<Id>` where it fell, 20 frames later. The game's own 3.0 drop tables never fired in
+  Longshot 4.1. A drop of a Soul Link already has (or of a Soul with no form yet) is despawned as it appears
+  (`actors.despawn`, permission `actors.remove`).
+- A boss whose drop has no Soul is listed in `BOSS_SOULS`. Its Soul is owed at its death, placed before Link once he is
+  back in play, and placed again until he picks it up. What is owed is kept with the save (`storage.save`, key `soulsOwed`).
+- Picking up the pickup gives the 3.0 item `Item_Soul_<Id>` with the game's "got" message. A scan four times a second
+  then grants the usable Soul `:Soul<Id>`. The 3.0 item cannot be taken back: the game's remove takes none of a
+  Boomerang-based item, so the mod asks once and leaves it, and it is listed nowhere.
+- Test settings: **Every usable Soul at once (test)** gives them all. **Take the usable Souls away (test)** sets the
+  game's ownership flags `IsGet.<item>` and `PouchData.<item>.StockNum` to 0, because `items.remove` takes none. Turn it
+  off afterwards.
+
+**Look**: `tools/soul_bottles.py` makes the pickup and the got-item model the game's bottled Poe (`Item_Bottle_Poe`:
+model, colour animation, animations, effect link). It does this in both packs and in their `RSDB/ActorInfo` rows,
+because the rows keep the model too.
+
+**Quick Select by the mask** (`src/main.ts`, Longshot patch 0005):
+- Mask worn: `items.setSelectorOnly(true)`, so only registered usable items, the Souls, are listed.
+- Mask off: every Soul is hidden with `items.setSelectorShown(:Soul<Id>, false)`.
+- Quick Select opens only with two items or more. So with the mask on and no Soul on ZR, the mod puts the last chosen
+  Soul (else the first held) on ZR with `items.selectUsable`, and takes it off with `selectUsable("")` when the mask
+  comes off, so ZR uses Link's own item again.
+- The patch's sites are at Quick Select's own question whether each item goes in: `f_80a8e0d0` +0x114/+0x118 and the
+  recent sort's +0xbe8/+0xbec, the same places the 3.0 build filtered. The log line "Quick Select asked about ..."
+  names each item it asked about, with the answer.
+
+**A creature lifts nothing and opens no chest** (`grabWatch` in `src/transform.ts`): while anything liftable lies free
+within 1.8 m (`ActorInfo.lift === "free"`), or a treasure box (`Obj_*TBox_A_*`) is within 2.6 m, A is kept from the game
+and the action ring shows nothing: `showActionPrompt("none", "Empty")`, Longshot patch 0006 (v0.9.33). This applies to
+every form.
+
+**What a new Soul needs for all of this**:
+1. Add its creature's actor files to `DROPS` in `src/drops.ts`, every placed kind (`_Weak`, `_MiddleBoss_`... but not
+   `_Dictionary`). A boss goes in `BOSS_SOULS` instead.
+2. Check that `Obj_Soul_<Id>` and `Item_Soul_<Id>` exist in `romfs/`; the 3.0 work made all 24. Then run
+   `tools/soul_bottles.py <tree romfs> <mod romfs> <profile romfs> <Id>` so it drops as a bottle, and update
+   `romfs-manifest.txt`.
+3. Nothing else: Quick Select, ZR, the take-away test, the pickup and its conversion all go by `USABLE_SOULS`.
+
+**Status at v0.9.32**: tested with the Stalfos (drop, pickup, bottle, Quick Select, ZR by the mask, no pots or
+chests). Not yet run: the Lizalfos drop (`Enemy_MiddleBoss_Lizalfos` in Dodongo's Cavern, `Enemy_Lizalfos`), Phantom
+Ganon's owed Soul (that his `died` fires, and where his Soul appears after the defeat cutscene), and the hidden ring
+(patch 0006). Patches 0005 and 0006 are uncommitted in the Longshot checkout (their files are in `longshot-patches/`),
+and `longshot-files/` does not have them yet: copy their files there at the next commit.
+
+---
+
+## 11. The rules every Soul follows (R1 to R20), and which creatures get one
+
+Agreed on 2026-12-16 before building more Souls. "Per Soul" marks a rule that needs the creature's own data; the rest is
+shared code a new Soul gets for free. Check a new Soul against every rule before calling it done.
+
+**A. Getting and using a Soul**
+- **R1 Finding**: each creature drops its Soul, a bottle with a soul in it, until Link has it; a boss leaves it before
+  Link after its defeat. *Per Soul*: `DROPS` / `BOSS_SOULS` (section 10).
+- **R2 Quick Select**: mask on, only Souls listed and one put on ZR; mask off, only Link's items.
+- **R3 Transforming**: mask on, a Soul on ZR, ZR. Back to Link on B, mask off, another Soul, a map change, or death.
+- **R4 Limit**: two hearts per form, then Link is turned back and the Soul rests five minutes (grey icon, HUD timer,
+  kept in the save, cleared by Try Again).
+
+**B. Looking and sounding like the creature**
+- **R5 Body**: its own model; Link and his gear hidden; Link silent.
+- **R6 Animations**: its own idle, walk, run, turn, jump and fall, at its own walk speed; an idle cycle when its idle
+  cannot play. *Per Soul.*
+- **R7 Sounds**: its own steps, voice, swings, hits, hurt. *Per Soul.*
+- **R8 Effects**: its own effects, if it has any. *Per Soul.*
+
+**C. Fighting**
+- **R9 Attacks**: Y plays its attacks in turn, hits on the game's own frames, its real weapon (real blows). *Per Soul.*
+- **R10 Leap**: ZL + A, stick forward: its jump attack, if it has one. *Per Soul.*
+- **R11 Ranged**: ZR while transformed: its ranged attack, if it has one. *Per Soul.*
+- **R12 Dodges**: ZL + A, stick sideways or back: its own side-step or back-step. *Per Soul.*
+- **R13 Getting hit**: it flashes red as the game's enemies do, and plays its hurt animation.
+- **R14 Blocking**: only a creature with a shield or a parry blocks (`blocks`); for any other, a hit Link blocks lands
+  anyway. *Per Soul.*
+
+**D. ZL**
+- **R15 Lock-on**: only an enemy in front (within 60 degrees), within 12 m, and in sight (a ray against the world's
+  collision); none: it keeps its facing.
+- **R16 Holding ZL**: an idle animation always plays. A creature with a shield raises it, then shifts its weight foot
+  to foot (`guardHold`, `guardIdle`); one without turns on the spot with its side-step (`track`). *Per Soul.*
+
+**E. Moving through the world**
+- **R17 Camera**: a flier (`float`: drawn up, Link held over gaps) **or a large creature** gets a wider view (`view`,
+  e.g. Phantom Ganon 1.8). Large: Great Moblin, Iron Knuckle, King Dodongo, Ganon, and any creature whose head leaves
+  the picture. *Per Soul.*
+- **R18 Climbing and walls**: a creature never climbs; the stick is kept from walls.
+- **R19 No objects**: it lifts nothing and opens no chest; the action ring is hidden by them; game messages go through.
+
+**F. Dying**
+- **R20 Death**: if Link dies as a creature, its model and sounds go at once and the game's death plays.
+
+**Which creatures get a Soul.** Not built: creatures fixed to one spot that cannot move (a Deku Baba, for one), and
+the Business Scrub (it only stands and shoots, as the Deku Scrub does: the Deku Scrub's Soul covers it). The 3.0 list
+of 24 (`SET_A`, `SET_B` in `src/main.ts`) still names the Business Scrub; its drop is taken away as any Soul without a
+form. Left out for now, to come back to later: those that only grab (Gibdo, ReDead, Dead Hand).
+
+**Models (checked v0.9.36).** Every Soul's pickup (`Obj_Soul_<id>`) and got-item model (`Item_Soul_<id>`) is the
+bottled soul; until v0.9.36, 20 of them still dropped as the 3.0 placeholder, the Deku Nut. The pouch actors
+(`Pouch_Soul_<id>`) and the 3.0 Soul bodies (`romfs/Model/Player_Child_Soul_<id>`, unused by 4.1) each use their own
+creature's model. A form's body is its stand-in (`Enemy_<id>_BrybleeForm`, `tools/gen_forms.py`), which takes the
+creature's own `ModelInfoRef`.
+
+**Settings (v0.9.37).** Only the test and study settings are left: **Every usable Soul at once (test)** (every Soul
+with a form), **Take the usable Souls away (test)**, **Show the hit areas (test)**, and **Study a real enemy's
+animations** (add a new creature to its list, `src/main.ts` `studyTick`, when building its Soul). Made permanent and
+removed: the energy ball's kind and look, Link silenced, the forms' own sounds, the weapon hit thickness (+0.3 m), the
+state log, the 3.0 Test Souls grant (Set A / Set B / All) and its Remove the 3.0-style Souls.

@@ -1,0 +1,370 @@
+diff --git a/builder/crates/sites/tests/site_owners.txt b/builder/crates/sites/tests/site_owners.txt
+--- a/builder/crates/sites/tests/site_owners.txt
++++ b/builder/crates/sites/tests/site_owners.txt
+@@ -282,6 +282,10 @@
+ items.inventoryEquipWidget	core
+ items.inventoryEquipRefresh	core
+ items.shortcutOrder	core
++items.selectorName	core
++items.selectorKeep	core
++items.selectorRecentName	core
++items.selectorRecentKeep	core
+ items.inventoryOpenWidget	core
+ items.inventoryCloseWidget	core
+ items.inventoryFrameWidget	core
+diff --git a/docs/modding/items.md b/docs/modding/items.md
+--- a/docs/modding/items.md
++++ b/docs/modding/items.md
+@@ -138,3 +138,23 @@
+ Each is reported at the next frame, as in the game; a queued grant is given after a frame's events, in play only, one
+ a frame, its `granted` comes the frame after, and its Promise settles `given` the frame after that. See the examples
+ [item-tracker](examples/item-tracker) and [check-gift](examples/check-gift).
++
++## Quick Select's list: setSelectorOnly, setSelectorShown (Bryblee local change)
++
++A mod can choose what Quick Select lists, without taking anything from Link (`input.write`):
++
++```ts
++import { setSelectorOnly, setSelectorShown } from "longshot/items";
++
++setSelectorOnly(true);                   // only registered usable items (a mask worn: only its Souls)
++setSelectorShown(":SoulStalfos", false); // one item left out, by the game's name or the mod's content reference
++setSelectorOnly(false);                // the game's items again
++```
++
++Both act from the list's next making, the next time Quick Select opens, in either sort. The pause menu's Items page is
++not changed. A mod's asks go when it stops. Made at Quick Select's own question, item by item, whether an item goes in
++(`f_80a8e0d0`, sites `items.selectorName`/`selectorKeep` and the recent sort's `items.selectorRecent*`).
++
++Quick Select opens only when it lists two items or more. A mod with a single usable item can put it on ZR itself with
++`selectUsable(":Beacon")` (as confirming it in Quick Select does), and take it off again with `selectUsable("")`, which
++gives ZR back to the game's item in Link's hand.
+diff --git a/game/crates/api/src/services/features.rs b/game/crates/api/src/services/features.rs
+--- a/game/crates/api/src/services/features.rs
++++ b/game/crates/api/src/services/features.rs
+@@ -263,6 +263,8 @@
+         "items.registerUsable" | "items.isSelected" | "items.setUsableCount" | "items.setUsableIcon" => {
+             game_core::equipment::available()
+         }
++        "items.setSelectorOnly" | "items.setSelectorShown" => game_core::equipment::selector_filter_available(),
++        "items.selectUsable" => game_core::equipment::available(),
+         "content.item.independentSlot" => game_core::equipment::independent_slots_available(),
+         "rules" | "rules.remove" => rules.damage || rules.spawn,
+         "rules.damageTaken" | "rules.damageTaken.add" | "rules.damageDealt" | "rules.damageDealt.add" => rules.damage,
+diff --git a/game/crates/api/src/services/items.rs b/game/crates/api/src/services/items.rs
+--- a/game/crates/api/src/services/items.rs
++++ b/game/crates/api/src/services/items.rs
+@@ -749,6 +749,39 @@
+         Ok(game_core::equipment::selected(cx.mod_id.as_str(), &self.own_usable_name(cx.mod_id, item)?))
+     }
+ 
++    fn select_usable(&self, cx: &mut CallCx<'_>, item: &str) -> ApiResult<()> {
++        // (Bryblee local change, patch 0005)
++        if item.is_empty() {
++            game_core::equipment::select_usable(cx.mod_id.as_str(), None);
++            return Ok(());
++        }
++        let name = self.own_usable_name(cx.mod_id, item)?;
++        if game_core::equipment::select_usable(cx.mod_id.as_str(), Some(&name)) {
++            Ok(())
++        } else {
++            Err(not_an_item(item))
++        }
++    }
++
++    fn set_selector_only(&self, cx: &mut CallCx<'_>, only: bool) -> ApiResult<()> {
++        // (Bryblee local change, patch 0005)
++        game_core::equipment::set_selector_only(cx.mod_id.as_str(), only);
++        Ok(())
++    }
++
++    fn set_selector_shown(&self, cx: &mut CallCx<'_>, item: &str, shown: bool) -> ApiResult<()> {
++        // (Bryblee local change, patch 0005)
++        let name = self.item_name(cx.mod_id, item);
++        if !game_core::items::name_ok(&name) {
++            return Err(not_an_item(&name));
++        }
++        if game_core::equipment::set_selector_shown(cx.mod_id.as_str(), &name, shown) {
++            Ok(())
++        } else {
++            Err(ApiError::limit("Quick Select leaves out at most 256 items, of all mods"))
++        }
++    }
++
+     fn set_usable_icon(&self, cx: &mut CallCx<'_>, item: &str, icon: &str) -> ApiResult<()> {
+         // (Bryblee local change)
+         let name = self.own_usable_name(cx.mod_id, item)?;
+diff --git a/game/crates/game-core/src/engine.rs b/game/crates/game-core/src/engine.rs
+--- a/game/crates/game-core/src/engine.rs
++++ b/game/crates/game-core/src/engine.rs
+@@ -78,6 +78,10 @@
+         rust("items.inventoryButtonWidget", crate::equipment::inventory_missing_widget),
+         rust("items.inventoryIconWidget", crate::equipment::inventory_missing_widget),
+         rust("items.shortcutOrder", crate::equipment::shortcut_order),
++        rust("items.selectorName", crate::equipment::selector_name),
++        rust("items.selectorKeep", crate::equipment::selector_keep),
++        rust("items.selectorRecentName", crate::equipment::selector_name),
++        rust("items.selectorRecentKeep", crate::equipment::selector_keep),
+         rust("items.inventoryOpenWidget", crate::equipment::inventory_missing_widget),
+         rust("items.inventoryCloseWidget", crate::equipment::inventory_missing_widget),
+         rust("items.inventoryFrameWidget", crate::equipment::inventory_missing_widget),
+diff --git a/game/crates/game-core/src/equipment.rs b/game/crates/game-core/src/equipment.rs
+--- a/game/crates/game-core/src/equipment.rs
++++ b/game/crates/game-core/src/equipment.rs
+@@ -103,6 +103,28 @@
+     }
+     true
+ }
++/// Puts this mod's registered item on ZR, as confirming it in Quick Select does (`None`: takes off the one on ZR when it
++/// is this mod's, giving ZR back to the game's item). False when the item is not this mod's registered one. Bryblee local
++/// change (patch 0005): Quick Select opens only with two items or more, so a mod with one may select it itself.
++pub fn select_usable(owner: &str, name: Option<&str>) -> bool {
++    let mut r = registry();
++    match name {
++        None => {
++            if r.current().is_some_and(|i| i.owner == owner) {
++                r.select(None);
++            }
++            true
++        }
++        Some(n) => {
++            let Some(i) = r.find(n.as_bytes()) else { return false };
++            if !r.items[i].as_ref().is_some_and(|it| it.owner == owner) {
++                return false;
++            }
++            r.select(Some(i));
++            true
++        }
++    }
++}
+ /// Whether the native confirmation callback selected this mod's item.
+ pub fn selected(owner: &str, name: &str) -> bool {
+     registry().current().is_some_and(|i| i.owner == owner && i.name == name)
+@@ -206,6 +228,7 @@
+ 
+ /// Release registrations and return input to the game when a mod stops.
+ pub fn drop_owner(owner: &str) {
++    drop_selector_owner(owner);
+     let mut r = registry();
+     if r.current().is_some_and(|i| i.owner == owner) {
+         r.select(None);
+@@ -565,3 +588,112 @@
+         assert!(!set_count("test/one", "Item_TestBeacon", 3));
+     }
+ }
++
++// ---- Quick Select's filter (Bryblee local change, patch 0005) ----
++//
++// Quick Select's list (f_80a8e0d0) asks the game, item by item, whether each goes in (`items.selectorName` names the item,
++// `items.selectorKeep` has the answer; the By Recently Selected sort the same, `items.selectorRecent*`). A mod may leave
++// items out: any item by name (`hidden`), or every item but the registered usable ones (`only`, a mod's own: a Soul set,
++// say, while a mask is worn). Worker callbacks: the name read at the first site is kept for the second, on that thread.
++#[derive(Default)]
++struct Filter {
++    /// The mods asking that only registered usable items show (and of those, not the hidden ones).
++    only: Vec<String>,
++    /// Items left out, by the game's name, each with the mod that asked.
++    hidden: Vec<(String, String)>,
++}
++static FILTER: LazyLock<Mutex<Filter>> = LazyLock::new(|| Mutex::new(Filter::default()));
++fn filter() -> MutexGuard<'static, Filter> {
++    FILTER.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
++}
++thread_local! {
++    static ASKED: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
++}
++/// While `on`, only registered usable items show in Quick Select (this mod's ask; any mod's keeps it so).
++pub fn set_selector_only(owner: &str, on: bool) {
++    host_sys::log::info(&format!("items: Quick Select: {owner} asks {}", if on { "only registered usable items" } else { "every item" }));
++    let mut f = filter();
++    f.only.retain(|o| o != owner);
++    if on {
++        f.only.push(owner.to_owned());
++    }
++}
++/// An item left out of Quick Select (`shown` false) or let back in, by the game's name of it.
++pub fn set_selector_shown(owner: &str, name: &str, shown: bool) -> bool {
++    let mut f = filter();
++    f.hidden.retain(|(o, n)| !(o == owner && n == name));
++    if !shown {
++        if f.hidden.len() >= 256 {
++            return false;
++        }
++        f.hidden.push((owner.to_owned(), name.to_owned()));
++    }
++    true
++}
++/// A mod stopped: its asks go.
++pub fn drop_selector_owner(owner: &str) {
++    let mut f = filter();
++    f.only.retain(|o| o != owner);
++    f.hidden.retain(|(o, _)| o != owner);
++}
++/// An item's name without the game's actor prefix (`Item_`, `Pouch_`): Quick Select may ask by either actor of an item.
++fn bare(name: &[u8]) -> &[u8] {
++    name.strip_prefix(b"Item_").or_else(|| name.strip_prefix(b"Pouch_")).unwrap_or(name)
++}
++/// Whether Quick Select may list this item, as the mods asked.
++fn selector_keeps(name: &[u8]) -> bool {
++    let f = filter();
++    if f.hidden.iter().any(|(_, n)| bare(n.as_bytes()) == bare(name)) {
++        return false;
++    }
++    if f.only.is_empty() {
++        return true;
++    }
++    drop(f);
++    let r = registry();
++    r.find(name).is_some()
++        || r.items.iter().flatten().any(|i| bare(i.name.as_bytes()) == bare(name))
++}
++/// The names Quick Select asked about, each logged once for each answer (at most 160): what the filter is matched against.
++static SELECTOR_SEEN: LazyLock<Mutex<Vec<(Vec<u8>, bool, bool)>>> = LazyLock::new(|| Mutex::new(Vec::new()));
++fn selector_log(name: &[u8], kept: bool, asked: bool) {
++    let Ok(mut seen) = SELECTOR_SEEN.lock() else { return };
++    if seen.len() >= 160 || seen.iter().any(|(n, k, a)| n == name && *k == kept && *a == asked) {
++        return;
++    }
++    seen.push((name.to_vec(), kept, asked));
++    host_sys::log::info(&format!(
++        "items: Quick Select asked about {} (the game: {}): {}",
++        String::from_utf8_lossy(name),
++        if asked { "in" } else { "out" },
++        if kept { "listed" } else { "left out" }
++    ));
++}
++pub(crate) fn selector_name(site: &mut SiteCx<'_, '_>) -> i32 {
++    let c = site.guest();
++    let mut buf = [0u8; CAP];
++    let name = mem::read_ptr(c.x(1), 0).and_then(|p| name_at(p, &mut buf)).map(<[u8]>::to_vec).unwrap_or_default();
++    ASKED.with(|a| *a.borrow_mut() = name);
++    0
++}
++pub(crate) fn selector_keep(site: &mut SiteCx<'_, '_>) -> i32 {
++    let c = site.guest();
++    let name = ASKED.with(|a| std::mem::take(&mut *a.borrow_mut()));
++    if name.is_empty() {
++        return 0;
++    }
++    let asked = c.x(0) & 1 != 0;
++    let kept = asked && selector_keeps(&name);
++    selector_log(&name, kept, asked);
++    if asked && !kept {
++        c.set_x(0, 0);
++    }
++    0
++}
++/// Whether this build has Quick Select's filter sites.
++#[must_use]
++pub fn selector_filter_available() -> bool {
++    ["items.selectorName", "items.selectorKeep", "items.selectorRecentName", "items.selectorRecentKeep"]
++        .iter()
++        .all(|name| game_sites::placed(name))
++}
+diff --git a/game/modapi/schema/items.toml b/game/modapi/schema/items.toml
+--- a/game/modapi/schema/items.toml
++++ b/game/modapi/schema/items.toml
+@@ -121,6 +121,46 @@
+ unknown_name = { list = "items", param = "item" }
+ 
+ [[function]]
++name = "setSelectorOnly"
++since = "0.1"
++permission = "input.write"
++contexts = ["mod"]
++doc = """While on, Quick Select lists only registered usable items (every mod's), and of those not the ones left out with \
++`setSelectorShown`: for a mode where only a mod's own items are used (a mask worn, say). Both its sorts, from the list's \
++next making (the next time it opens). Off again, the game's items show as before. A mod's asks go when it stops. Bryblee \
++local change (patch 0005). **Preview**: not confirmed by a run."""
++params = [{ name = "only", type = "bool", doc = "True: only registered usable items; false: every item again (as far as this mod asked)." }]
++
++[[function]]
++name = "selectUsable"
++since = "0.1"
++permission = "input.write"
++contexts = ["mod"]
++doc = """Puts this mod's registered usable item on ZR, as confirming it in Quick Select does (`isSelected` then says so, \
++and ZR is reserved from the game's item use), or, with an empty string, takes this mod's item off ZR (the game's own \
++item in Link's hand is used again). Quick Select opens only when it lists two items or more: a mod with one item may \
++select it itself. Bryblee local change (patch 0005). **Preview**: not confirmed by a run."""
++params = [{ name = "item", type = "string", doc = "This mod's registered content reference, such as :Beacon; empty to take this mod's item off ZR." }]
++throws = ["UnknownNameError"]
++unknown_name = { list = "items", param = "item" }
++
++[[function]]
++name = "setSelectorShown"
++since = "0.1"
++permission = "input.write"
++contexts = ["mod"]
++doc = """Leaves an item out of Quick Select's list (`shown` false), or lets it back in: any item Link has, by the game's \
++name (`Item_Bomb`) or this mod's content reference (`:Beacon`), from the list's next making. Link still has it; the \
++pause menu's Items page still shows it. At most 256 left out, of all mods. A mod's asks go when it stops. Bryblee local \
++change (patch 0005). **Preview**: not confirmed by a run."""
++params = [
++  { name = "item", type = "string", doc = "The item: the game's name of it, or this mod's content reference." },
++  { name = "shown", type = "bool", doc = "False: left out; true: listed again." },
++]
++throws = ["UnknownNameError", "LimitError"]
++unknown_name = { list = "items", param = "item" }
++
++[[function]]
+ name = "registerUsable"
+ since = "0.1"
+ permission = "input.write"
+diff --git a/game/sites/sites.toml b/game/sites/sites.toml
+--- a/game/sites/sites.toml
++++ b/game/sites/sites.toml
+@@ -3315,6 +3315,53 @@
+ guards = [{ offset = 0xcf0, signature = "52877218 14000000/fc000000" }]
+ builds.e0f3ccfa = { fn = "f_80a8e0d0", offset = 0x180 }
+ 
++# (Bryblee local change, patch 0005) Quick Select's list (f_80a8e0d0) asks f_805b6af0 whether each slot's item goes in
++# (+0x114, x1 the item name's string object) and tests the answer (+0x118, w0 bit 0); its By Recently Selected sort asks
++# again for each recent item (+0xbe8, +0xbec). The callbacks may answer 0: the item is left out of the list.
++[[site]]
++name = "items.selectorName"
++doc = "Quick Select's list is about to ask whether a slot's item goes in (x1 its name's string object)"
++at = "before"
++shape = "event"
++thread = "worker"
++args = ["x1:ptr:name"]
++signature_offset = 0x108
++signature = "aa0003e1 aa1303e0 aa1703e3 94000000/fc000000 36000000/fff8001f b9449a68"
++builds.e0f3ccfa = { fn = "f_80a8e0d0", offset = 0x114 }
++
++[[site]]
++name = "items.selectorKeep"
++doc = "The answer for the slot's item (w0, bit 0: it goes in): the callback may make it 0"
++at = "before"
++shape = "data"
++thread = "worker"
++args = ["x0:u64:keep"]
++signature_offset = 0x108
++signature = "aa0003e1 aa1303e0 aa1703e3 94000000/fc000000 36000000/fff8001f b9449a68"
++builds.e0f3ccfa = { fn = "f_80a8e0d0", offset = 0x118 }
++
++[[site]]
++name = "items.selectorRecentName"
++doc = "Quick Select's By Recently Selected sort is about to ask whether a recent item goes in (x1 its name's string object)"
++at = "before"
++shape = "event"
++thread = "worker"
++args = ["x1:ptr:name"]
++signature_offset = 0xbe0
++signature = "aa1303e0 aa1803e3 94000000/fc000000 36000000/fff8001f f9401be0"
++builds.e0f3ccfa = { fn = "f_80a8e0d0", offset = 0xbe8 }
++
++[[site]]
++name = "items.selectorRecentKeep"
++doc = "The answer for the recent item (w0, bit 0: it goes in): the callback may make it 0"
++at = "before"
++shape = "data"
++thread = "worker"
++args = ["x0:u64:keep"]
++signature_offset = 0xbe0
++signature = "aa1303e0 aa1803e3 94000000/fc000000 36000000/fff8001f f9401be0"
++builds.e0f3ccfa = { fn = "f_80a8e0d0", offset = 0xbec }
++
+ [[site]]
+ name = "items.inventoryOpenWidget"
+ engine = "game_equipment_inventoryOpenWidget"

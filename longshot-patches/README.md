@@ -61,3 +61,34 @@ with `git apply` after 0003): the game's damage red on an actor's model (the red
 ```powershell
 git apply D:\LongShot4.0\mods\Bryblee\longshot-patches\0004-bryblee-damage-flash-and-usable-icon.patch
 ```
+
+## 0005: Quick Select's filter (Bryblee v0.9.31)
+
+`0005-bryblee-quick-select-filter.patch` (uncommitted in the Longshot checkout, on top of 0004: apply with `git apply`
+after it): `items.setSelectorOnly(on)` and `items.setSelectorShown(item, shown)`, so the mod lists only the Souls in
+Quick Select while the Bryblee mask is worn, and no Soul while it is off.
+
+| Files | Change | Why |
+|---|---|---|
+| `game/sites/sites.toml`, `builder/crates/sites/tests/site_owners.txt` | Four sites in Quick Select's list (`f_80a8e0d0`): `items.selectorName` (+0x114) and `items.selectorKeep` (+0x118) at its question whether a slot's item goes in (`f_805b6af0`), and the same for its By Recently Selected sort (`items.selectorRecentName` +0xbe8, `items.selectorRecentKeep` +0xbec) | The place the 3.0 build's `souls.listName`/`listKeep`/`recentName`/`recentKeep` filtered, at the same game build |
+| `game/crates/game-core/src/equipment.rs`, `engine.rs` | The filter: items left out by name, or only registered usable items; the name read at the first site, the answer made 0 at the second | |
+| `game/modapi/schema/items.toml`, `game/crates/api/src/services/{items,features}.rs`, `docs/modding/items.md` | The two functions (`input.write`), and `items.selectUsable(item)`: a registered item put on ZR (or taken off with `""`) | Quick Select opens only with two items or more (`f_806a3e20`, `f_80a95770`: the list's count below 2, no strip): with one Soul it never opens |
+
+```powershell
+cd D:\LongShot4.0\Longshot
+git apply D:\LongShot4.0\mods\Bryblee\longshot-patches\0005-bryblee-quick-select-filter.patch
+```
+
+## 0006: hiding the action ring (Bryblee v0.9.33)
+
+`0006-bryblee-action-prompt-none.patch` (uncommitted, on top of 0005): `showActionPrompt("none", command)` hides the
+game's action ring while held: the game's open (`f_8342bdf0`, OneShotOpenDoCommand's) is skipped at a new jump site,
+`ring.open` (+0x24 to its epilogue, +0x534), and a ring open now is closed through the game's own close
+(`f_80464a90`, OneShotCloseDoCommand's, location `ring.closeNode`). While hidden, `ring.close` no longer keeps the ring
+open. Bryblee uses it so "Pick Up" and "Open" never show by pots and chests while transformed.
+
+| Files | Change |
+|---|---|
+| `game/sites/sites.toml`, `game/crates/game-core/src/locations.rs`, `builder/crates/sites/tests/site_owners.txt` | The `ring.open` site, the `ring.closeNode` location |
+| `game/crates/game-core/src/action_prompt.rs` | `"none"`: `hide(true)`; any other prompt or none held: `hide(false)` |
+| `game/modapi/ui/longshot-ui.d.ts`, `docs/modding/ui.md` | `ActionButton` has `"none"` |

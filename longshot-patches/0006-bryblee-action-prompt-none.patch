@@ -1,0 +1,164 @@
+diff --git a/builder/crates/sites/tests/site_owners.txt b/builder/crates/sites/tests/site_owners.txt
+--- a/builder/crates/sites/tests/site_owners.txt
++++ b/builder/crates/sites/tests/site_owners.txt
+@@ -213,6 +213,7 @@
+ ui.calcDirty	system/widescreen
+ ring.button	core
+ ring.close	core
++ring.open	core
+ ring.update	core
+ ring.command	core
+ ui.paneDirty	core
+diff --git a/docs/modding/ui.md b/docs/modding/ui.md
+--- a/docs/modding/ui.md
++++ b/docs/modding/ui.md
+@@ -777,7 +777,9 @@
+ The ring draws it as it draws its own: the button where the player's controls put it (the Layout preset's place on the
+ ring), its icon in the player's Button prompts, and the command's text in the player's language. Where the game shows no
+ ring (Link has nothing to talk to or check), the ring opens for the prompt, and the game does not close it while the
+-prompt is held. `button` is `"A"`, `"B"`, `"X"` or `"Y"` (the ring has no icon for any other). The newest prompt held,
++prompt is held. `button` is `"A"`, `"B"`, `"X"` or `"Y"` (the ring has no icon for any other), or `"none"`: the
++ring hidden while the handle is held, the game's own prompt included (its opens are skipped and an open ring is closed as
++the game's close node closes it; the command is not shown; Bryblee local change, patch 0006). The newest prompt held,
+ of all mods, shows: the ring shows one command at a time, as the game's does. Releasing it gives the ring to the one held
+ before it, or back to the game, and a mod's prompts go when it stops.
+ 
+diff --git a/game/crates/game-core/src/action_prompt.rs b/game/crates/game-core/src/action_prompt.rs
+--- a/game/crates/game-core/src/action_prompt.rs
++++ b/game/crates/game-core/src/action_prompt.rs
+@@ -41,6 +41,9 @@
+ static NAMES: Mutex<Vec<(String, u64)>> = Mutex::new(Vec::new());
+ /// The most names a run keeps (64 bytes each): mods name a few each.
+ const NAMES_MAX: usize = 256;
++/// The ring hidden for a mod (Bryblee local change, patch 0006: `showActionPrompt("none", ...)`): the game's opens are
++/// skipped (`ring.open`) and its closes made even while hidden, so nothing of the ring shows.
++static HIDDEN: AtomicBool = AtomicBool::new(false);
+ /// The sites a prompt needs, every one: without one of them the ring never shows it.
+ pub const SITES: [&str; 4] = ["ring.close", "ring.update", "ring.button", "ring.command"];
+ /// A fake game's build without the ring's sites (`allowActionPrompt(false)`).
+@@ -100,6 +103,16 @@
+     if !available() {
+         return Err(PromptError::NotAvailable);
+     }
++    // (Bryblee local change, patch 0006: "none" hides the ring instead)
++    if button == "none" {
++        if !game_sites::placed("ring.open") {
++            return Err(PromptError::NotAvailable);
++        }
++        PROMPT.store(0, Ordering::Release);
++        hide(true);
++        return Ok(());
++    }
++    hide(false);
+     let place = layout::BUTTONS.iter().position(|(name, _)| *name == button).ok_or(PromptError::Button)?;
+     if command.is_empty() || command.len() > layout::COMMAND_MAX || command.contains('\0') {
+         return Err(PromptError::Command);
+@@ -110,8 +123,22 @@
+     Ok(())
+ }
+ 
++/// The ring hidden (`true`): the game's opens are skipped from now, and the ring, open now, is closed as the game's own
++/// close node closes it (on the game's thread: the API's). `false`: the game's again (its next open shows it).
++pub fn hide(on: bool) {
++    let was = HIDDEN.swap(on, Ordering::AcqRel);
++    if !on || was {
++        return;
++    }
++    let screen = SCREEN.load(Ordering::Acquire);
++    if let Some(mode) = layout::SCREEN_MODE.read(screen).filter(|&m| m != 0) {
++        let _ = crate::call::at(&mut crate::call::OwnThread, crate::locations::Location::ring_closeNode, &[u64::from(mode)]);
++    }
++}
++
+ /// The ring is the game's again.
+ pub fn clear() {
++    hide(false);
+     if PROMPT.swap(0, Ordering::AcqRel) != 0 {
+         REAPPLY.store(true, Ordering::Release);
+     }
+@@ -225,9 +252,18 @@
+ }
+ 
+ fn on_ring_close(cx: &mut SiteCx<'_, '_>) -> i32 {
++    // (hidden: the game's close goes on, whatever is held)
++    if HIDDEN.load(Ordering::Acquire) {
++        return 0;
++    }
+     ring_close(cx.guest())
+ }
+ 
++/// `ring.open` (the game's open of the ring, past its prologue): skipped while the ring is hidden.
++fn on_ring_open(_cx: &mut SiteCx<'_, '_>) -> i32 {
++    i32::from(HIDDEN.load(Ordering::Acquire))
++}
++
+ fn on_action_update(cx: &mut SiteCx<'_, '_>) -> i32 {
+     action_update(cx.guest());
+     0
+@@ -245,6 +281,7 @@
+ 
+ /// This module's engine callbacks, by site (for `engine::install`): [`SITES`]'s.
+ pub(crate) const ENGINE_CALLBACKS: &[(&str, SiteFn)] = &[
++    ("ring.open", on_ring_open),
+     (SITES[0], on_ring_close),
+     (SITES[1], on_action_update),
+     (SITES[2], on_action_button),
+diff --git a/game/crates/game-core/src/locations.rs b/game/crates/game-core/src/locations.rs
+--- a/game/crates/game-core/src/locations.rs
++++ b/game/crates/game-core/src/locations.rs
+@@ -85,6 +85,7 @@
+     effects_emit = "effects.emit",
+     /// A model's damage colour (the model, two 3x4 float matrices), as the enemies' flash sets it. Bryblee local change.
+     effects_modelColor = "effects.modelColor",
++    ring_closeNode = "ring.closeNode",
+     /// GameActor's vtable: an actor is a GameActor when its first word is this.
+     actors_vtable = "actors.vtable",
+     /// The character controller's position change.
+diff --git a/game/modapi/ui/longshot-ui.d.ts b/game/modapi/ui/longshot-ui.d.ts
+--- a/game/modapi/ui/longshot-ui.d.ts
++++ b/game/modapi/ui/longshot-ui.d.ts
+@@ -522,8 +522,10 @@
+    *  characters, three of a mod's at once and five in all, the oldest making way. A mod's go when it stops. */
+   export function notify(text: string, options?: NotifyOptions): void;
+   export function hideGameHud(): Handle;
+-  /** The Switch's buttons the action ring has a place for: the controls put each where its pad input is. */
+-  export type ActionButton = "A" | "B" | "X" | "Y";
++  /** The Switch's buttons the action ring has a place for: the controls put each where its pad input is. `"none"`
++   *  hides the ring instead while the handle is held: the game's opens of it are skipped and it is closed now, whatever
++   *  the command (Bryblee local change, patch 0006). */
++  export type ActionButton = "A" | "B" | "X" | "Y" | "none";
+   /** Shows `command` on the game's action ring, on the Switch button `button`, in place of what the game shows there,
+    *  while the handle is held (`ui.hud`): the ring's own icon, place and animation, and the command's text in the
+    *  player's language. `command` is a label of the game's `LayoutMsg/DoCommand_00.msbt` (`"Talk"`, `"Check"`,
+diff --git a/game/sites/sites.toml b/game/sites/sites.toml
+--- a/game/sites/sites.toml
++++ b/game/sites/sites.toml
+@@ -3454,6 +3454,18 @@
+ builds.e0f3ccfa = { fn = "f_80464a90", offset = 0x7c, to = 0x164 }   # (the mode's test; to: the node's return)
+ 
+ [[site]]
++name = "ring.open"
++engine = "hos_site_ring_open"
++doc = "The game's open of the action ring (OneShotOpenDoCommand's, f_8342bdf0: w0 the action's type, w1 the mode), after its prologue; non-zero skips the open (Bryblee local change, patch 0006)"
++at = "jump"
++shape = "data"
++thread = "worker"
++args = ["x21:u64:type"]
++signature_offset = 0
++signature = "d503237f d102c3ff a9077bfd f90043f7 a90957f6 a90a4ff4 9101c3fd 90000000/9f000000 90000000/9f000000 aa0003f5 52883c22 aa0103f6"
++builds.e0f3ccfa = { fn = "f_8342bdf0", offset = 0x24, to = 0x534 }   # (mov x21, x0; to: the epilogue)
++
++[[site]]
+ name = "ring.update"
+ engine = "hos_site_ring_update"
+ doc = "The action ring's update is about to run (x0 the screen): its byte +0x2dd set asks it to read its button and command again"
+@@ -3548,6 +3560,9 @@
+ name = "effects.emit"             # (an effect link's found key emitted: that node's emit; Bryblee local change)
+ builds.e0f3ccfa = { fn = "f_80460630" }
+ [[location]]
++name = "ring.closeNode"           # (the action ring closed as the game's OneShotCloseDoCommand node closes it: w0 the mode; Bryblee local change, patch 0006)
++builds.e0f3ccfa = { fn = "f_80464a90" }
++[[location]]
+ name = "effects.modelColor"       # (a model's damage colour: two 3x4 matrices; the enemies' flash; Bryblee local change)
+ builds.e0f3ccfa = { fn = "f_80d930d0" }
+ [[location]]
