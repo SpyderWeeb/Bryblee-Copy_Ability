@@ -1,0 +1,555 @@
+diff --git a/game/crates/game-core/src/equipment.rs b/game/crates/game-core/src/equipment.rs
+--- a/game/crates/game-core/src/equipment.rs
++++ b/game/crates/game-core/src/equipment.rs
+@@ -31,6 +31,9 @@
+     owner: String,
+     name: String,
+     count: i32,
++    /// (Bryblee local change) the icon shown in its place, by its texture's name, and the guest holder of a pointer to
++    /// that name (the game takes a name so): none, the item's own.
++    icon: Option<(String, u64)>,
+ }
+ #[derive(Default)]
+ struct Registry {
+@@ -45,7 +48,11 @@
+ }
+ impl Registry {
+     fn find(&self, name: &[u8]) -> Option<usize> {
+-        self.items.iter().position(|i| i.as_ref().is_some_and(|i| i.name.as_bytes() == name))
++        // (Bryblee local change: a tile drawn with another icon keeps that icon's name as its own, so the count, stock and
++        // selection sites, which read the tile's name, find the item by either)
++        self.items.iter().position(|i| {
++            i.as_ref().is_some_and(|i| i.name.as_bytes() == name || i.icon.as_ref().is_some_and(|(n, _)| n.as_bytes() == name))
++        })
+     }
+     fn current(&self) -> Option<&Item> {
+         self.items.get(self.equipped?)?.as_ref()
+@@ -88,7 +95,7 @@
+     if slot == CAP {
+         return false;
+     }
+-    let item = Some(Item { owner: owner.into(), name: name.into(), count: -1 });
++    let item = Some(Item { owner: owner.into(), name: name.into(), count: -1, icon: None });
+     if slot == r.items.len() {
+         r.items.push(item);
+     } else {
+@@ -120,6 +127,56 @@
+     }
+     true
+ }
++/// The icons given in another's place: each name once, for the session, as the game takes a name (the address of a
++/// holder of a pointer to its text). Bryblee local change.
++static ICON_NAMES: Mutex<Vec<(String, u64)>> = Mutex::new(Vec::new());
++const ICON_SLOT: u64 = 8 + CAP as u64;
++
++fn icon_holder(name: &str) -> Option<u64> {
++    let mut kept = ICON_NAMES.lock().unwrap_or_else(|p| p.into_inner());
++    if let Some((_, at)) = kept.iter().find(|(n, _)| n == name) {
++        return Some(*at);
++    }
++    if kept.len() >= 64 {
++        return None;
++    }
++    let at = host_sys::mem::sys_alloc(ICON_SLOT, 16)?;
++    let mut text = [0u8; CAP];
++    text[..name.len()].copy_from_slice(name.as_bytes());
++    if !mem::write_bytes(at, 8, &text) || !mem::write::<u64>(at, 0, at + 8) {
++        return None;
++    }
++    kept.push((name.to_owned(), at));
++    Some(at)
++}
++
++/// Shows another icon in place of a registered item's own (its texture's name, as `UI/Tex/Icon/<name>` and
++/// `UI/Tex/IconSh/<name>_Sh` name them), or its own again (`None`), from the selector's next drawing of its tile (the
++/// site `items.usableVisual`, f_80a95ef0, which hands the name to the icon's loader f_80a93480). False when the item is
++/// not this owner's or the name is not 1 to 63 printable bytes. Bryblee local change.
++pub fn set_icon(owner: &str, name: &str, icon: Option<&str>) -> bool {
++    let holder = match icon {
++        None => None,
++        Some(n) => {
++            if n.is_empty() || n.len() >= CAP || !n.bytes().all(|b| (0x21..=0x7e).contains(&b)) {
++                return false;
++            }
++            Some((n.to_owned(), match icon_holder(n) { Some(h) => h, None => return false }))
++        }
++    };
++    let mut r = registry();
++    let Some(index) = r.find(name.as_bytes()) else { return false };
++    let Some(it) = r.items[index].as_mut() else { return false };
++    if it.owner != owner {
++        return false;
++    }
++    if it.icon.as_ref().map(|(n, _)| n.as_str()) != holder.as_ref().map(|(n, _)| n.as_str()) {
++        it.icon = holder;
++        r.revision += 1;
++    }
++    true
++}
++
+ /// Confirm an item in the fake game's selector; a native selection clears the custom item.
+ #[cfg(feature = "fake")]
+ pub fn select_for_test(owner: &str, name: Option<&str>) -> bool {
+@@ -190,8 +247,14 @@
+ }
+ pub(crate) fn usable_visual(site: &mut SiteCx<'_, '_>) -> i32 {
+     let c = site.guest();
+-    if lookup(&registry(), c.x(1), 0).is_some() {
++    let r = registry();
++    if let Some(i) = lookup(&r, c.x(1), 0) {
+         c.set_w(2, 0);
++        // (Bryblee local change: its icon by another name, as the item asked: x1 is the name's holder the tile and the
++        // icon's loader take)
++        if let Some((_, holder)) = r.items[i].as_ref().and_then(|it| it.icon.as_ref()) {
++            c.set_x(1, *holder);
++        }
+     }
+     0
+ }
+diff --git a/game/crates/game-core/src/anim.rs b/game/crates/game-core/src/anim.rs
+--- a/game/crates/game-core/src/anim.rs
++++ b/game/crates/game-core/src/anim.rs
+@@ -657,11 +657,14 @@
+         }
+         let Some(components) = ptr(actor, actor_layout::COMPONENTS) else { return false };
+         // (an effect needs the actor's effect link, not its animation controller: Bryblee local change)
+-        let needs_controller = !matches!(kind, OpKind::Effect { .. });
++        let needs_controller = !matches!(kind, OpKind::Effect { .. } | OpKind::Tint { .. });
+         if needs_controller && controller(actor).is_none() {
+             return false;
+         }
+-        if !needs_controller && effects_user(actor).is_none() {
++        if matches!(kind, OpKind::Effect { .. }) && effects_user(actor).is_none() {
++            return false;
++        }
++        if matches!(kind, OpKind::Tint { .. }) && models(actor).is_empty() {
+             return false;
+         }
+         let op = Arc::new(Op { actor, components, kind, state: AtomicU8::new(WAITING) });
+@@ -819,6 +822,112 @@
+     effects_features() && ANIMATOR.borrow(main).queue(actor, OpKind::Effect { holder })
+ }
+ 
++/// Sets a colour added to every model of the actor at its next update, as the game's enemies' damage flash adds its red
++/// (0, 0, 0: none); the mod steps it frame by frame. False when this build cannot, the actor is no GameActor or has no
++/// model, or [`OPS_MAX`] asks wait. Bryblee local change.
++pub fn tint(main: &MainThread, actor: u64, rgb: [f32; 3]) -> bool {
++    features().ask
++        && Location::effects_modelColor.addr() != 0
++        && ANIMATOR.borrow(main).queue(actor, OpKind::Tint { r: rgb[0], g: rgb[1], b: rgb[2] })
++}
++
++/// Which way the actor's models were found, and where a way ended, logged once (Bryblee local change).
++static MODELS_LOGGED: AtomicBool = AtomicBool::new(false);
++
++/// The actor's models (none when it has none): its model set's, as the actors' model update reaches them, else its
++/// model list's, as the game's damage colour node finds them. Bryblee local change.
++#[must_use]
++pub fn models(actor: u64) -> Vec<u64> {
++    let mut out = Vec::new();
++    let mut why = String::new();
++    // (first the way the actors' own model update takes, f_8018dba0 to f_80175c60)
++    match ptr(actor, actor_layout::COMPONENTS)
++        .and_then(|c| ptr(c, layout::COMPONENTS_DRAW))
++        .and_then(|d| ptr(d, layout::DRAW_HOLDER))
++        .and_then(|h| ptr(h, layout::HOLDER_RECORDS))
++        .and_then(|p| ptr_at(p, 0))
++        .and_then(|p| ptr_at(p, 0))
++    {
++        None => why.push_str("no model records (components +0x18, +0x1c8, +0xf8, two loads); "),
++        Some(owner) => {
++            let n = mem::read::<i32>(owner, layout::RECORDS_COUNT).unwrap_or(0).clamp(0, layout::MODELS_MAX);
++            if let Some(recs) = ptr(owner, layout::RECORDS) {
++                for i in 0..u64::from(n.cast_unsigned()) {
++                    if let Some(model) = ptr(recs + i * layout::RECORD_STRIDE, layout::RECORD_MODEL) {
++                        out.push(model);
++                    }
++                }
++            }
++            if out.is_empty() {
++                why.push_str(&format!("{n} model records, none read; "));
++            }
++        }
++    }
++    if !out.is_empty() {
++        if !MODELS_LOGGED.swap(true, Ordering::Relaxed) {
++            host_sys::log::info(&format!("actors: tint: {} model(s) found, by their records", out.len()));
++        }
++        return out;
++    }
++    let info = ptr(actor, actor_layout::COMPONENTS)
++        .and_then(|c| ptr(c, layout::COMPONENTS_MODEL))
++        .and_then(|m| ptr(m, layout::MODEL_INFO));
++    let Some(info) = info else {
++        if !MODELS_LOGGED.swap(true, Ordering::Relaxed) {
++            host_sys::log::warn("actors: tint: the actor has no model component (components +0x50, +0x20)");
++        }
++        return out;
++    };
++    // (the model set)
++    match ptr(info, layout::INFO_SET) {
++        None => why.push_str("no model set (+0x168); "),
++        Some(set) => {
++            let n = mem::read::<i32>(set, layout::SET_COUNT).unwrap_or(0).clamp(0, layout::MODELS_MAX);
++            match ptr(set, layout::SET_MODELS) {
++                None => why.push_str(&format!("a model set of {n} but no models (+0xe0); ")),
++                Some(arr) => {
++                    for i in 0..u64::from(n.cast_unsigned()) {
++                        if let Some(model) = ptr_at(arr, 8 * i) {
++                            out.push(model);
++                        }
++                    }
++                    if out.is_empty() {
++                        why.push_str(&format!("a model set of {n}, none read; "));
++                    }
++                }
++            }
++        }
++    }
++    // (else the model list)
++    if out.is_empty() {
++        match ptr(info, layout::MODEL_UNITS).and_then(|u| ptr(u, layout::UNITS_LIST)) {
++            None => why.push_str("no model list (+0xd8, +0x20)"),
++            Some(list) => {
++                let n = mem::read::<i32>(list, layout::LIST_COUNT).unwrap_or(0).clamp(0, layout::MODELS_MAX);
++                if let Some(items) = ptr(list, layout::LIST_ITEMS) {
++                    for i in 0..u64::from(n.cast_unsigned()) {
++                        if let Some(model) = ptr_at(items, 8 * i).and_then(|rec| ptr(rec, layout::ITEM_MODEL)) {
++                            out.push(model);
++                        }
++                    }
++                }
++                if out.is_empty() {
++                    why.push_str(&format!("a model list of {n}, none read"));
++                }
++            }
++        }
++    }
++    if !MODELS_LOGGED.swap(true, Ordering::Relaxed) {
++        host_sys::log::info(&format!(
++            "actors: tint: {} model(s) found{}{}",
++            out.len(),
++            if why.is_empty() { "" } else { "; " },
++            why
++        ));
++    }
++    out
++}
++
+ /// Whether this build can emit an actor's effects: the actors' update site and both named functions. Bryblee local change.
+ #[must_use]
+ pub fn effects_features() -> bool {
+@@ -1018,6 +1127,15 @@
+         /// The value.
+         value: VarValue,
+     },
++    /// A colour added to the actor's models (Bryblee local change).
++    Tint {
++        /// Red added.
++        r: f32,
++        /// Green added.
++        g: f32,
++        /// Blue added.
++        b: f32,
++    },
+     /// Emits a key of the actor's effect link (Bryblee local change).
+     Effect {
+         /// The key's name's holder ([`intern_effect`]).
+@@ -1084,6 +1202,21 @@
+     if let OpKind::Effect { holder } = o.kind {
+         return emit(g, o.actor, holder);
+     }
++    if let OpKind::Tint { r, g: green, b } = o.kind {
++        // (the identity, its fourth column the colour added: both of the model's matrices, as the enemies' flash gives
++        // them, on a stack below the caller's, each model of the actor)
++        let mut m = [0u8; 48];
++        let rows: [[f32; 4]; 3] = [[1.0, 0.0, 0.0, r], [0.0, 1.0, 0.0, green], [0.0, 0.0, 1.0, b]];
++        for (i, v) in rows.iter().flatten().enumerate() {
++            m[4 * i..4 * i + 4].copy_from_slice(&v.to_le_bytes());
++        }
++        let Some(at) = below_stack(g, &m) else { return false };
++        let mut any = false;
++        for model in models(o.actor) {
++            any |= call::at_sp(g, Location::effects_modelColor, at, &[model, at, at]).is_ok();
++        }
++        return any;
++    }
+     let Some(c) = controller(o.actor) else { return false };
+     let slot_ok = |slot: u32| slot_count(c).is_some_and(|n| slot < n);
+     match o.kind {
+@@ -1116,7 +1249,7 @@
+                 }
+             }
+         }
+-        OpKind::Effect { .. } => false,
++        OpKind::Effect { .. } | OpKind::Tint { .. } => false,
+         OpKind::Stop { slot, blend } => {
+             g.set_vreg_f32(0, blend.unwrap_or(-1.0));
+             call::at(g, Location::anim_remove, &[c, u64::from(slot), 0]).is_ok_and(|x| x & 1 != 0)
+diff --git a/game/crates/game-core/src/layout/anim.rs b/game/crates/game-core/src/layout/anim.rs
+--- a/game/crates/game-core/src/layout/anim.rs
++++ b/game/crates/game-core/src/layout/anim.rs
+@@ -40,6 +40,56 @@
+ /// Of the resource: the key table the search takes.
+ pub const RESOURCE_KEYS: Field<u64> = Field::new(0x18);
+ 
++// ---- an actor's models' colour (Bryblee local change) ----
++//
++// As the game's ExecuteSetOneTimeEnemyDamageColor node reaches them (f_8286c3c0): the actor's components, their +0x50
++// the model component, its +0x20, that +0xd8, that +0x20 the model list: its count (i32) at +0x10, its records at +0x18,
++// each record's model at +0x20. A model's damage colour is set by f_80d930d0 (the model, two 3x4 float matrices): the
++// enemies' flash (f_80175c60) gives both the identity with its fourth column the colour added, 2 x the damage colour x
++// the curve's value, over DamageColorTime frames (12) by DamageColorIntensityCurve.
++
++/// Of the components: the model component.
++pub const COMPONENTS_MODEL: Field<u64> = Field::new(0x50);
++/// Of the model component: its info.
++pub const MODEL_INFO: Field<u64> = Field::new(0x20);
++/// Of the info: its units.
++pub const MODEL_UNITS: Field<u64> = Field::new(0xd8);
++/// Of the units: the model list.
++pub const UNITS_LIST: Field<u64> = Field::new(0x20);
++/// Of the model list: how many (i32).
++pub const LIST_COUNT: u64 = 0x10;
++/// Of the model list: its records.
++pub const LIST_ITEMS: Field<u64> = Field::new(0x18);
++/// Of a record: its model.
++pub const ITEM_MODEL: Field<u64> = Field::new(0x20);
++/// The most models an actor's colour is set on.
++pub const MODELS_MAX: i32 = 16;
++// The other way, as the actors' model update reaches them (f_80aa4df0, its calls of f_838fcfa0, which gives one of them
++// to f_80d930d0): the model info's +0x168, a model set; its models (pointers) at +0xe0, how many (i32) at +0xd8.
++/// Of the model info: its model set.
++pub const INFO_SET: Field<u64> = Field::new(0x168);
++/// Of the model set: how many models (i32).
++pub const SET_COUNT: u64 = 0xd8;
++/// Of the model set: its models.
++pub const SET_MODELS: Field<u64> = Field::new(0xe0);
++// The way the actors' own model update takes (f_8018dba0: the actor's components +0x18, that +0x1c8, given to
++// f_80194010, whose +0xf8 then two loads give the object f_80175c60 sets the damage colour from): its records (0x138
++// bytes) at +0x68, how many (i32) at +0x60, each record's model at +0x60, the one given to f_80d930d0.
++/// Of the components: the model's draw component.
++pub const COMPONENTS_DRAW: Field<u64> = Field::new(0x18);
++/// Of the draw component: its model holder.
++pub const DRAW_HOLDER: Field<u64> = Field::new(0x1c8);
++/// Of the model holder: the way to its model records (+0xf8, then two loads).
++pub const HOLDER_RECORDS: Field<u64> = Field::new(0xf8);
++/// Of the model records' owner: how many (i32).
++pub const RECORDS_COUNT: u64 = 0x60;
++/// Of the model records' owner: the records.
++pub const RECORDS: Field<u64> = Field::new(0x68);
++/// A model record's size.
++pub const RECORD_STRIDE: u64 = 0x138;
++/// Of a model record: its model.
++pub const RECORD_MODEL: Field<u64> = Field::new(0x60);
++
+ // ---- from an actor to its controller ----
+ 
+ /// Of the components: the animation sequence component.
+diff --git a/game/crates/game-core/src/locations.rs b/game/crates/game-core/src/locations.rs
+--- a/game/crates/game-core/src/locations.rs
++++ b/game/crates/game-core/src/locations.rs
+@@ -83,6 +83,8 @@
+     /// An effect link's key emitted (the user instance, the found key, a handle or 0, 0), as the game's
+     /// OneShotXLinkSearchAndEmit node does. Bryblee local change.
+     effects_emit = "effects.emit",
++    /// A model's damage colour (the model, two 3x4 float matrices), as the enemies' flash sets it. Bryblee local change.
++    effects_modelColor = "effects.modelColor",
+     /// GameActor's vtable: an actor is a GameActor when its first word is this.
+     actors_vtable = "actors.vtable",
+     /// The character controller's position change.
+diff --git a/game/sites/sites.toml b/game/sites/sites.toml
+--- a/game/sites/sites.toml
++++ b/game/sites/sites.toml
+@@ -3501,6 +3501,9 @@
+ name = "effects.emit"             # (an effect link's found key emitted: that node's emit; Bryblee local change)
+ builds.e0f3ccfa = { fn = "f_80460630" }
+ [[location]]
++name = "effects.modelColor"       # (a model's damage colour: two 3x4 matrices; the enemies' flash; Bryblee local change)
++builds.e0f3ccfa = { fn = "f_80d930d0" }
++[[location]]
+ name = "anim.graph"               # (the state graph's class: a simple one's vtable)
+ builds.e0f3ccfa = { data = 0x84c49bf0 }
+ [[location]]
+diff --git a/game/crates/api/src/services/items.rs b/game/crates/api/src/services/items.rs
+--- a/game/crates/api/src/services/items.rs
++++ b/game/crates/api/src/services/items.rs
+@@ -749,6 +749,22 @@
+         Ok(game_core::equipment::selected(cx.mod_id.as_str(), &self.own_usable_name(cx.mod_id, item)?))
+     }
+ 
++    fn set_usable_icon(&self, cx: &mut CallCx<'_>, item: &str, icon: &str) -> ApiResult<()> {
++        // (Bryblee local change)
++        let name = self.own_usable_name(cx.mod_id, item)?;
++        let icon = (!icon.is_empty()).then_some(icon);
++        if let Some(i) = icon
++            && (i.len() >= 64 || !i.bytes().all(|b| (0x21..=0x7e).contains(&b)))
++        {
++            return Err(ApiError::argument("icon is 1 to 63 bytes of printable ASCII, or empty"));
++        }
++        if game_core::equipment::set_icon(cx.mod_id.as_str(), &name, icon) {
++            Ok(())
++        } else {
++            Err(not_an_item(item))
++        }
++    }
++
+     fn set_usable_count(&self, cx: &mut CallCx<'_>, item: &str, count: i64) -> ApiResult<()> {
+         if !(-1..=99).contains(&count) {
+             return Err(ApiError::argument("count must be -1 through 99"));
+diff --git a/game/crates/api/src/services/actors.rs b/game/crates/api/src/services/actors.rs
+--- a/game/crates/api/src/services/actors.rs
++++ b/game/crates/api/src/services/actors.rs
+@@ -1594,6 +1594,10 @@
+         self.anim_set_var(cx, actor, name, value)
+     }
+ 
++    fn tint(&self, cx: &mut CallCx<'_>, actor: Handle, r: f64, g: f64, b: f64) -> ApiResult<bool> {
++        self.anim_tint(cx, actor, r, g, b)
++    }
++
+     fn emit_effect(&self, cx: &mut CallCx<'_>, actor: Handle, key: &str) -> ApiResult<bool> {
+         self.anim_emit_effect(cx, actor, key)
+     }
+diff --git a/game/crates/api/src/services/animations.rs b/game/crates/api/src/services/animations.rs
+--- a/game/crates/api/src/services/animations.rs
++++ b/game/crates/api/src/services/animations.rs
+@@ -240,6 +240,18 @@
+         }
+     }
+ 
++    /// `tint`: a colour added to the actor's models from its next update. Bryblee local change.
++    pub(crate) fn anim_tint(&self, cx: &mut CallCx<'_>, actor: Handle, r: f64, g: f64, b: f64) -> ApiResult<bool> {
++        for (name, v) in [("r", r), ("g", g), ("b", b)] {
++            if !v.is_finite() || v.abs() > 4.0 {
++                return Err(ApiError::argument(format!("{name} is a number from -4 to 4")));
++            }
++        }
++        let Some(a) = self.anim_actor(cx, actor)? else { return Ok(false) };
++        let main = cx.main()?;
++        Ok(game_core::anim::tint(main, a.address, [narrow(r), narrow(g), narrow(b)]))
++    }
++
+     /// `emitEffect`: one key of the actor's effect link emitted at its next update, the game's own way. Bryblee local
+     /// change.
+     pub(crate) fn anim_emit_effect(&self, cx: &mut CallCx<'_>, actor: Handle, key: &str) -> ApiResult<bool> {
+diff --git a/game/crates/api/src/services/features.rs b/game/crates/api/src/services/features.rs
+--- a/game/crates/api/src/services/features.rs
++++ b/game/crates/api/src/services/features.rs
+@@ -149,7 +149,8 @@
+         // (Link's speed rate scales the speeds the game sets on his controller at these sites, as Movement speed does:
+         //  all four are needed, `named_with` checks that; any one here only lets that check run)
+         "player.setSpeedRate" | "player.clearSpeedRate" => &SPEED_SITES,
+-        "actors.play" | "actors.expression" | "actors.setAnimVar" | "actors.stopAnimation" | "actors.emitEffect" => {
++        "actors.play" | "actors.expression" | "actors.setAnimVar" | "actors.stopAnimation" | "actors.emitEffect"
++        | "actors.tint" => {
+             &["actors.animate"]
+         }
+         "actors.setAnimRate" | "actors.clearAnimRate" => &["actors.animAdvance"],
+@@ -259,7 +260,9 @@
+         "items.granted" => items.granted,
+         "items.grant" | "items.pending" | "items.remove" => items.give,
+         "items.held" => items.held,
+-        "items.registerUsable" | "items.isSelected" | "items.setUsableCount" => game_core::equipment::available(),
++        "items.registerUsable" | "items.isSelected" | "items.setUsableCount" | "items.setUsableIcon" => {
++            game_core::equipment::available()
++        }
+         "content.item.independentSlot" => game_core::equipment::independent_slots_available(),
+         "rules" | "rules.remove" => rules.damage || rules.spawn,
+         "rules.damageTaken" | "rules.damageTaken.add" | "rules.damageDealt" | "rules.damageDealt.add" => rules.damage,
+@@ -304,6 +307,7 @@
+             game_core::anim::features().ask && actors_have(Actors::LIST)
+         }
+         "actors.emitEffect" => game_core::anim::effects_features() && actors_have(Actors::LIST),
++        "actors.tint" => game_core::anim::features().ask && actors_have(Actors::LIST),
+         "actors.setAnimRate" | "actors.clearAnimRate" => game_core::anim::features().rate && actors_have(Actors::LIST),
+         "actors.setAnimationRules" | "actors.clearAnimationRules" | "actors.animated" => {
+             game_core::anim::features().hook && actors_have(Actors::LIST)
+diff --git a/game/modapi/schema/items.toml b/game/modapi/schema/items.toml
+--- a/game/modapi/schema/items.toml
++++ b/game/modapi/schema/items.toml
+@@ -105,6 +105,22 @@
+ unknown_name = { list = "items", param = "item" }
+ 
+ [[function]]
++name = "setUsableIcon"
++since = "0.1"
++permission = "input.write"
++contexts = ["mod"]
++doc = """Shows another icon in this mod's registered usable item's selector tile, by its texture's name (the game draws \
++`UI/Tex/Icon/<icon>` and its shadow `UI/Tex/IconSh/<icon>_Sh`, which the mod's RomFS can add), or its own again with \
++an empty string: from the selector's next drawing of the tile. Presentation only. Register the item first. Bryblee \
++local change. **Preview**: not confirmed by a run."""
++params = [
++  { name = "item", type = "string", doc = "This mod's registered content reference, such as :Beacon." },
++  { name = "icon", type = "string", doc = "The icon's texture name (1 to 63 bytes of printable ASCII), or empty for the item's own." },
++]
++throws = ["UnknownNameError", "ArgumentError"]
++unknown_name = { list = "items", param = "item" }
++
++[[function]]
+ name = "registerUsable"
+ since = "0.1"
+ permission = "input.write"
+diff --git a/game/modapi/schema/actors.toml b/game/modapi/schema/actors.toml
+--- a/game/modapi/schema/actors.toml
++++ b/game/modapi/schema/actors.toml
+@@ -508,6 +508,25 @@
+ throws = ["ArgumentError", "LimitError"]
+ 
+ [[function]]
++name = "tint"
++since = "0.1"
++permission = "actors.animate"
++contexts = ["mod"]
++method = true
++doc = """A colour added to every model of the actor, from its next update, as the game's enemies' damage flash adds its \
++red (the game gives it 2 x its damage colour x a curve's value, over 12 frames): 0, 0, 0 takes it away. Set once, it \
++stays until set again; a mod steps it frame by frame for a flash. Each from -4 to 4. In play only. Bryblee local \
++change. **Preview**: not confirmed by a run."""
++params = [
++  { name = "actor", type = "Actor", doc = "The actor." },
++  { name = "r", type = "number", doc = "Red added." },
++  { name = "g", type = "number", doc = "Green added." },
++  { name = "b", type = "number", doc = "Blue added." },
++]
++returns = { type = "bool", doc = "True when the request is taken (made at the actor's next update); false when it cannot be now." }
++throws = ["ArgumentError", "LimitError"]
++
++[[function]]
+ name = "emitEffect"
+ since = "0.1"
+ permission = "actors.animate"
+diff --git a/docs/modding/actors.md b/docs/modding/actors.md
+--- a/docs/modding/actors.md
++++ b/docs/modding/actors.md
+@@ -572,6 +572,9 @@
+   boolean, a whole number (an integer variable, or else a float one) or another number (a float one). It is set
+   once; the game sets many variables again every frame, and an event (a face's emotion) sets its own when it fires.
+   A name the controller has no variable of is ignored by the game.
++- **`tint(actor, r, g, b)`** (Bryblee local change) adds a colour to every model of the actor from its next update, as
++  the game's enemies' damage flash adds its red; 0, 0, 0 takes it away. A mod steps it frame by frame for a flash. Not
++  yet confirmed by a run.
+ - **`emitEffect(actor, key)`** (Bryblee local change) emits one key of the actor's effect link (its ELink: the particle
+   effects its data names) at its next update, as the game's own `OneShotXLinkSearchAndEmit` node does. The key is named
+   as the game's data has it (Japanese names too). A looping effect stays until the game ends it or the actor goes; a key
+diff --git a/docs/dev/reference/actors.md b/docs/dev/reference/actors.md
+--- a/docs/dev/reference/actors.md
++++ b/docs/dev/reference/actors.md
+@@ -302,6 +302,16 @@
+ - **A variable.** `setAnimVar` of an integer the game's data does not have was refused by the game (the setter answered 0): the
+   call and the answer are confirmed, an effect on a face or a body is not.
+ 
++### A model's colour (Bryblee local change)
++
++`tint` is another ask of the same queue. The actor's models are found as the game's `ExecuteSetOneTimeEnemyDamageColor`
++node finds them (f_8286c3c0): components +0x50, +0x20, +0xd8, +0x20 a list (count i32 +0x10, records +0x18, each
++record's model +0x20). Each is given two 3x4 float matrices by f_80d930d0 (`effects.modelColor`), the way the enemies'
++flash (f_80175c60) gives them: both the identity (the game's default, 0x84c9dee0) with the fourth column the colour
++added, 2 x its damage colour x the value of `DamageColorIntensityCurve` over `DamageColorTime` (12) frames. (A first try
++asked the enemy component, components +0x3a8, for the game's flash: the forms' stand-ins have none.) Read from the
++code; not yet confirmed by a run.
++
+ ### Effects (Bryblee local change)
+ 
+ `emitEffect` is one more ask of the same queue (`actors.animOps`), made at the actor's update by `actors.animate`. It does

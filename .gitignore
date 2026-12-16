@@ -10,3 +10,9 @@ types/mod.schema.json
 romfs/
 # Images are never committed (assets/energyball.png and the like stay local).
 assets/
+# Packs as they were before a change to them (tools/form_weapons.py, v0.9.0): to roll back, copy into romfs/.
+romfs-backup/
+
+# the forms' sounds: decoded from the game by tools/gen_form_sounds.py (game-derived, never committed)
+sounds/
+work/

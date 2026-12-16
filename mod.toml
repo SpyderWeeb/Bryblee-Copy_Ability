@@ -32,13 +32,13 @@
 id = "spyderweeb/bryblee"
 name = "Bryblee"
 author = "SpyderWeeb"
-version = "0.7.9"
+version = "0.9.23"
 api = "0.1"
 runtime = "js"
 entry = "src/main.ts"
 content = "src/content.ts"
 description = "The Bryblee mask and its Souls: enemy Souls kept in Quick Select. Early port from the Longshot 3.0 build."
-permissions = ["state.read", "items.read", "items.grant", "input.read", "input.write", "content.add", "actors.read", "actors.write", "actors.spawn", "actors.animate", "state.write", "gfx.world", "ui.settings", "camera.write"]
+permissions = ["state.read", "items.read", "items.grant", "input.read", "input.write", "content.add", "actors.read", "actors.write", "actors.spawn", "actors.animate", "state.write", "gfx.world", "ui.settings", "camera.write", "audio.pad", "audio", "ui.hud", "storage"]
 requires = ["content.item", "content.item.independentSlot", "items.registerUsable"]
 multiplayer = "all"
 claims = ["input.pad"]   # (the controller filter: Link's B kept from the game while transformed)
@@ -77,44 +77,54 @@ default = true
 help = "While Test Souls is Off, takes the 3.0-style Soul items (Item_Soul_<id>) from Link, so only the usable Souls are left."
 
 [[settings]]
-id = "mirrorWeapons"
+id = "showHitbox"
 type = "toggle"
-label = "Weapons in the left hand"
+label = "Show the hit areas (test)"
 default = false
-help = "A form whose creature holds its weapon in its right hand (Stalfos) holds it in its left, its shield in its right."
+help = "Draws where each form's swing can hit: gold, red on its hit frames, and a ring on each enemy near it (green: inside). For tuning reach and radius."
 
 [[settings]]
-id = "showLink"
+id = "formSounds"
 type = "toggle"
-label = "Show Link while transformed (test)"
-default = false
-help = "Leaves Link drawn under the creature, to test whether the game's own ZL lock-on needs him visible."
+label = "The forms' own sounds"
+default = true
+help = "The creature's own footsteps, swings, voices, jumps, landings, hurt and guard sounds while you are it (the game's own sound files, made into the mod's sounds/ folder by tools/gen_form_sounds.py). Taken in as you transform."
 
 [[settings]]
-id = "zlAside"
+id = "muteLink"
 type = "toggle"
-label = "ZL test: lift the creature while ZL is held"
-default = false
-help = "Lifts the creature 4 m above Link while ZL is held, to test whether its body blocks the game's lock-on."
+label = "Silence Link while transformed"
+default = true
+help = "Link's voice, steps, sword and shield are not heard while you are a creature (the low-health beep still is). Needs the local Longshot change (the silent sound route)."
 
 [[settings]]
-id = "zlNoFilter"
-type = "toggle"
-label = "ZL test: no controller filter while transformed"
-default = false
-help = "Test only: transformed, the controller reaches the game untouched (Link's sword swings under the creature, walls are not kept off), to see whether the filter blocks the game's ZL lock-on. Takes effect at the next transform."
+id = "pgBall"
+type = "choice"
+label = "Phantom Ganon's energy ball"
+options = ["Drawn: a core, its shell and sparks", "The old flat picture", "Drawn, with the game's ball actor (test)", "The game's own ball and effects (Longshot patch 0003)"]
+default = 3
+help = "How his energy ball looks. The last choice makes a copy of the game's ball and emits its own effects on it (which ones: the next setting); it needs Longshot with longshot-patches/0003, and without it the ball is drawn. Hits are the mod's either way."
 
 [[settings]]
-id = "maskOffInForm"
-type = "toggle"
-label = "Lower the mask while transformed (old ZL test)"
-default = false
-help = "Old test (v0.7.8): the mask lowered in the game's own state while transformed. Not the cause of ZL: leave off."
+id = "pgBallLook"
+type = "choice"
+label = "Phantom Ganon's ball: the game's effects"
+options = ["Light and shadow only (LightBall_Dark)", "The evil ball and its trail", "The dark green orb: the finishing ball and its trail", "The yellow-white orb: the light ball and its trail"]
+default = 2
+help = "Which of the game ball's own effects are emitted on it, with the ball setting's last choice. In the v0.9.12 study the dark green orb (the finishing ball) and the yellow-white orb (the light ball) showed; the evil ball key alone showed nothing new."
+
+[[settings]]
+id = "bladeThick"
+type = "choice"
+label = "Weapon hit thickness (test)"
+options = ["The game's own", "+0.15 m", "+0.3 m", "+0.5 m"]
+default = 2
+help = "How far round the weapon's line a swing reaches, added to the game's own (0.15 m Stalfos, 0.08 m Lizalfos). Show the hit areas draws it as the rings on the blade."
 
 [[settings]]
 id = "study"
 type = "choice"
 label = "Study a real enemy's animations"
-options = ["Off", "Stalfos", "Lizalfos", "Phantom Ganon"]
+options = ["Off", "Stalfos", "Lizalfos", "Phantom Ganon", "Phantom Ganon's energy ball (the game's)", "Phantom Ganon's energy ball (the mod's copy)"]
 default = 0
-help = "Logs the animations that enemy's own behaviour plays, its height, moves and hits: one already near Link is watched (Phantom Ganon in his room, 3 minutes), else one is made in front of Link for a minute. It fights: be ready."
+help = "Logs the animations that enemy's own behaviour plays, its height, moves and hits: one already near Link is watched (Phantom Ganon in his room, 3 minutes), else one is made in front of Link for a minute. It fights: be ready. The two energy balls are made 6 m in front of Link, 1.5 m up, for a minute: does it glow? (the game's own may fly at Link)."

@@ -9,7 +9,8 @@ import { has } from "longshot";
 import { flags, state, update } from "longshot/game";
 import { grant, held, isSelected, registerUsable, remove, setUsableCount } from "longshot/items";
 import { USABLE_SOULS, usableRef } from "./souls";
-import { end as endForm, maskHeldByForm, studyTick, tick as formTick } from "./transform";
+import { restHudStart } from "./restHud";
+import { aliveAgain, end as endForm, linkFell, maskHeldByForm, noteDeath, restTick, studyTick, tick as formTick, transformed } from "./transform";
 import { mapLoading } from "longshot/game";
 import log from "longshot/log";
 import settings from "longshot/settings";
@@ -138,10 +139,25 @@ function watchChosen() {
 mapLoading.on(() => endForm("a map change"));
 let lastStudy = 0, studyAsked = false;
 
-log.info(`bryblee: v0.7.9 loaded (test Souls: ${["off", "set A", "set B", "all 24"][settings.get("testSouls") as number] ?? "?"})`);
+log.info(`bryblee: v0.9.23 loaded (test Souls: ${["off", "set A", "set B", "all 24"][settings.get("testSouls") as number] ?? "?"})`);
 
+let modeWas = "", aliveSeen = false;
+try { restHudStart(); } catch (e) { log.warn(`bryblee: the resting Souls' HUD: ${e}`); }
 update.on(() => {
-  if (state().mode !== "play") return;
+  restTick();   // (v0.9.18: a resting Soul's time left on its tile, menus included)
+  const mode = state().mode;
+  if (transformed()) {
+    if (mode !== modeWas) log.info(`bryblee: the game's mode ${mode} while transformed`);
+    if (linkFell()) endForm("Link fell");   // (v0.9.19: in any mode: the game's death is not play)
+  }
+  modeWas = mode;
+  // (v0.9.22: a death, as Link or a creature, ends the rests at Try Again; Link back in play alive is that)
+  // (only after Link was seen alive in play: a life read as 0 while a save loads is no death)
+  const fell = linkFell();
+  if (mode === "title" || mode === "loading") aliveSeen = false;
+  if (fell && aliveSeen) noteDeath();
+  else if (!fell && mode === "play") { aliveSeen = true; aliveAgain(); }
+  if (mode !== "play") return;
   if (!granted && grantTestSouls()) {
     granted = true;
     reportSouls();
@@ -153,6 +169,6 @@ update.on(() => {
   formTick(wornNow || maskHeldByForm(), chosenNow);   // (the mask lowered while transformed counts as worn)
   const st = settings.get("study") as number;
   if (st !== lastStudy) { lastStudy = st; studyAsked = st > 0; }
-  if (studyAsked) { studyAsked = false; void studyTick(["", "Enemy_Stalfos", "Enemy_Lizalfos", "Enemy_DungeonBoss_PhantomGanon"][st] || null); }
+  if (studyAsked) { studyAsked = false; void studyTick(["", "Enemy_Stalfos", "Enemy_Lizalfos", "Enemy_DungeonBoss_PhantomGanon", "DungeonBossPhantomGanon_Bullet_LightBall", "Bryblee_PhantomGanonBall"][st] || null); }
   else void studyTick(null);
 });
