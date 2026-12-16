@@ -139,7 +139,7 @@ function watchChosen() {
 mapLoading.on(() => endForm("a map change"));
 let lastStudy = 0, studyAsked = false;
 
-log.info(`bryblee: v0.9.23 loaded (test Souls: ${["off", "set A", "set B", "all 24"][settings.get("testSouls") as number] ?? "?"})`);
+log.info(`bryblee: v0.9.28 loaded (test Souls: ${["off", "set A", "set B", "all 24"][settings.get("testSouls") as number] ?? "?"})`);
 
 let modeWas = "", aliveSeen = false;
 try { restHudStart(); } catch (e) { log.warn(`bryblee: the resting Souls' HUD: ${e}`); }

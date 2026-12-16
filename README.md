@@ -41,6 +41,43 @@ the uncommitted Souls work), as changes to the game's code at its hook sites. Th
 
 `romfs-manifest.txt` lists every game file with its size and SHA-256.
 
+## v0.9.28
+
+The Lizalfos form is its stand-in again as it was before v0.9.24's test (from `romfs-backup/v0.9.23`): the parts that test
+added (condition, chemistry, ragdoll reactions, EnemyCommonParam) had no part in the red flash, which runs on the model
+colour component the game gives every actor. `tools/form_flash.py` is gone.
+
+## v0.9.27: the red flash
+
+A form hit now flashes red as the game's enemies do. The enemies' damage colour is not a colour set on their models but a
+strength given to the model colour component every actor has (components +0x260; Longshot patch 0004, `actors.tint`):
+the red is the game's own, stepped by the enemies' curve over 12 frames (0.723, 1, 1, 0.25, 0). v0.9.25's diagnostic
+is gone.
+
+## v0.9.26 (a test)
+
+The red flash now goes through the game's own model colour (Longshot patch 0004, local: the component at the actors'
+components +0x260 that the AI node `ExecuteSetAndCountModelDamageColor` colours). For this test it is a full red held
+for 45 frames, so it cannot be missed.
+
+## v0.9.25 (a diagnostic)
+
+v0.9.24's components did not bring the Lizalfos form its model set: still no red flash. Longshot (patch 0004, a local
+diagnostic) now logs, for each actor asked for a colour (at most eight), every pointer along the ways the game's damage
+colour reaches its models; Bryblee asks it of the first three enemies the form hits (with no colour), so the log holds a
+real enemy's chain beside the stand-in's.
+
+## v0.9.24 (a test: the Lizalfos form only)
+
+The red flash still did not show (v0.9.23): Longshot found none of the stand-in's models for it. The game's damage colour
+works on a model set (the model info's +0x168) that the stand-ins do not have, and that the real enemies do: the
+stand-ins are the Dinolfos cutscene stand-in with 27 of the real creature's 47 components.
+
+- `tools/form_flash.py` adds to a form's stand-in, from the real creature's pack: `ConditionRef`, `ChemicalRef`,
+  `RagdollReactionControllerRef` (with their own files and parents), and its parameter table's `EnemyCommonParam` and
+  `RagdollReactionParam`. No AI, perception, target, life or drops. Run for the Lizalfos only, to see whether its model
+  set and red flash come with them.
+
 ## v0.9.23 (needs Longshot with longshot-patches/0004 as now: `actors.tint`)
 
 - **The red flash, again**: v0.9.21 asked the game's enemy component for its flash, and the stand-ins have none

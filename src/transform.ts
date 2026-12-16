@@ -1,4 +1,4 @@
-// Bryblee v0.9.23: the ZR transform as a puppet, its moves taken from the real creatures.
+// Bryblee v0.9.28: the ZR transform as a puppet, its moves taken from the real creatures.
 //
 // The 3.0 build swapped Link's own model for the Soul's body as the game built him (native hooks). A 4.x script mod
 // cannot rewrite the model the game loads, so Link (and his gear) is hidden and a stand-in of the creature follows him:
@@ -797,6 +797,7 @@ function restIcon(soul: string, resting: boolean) {
 // DamageColorIntensityCurve; the colour added to the model 2 x red x the curve's value), stepped here a frame at a time
 // through actors.tint (v0.9.21's actors.damageFlash asked an enemy component the stand-ins have none of)
 const FLASH_FRAMES = 12;
+const FLASH_TEST = false;
 const FLASH_CURVE: [number, number][] = [[0, 0.723], [0.2, 1], [0.35, 1], [0.7, 0.25], [1, 0]];
 let flashAt = -1, flashLogs = 0;
 function flashValue(x: number): number {
@@ -812,10 +813,11 @@ function flash() {
 }
 function flashTick(p: any) {
   if (flashAt < 0 || !tintFn) return;
-  const done = flashAt > FLASH_FRAMES;
-  const k = done ? 0 : flashValue(flashAt / FLASH_FRAMES);
+  // (FLASH_TEST: a full red held for 45 frames, three quarters of a second, v0.9.26's test)
+  const done = flashAt > (FLASH_TEST ? 45 : FLASH_FRAMES);
+  const k = done ? 0 : FLASH_TEST ? 1 : flashValue(flashAt / FLASH_FRAMES);
   try {
-    const ok = tintFn(p.actor, 2 * k, 0, 0);
+    const ok = tintFn(p.actor, k, 0, 0);
     if (flashAt === 0 && flashLogs++ < 10) log.info(`bryblee: form ${form}: its red flash ${ok ? "begun" : "refused (no model, or not in play)"}`);
   } catch (e) { log.warn(`bryblee: form ${form}: its red flash: ${e}`); flashAt = -1; return; }
   flashAt = done ? -1 : flashAt + 1;

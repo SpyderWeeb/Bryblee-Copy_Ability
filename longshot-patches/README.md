@@ -49,11 +49,11 @@ git apply D:\LongShot4.0\mods\Bryblee\longshot-patches\0003-bryblee-emit-effect.
 ```
 
 `0004-bryblee-damage-flash-and-usable-icon.patch` (v0.9.21, uncommitted in the Longshot checkout, on top of 0003: apply
-with `git apply` after 0003): a colour added to an actor's models (the red flash), and another icon for a usable item's tile.
+with `git apply` after 0003): the game's damage red on an actor's model (the red flash), and another icon for a usable item's tile.
 
 | File | Change | Why |
 |---|---|---|
-| `game/crates/game-core/src/anim.rs`, `layout/anim.rs`, `locations.rs`, `game/sites/sites.toml` | A fifth ask of the animation queue (`OpKind::Tint`): at the actor's update, each of its models (as the game's `ExecuteSetOneTimeEnemyDamageColor` node finds them) given the identity colour matrix with a colour added, by the game's own setter (`effects.modelColor`, f_80d930d0) | The enemies' red flash is that colour, stepped over 12 frames; the forms' stand-ins have no enemy component to run it (v0.9.21: refused), so the mod steps it. |
+| `game/crates/game-core/src/anim.rs`, `layout/anim.rs`, `locations.rs`, `game/sites/sites.toml` | A fifth ask of the animation queue (`OpKind::Tint`): at the actor's update, the strength of the game's damage red on its model colour component (components +0x260: +0x90 and +0x98, bit 21 of +0x128 cleared, bit 14 of +0x120 set), as the enemies' `ExecuteSetEnemyDamageColorAndLight` node gives it (f_8064fd50, f_806523d0). (`effects.modelColor`, f_80d930d0, is named but no longer used: the v0.9.21 to v0.9.25 attempts.) | The enemies' red flash is that strength stepped over 12 frames by their AI; the forms' stand-ins have the component but not the AI, so the mod steps it (v0.9.27: confirmed). |
 | `game/crates/game-core/src/equipment.rs` | A registered item may name another icon; the site `items.usableVisual` hands the game's icon loader that name; the item is found by either name | A resting Soul's tile shows a grey Soul. |
 | `game/modapi/schema/{actors,items}.toml`, `game/crates/api/src/services/{actors,animations,items,features}.rs` | `actors.tint(actor, r, g, b)` (`actors.animate`), `items.setUsableIcon(item, icon)` (`input.write`) | |
 | `docs/modding/actors.md`, `docs/dev/reference/actors.md` | The functions and how they were read | |
