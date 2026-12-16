@@ -19,9 +19,16 @@ Both are in `longshot-patches/0001-bryblee-local-changes.patch`; `longshot-patch
 Longshot checkout (`git am`) and rebuild. On an unpatched Longshot 4.1 the mod still loads, with the reduced animation
 set and no ZL lock-on while a Soul is selected.
 
+Later versions use three more Longshot changes, `longshot-patches/0002` to `0004` (commit `4d8bf12d` on the same
+branch): Link's sounds made silent while transformed (0002), a creature's own effects (`actors.emitEffect`, 0003), and
+the red flash and the grey resting icon (`actors.tint`, `items.setUsableIcon`, 0004). Without them the mod logs once and
+goes on without those parts.
+
 Also in this repository:
 
-- `longshot-patches/`: the patch above, with how to apply it.
+- `docs/adding-souls.md`: the handoff for adding a Soul, so that it gets every shared part (icons, rest timer,
+  animations, inputs, sounds, flash, hits).
+- `longshot-patches/`: the patches above, with how to apply them.
 - `extras/LinkSwordLog/`: Link Sword Log, a small read-only mod that logs Link's sword and ZL lock-on frame by frame
   (install: its `mod.toml`, `README.md` and `src\` to `profile\mods\link-sword-log\`).
 
