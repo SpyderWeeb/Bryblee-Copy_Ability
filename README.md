@@ -5,6 +5,26 @@ turns Link into that creature (Stalfos, Lizalfos or Phantom Ganon) with its own 
 the mask off, another item or a map change turns him back. It installs as a folder in your profile's mods
 (`profile\mods\bryblee\`: `mod.toml`, `README.md`, `src\`, `romfs\`).
 
+## Install (from this repository)
+
+What this repository has, and what it cannot have:
+
+- **The mod's code and settings** (`mod.toml`, `src\`, `README.md`): copy them to `profile\mods\bryblee\`.
+- **Longshot's changed files** (`longshot-files\`): copy them over a Longshot checkout at commit `0c8e4125` and rebuild
+  Longshot (`longshot-files\README.md` has the commands). `longshot-patches\` holds the same changes as patches.
+- **Not here: the game files** the mod uses (`romfs\`, `sounds\`). The Soul items, icons and texts, the mask, the
+  creatures' stand-ins, their sounds and the grey icons are all made from the game's own files. They are never put in
+  this repository, because they are Nintendo's. The `tools\` make them from your own dump of the game, and
+  `romfs-manifest.txt` lists every one with its size and SHA-256, so you can check yours match.
+
+So the steps are:
+1. Build Longshot with `longshot-files\`.
+2. Copy the mod into the profile.
+3. Make `romfs\` and `sounds\` from your own game.
+
+Step 3 is not one command yet. The tools were written for the author's folders, and some read the Longshot 3.0
+build's Soul files (`Souls-staging`), so for now someone else cannot rebuild `romfs\` from this repository alone.
+
 ## Needs a patched Longshot 4.1
 
 Bryblee is built for Longshot 4.1 with two small local changes to Longshot's own source (branch `bryblee-4.1-port`,
@@ -29,6 +49,7 @@ Also in this repository:
 - `docs/adding-souls.md`: the handoff for adding a Soul, so that it gets every shared part (icons, rest timer,
   animations, inputs, sounds, flash, hits).
 - `longshot-patches/`: the patches above, with how to apply them.
+- `longshot-files/`: the same Longshot changes as whole files, to copy over a Longshot checkout (GPL v3, as Longshot).
 - `extras/LinkSwordLog/`: Link Sword Log, a small read-only mod that logs Link's sword and ZL lock-on frame by frame
   (install: its `mod.toml`, `README.md` and `src\` to `profile\mods\link-sword-log\`).
 
