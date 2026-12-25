@@ -92,3 +92,44 @@ open. Bryblee uses it so "Pick Up" and "Open" never show by pots and chests whil
 | `game/sites/sites.toml`, `game/crates/game-core/src/locations.rs`, `builder/crates/sites/tests/site_owners.txt` | The `ring.open` site, the `ring.closeNode` location |
 | `game/crates/game-core/src/action_prompt.rs` | `"none"`: `hide(true)`; any other prompt or none held: `hide(false)` |
 | `game/modapi/ui/longshot-ui.d.ts`, `docs/modding/ui.md` | `ActionButton` has `"none"` |
+
+## 0007: the camera further back (Bryblee v0.10.2)
+
+`0007-bryblee-camera-distance.patch` (uncommitted in the Longshot checkout, on top of 0006): `camera.setDistanceScale(scale,
+lift)` draws the gameplay view from `scale` times the game's distance from its look point, along the same line, with the
+look point and the eye raised `lift` metres. The game's own camera (turning, lock-on, collision) keeps working; only the
+view matrix the frame is drawn with changes, at the existing view site (`camera.view`, `debug.rs` `mod_view`), so no new
+site. Not in events; an override wins over it. Bryblee uses it for the large forms instead of a very wide field of view,
+which stretched the picture's edges (v0.10.1).
+
+| Files | Change |
+|---|---|
+| `game/crates/game-core/src/camera.rs` | The dolly (`set_dolly`, `dollied`, `dolly_view`): applied in `view_hook` when no override is on; it keeps the view site active |
+| `game/modapi/schema/camera.toml`, `game/crates/api/src/services/{camera,features}.rs`, `docs/modding/camera.md` | `camera.setDistanceScale` (`camera.write`): scale 0.5 to 4, lift -5 to 5; every mod's scales multiply and lifts add; a live effect, undone when the mod stops |
+
+```powershell
+cd D:\LongShot4.0\Longshot
+git apply D:\LongShot4.0\mods\Bryblee\longshot-patches\0007-bryblee-camera-distance.patch
+```
+
+(Already applied in `D:\LongShot4.0\Longshot`: rebuild only.)
+
+## 0008: Link invincible for a mod (Bryblee v0.10.8)
+
+`0008-bryblee-player-invincible.patch` (uncommitted in the Longshot checkout, on top of 0007): `player.setInvincible(invincible)`
+holds Link in the game's own invincibility, the one the Cheats mod's Invincible row uses (`game_core::invincible`: the
+row's name in his life component's no-reaction list, put in at his update through the game's own function): every hit
+on him turned away by the game, no damage and no knockback, while enemies still see him and swing. He is invincible while
+any mod holds it or the row is on. Bryblee holds it while a flier is 2 m up or more, and lets go below 1.5 m.
+
+| Files | Change |
+|---|---|
+| `game/crates/game-core/src/invincible.rs` | A mod's hold (`set_mod`, `mod_on`), or'd with the row at Link's update |
+| `game/modapi/schema/player.toml`, `game/crates/api/src/services/{actors,game,features}.rs`, `docs/modding/writes.md` | `player.setInvincible` (`state.write`): any number of mods, a live effect each, taken in play only |
+
+```powershell
+cd D:\LongShot4.0\Longshot
+git apply D:\LongShot4.0\mods\Bryblee\longshot-patches\0008-bryblee-player-invincible.patch
+```
+
+(Already applied in `D:\LongShot4.0\Longshot`: rebuild only.)

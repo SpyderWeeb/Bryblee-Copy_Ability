@@ -119,7 +119,7 @@ function watchChosen() {
 mapLoading.on(() => endForm("a map change"));
 let lastStudy = 0, studyAsked = false;
 
-log.info("bryblee: v0.10.0 loaded");
+log.info("bryblee: v0.10.44 loaded");
 
 let modeWas = "", aliveSeen = false, frameNo = 0;
 try { restHudStart(); } catch (e) { log.warn(`bryblee: the resting Souls' HUD: ${e}`); }
@@ -152,7 +152,7 @@ update.on(() => {
   if (studyAsked) { studyAsked = false; void studyTick(["", "Enemy_Stalfos", "Enemy_Lizalfos", "Enemy_DungeonBoss_PhantomGanon", "DungeonBossPhantomGanon_Bullet_LightBall", "Bryblee_PhantomGanonBall",
     // (v0.10.0: the new forms' creatures)
     "Enemy_Moblin", "Enemy_Moblin_Club", "Enemy_Dinolfos", "Enemy_SkullKid", "Enemy_Wolfos", "Enemy_MiddleBoss_DarkLink",
-    "Enemy_MiddleBoss_GerudoThief", "Enemy_IronKnuckle_Silver", "Enemy_DungeonBoss_Kotake", "Enemy_DungeonBoss_Twinrova",
+    "Enemy_MiddleBoss_GerudoThief", "Enemy_IronKnuckle_Silver", "Enemy_DungeonBoss_Kotake", "Enemy_DungeonBoss_Koume", "Enemy_DungeonBoss_Twinrova",
     "Enemy_DungeonBoss_Ganondorf", "Enemy_DungeonBoss_Ganon", "Enemy_Stalchild", "Enemy_DungeonBoss_Dodongo", "Enemy_Dodongo",
     "Enemy_Tektite_Red"][st] || null); }
   else void studyTick(null);

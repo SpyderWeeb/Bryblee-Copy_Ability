@@ -149,6 +149,8 @@ fn sites_of(name: &str) -> &'static [&'static str] {
         // (Link's speed rate scales the speeds the game sets on his controller at these sites, as Movement speed does:
         //  all four are needed, `named_with` checks that; any one here only lets that check run)
         "player.setSpeedRate" | "player.clearSpeedRate" => &SPEED_SITES,
+        // (Link's update puts the invincibility's name in his life's list: Bryblee local change 0008)
+        "player.setInvincible" => &["player.update"],
         "actors.play" | "actors.expression" | "actors.setAnimVar" | "actors.stopAnimation" | "actors.emitEffect"
         | "actors.tint" => {
             &["actors.animate"]
@@ -163,6 +165,7 @@ fn sites_of(name: &str) -> &'static [&'static str] {
         "items.checked" | "items.grant" | "items.pending" | "items.remove" => &["items.pouchAdd"],
         "items.granted" => &["items.pouchAdded"],
         "camera.override.near" | "camera.setFovScale" => &["camera.lens"],
+        "camera.setDistanceScale" => &["camera.view"],
         "camera.override.drivePlayerFacing" => &["camera.update"],
         "camera.override.roll" => &["camera.view"],
         "camera.override.lens" => &["camera.lens", "jitter.viewRows", "jitter.viewRowX", "jitter.viewRowY"],
@@ -238,6 +241,7 @@ fn named_with(name: &str, kind: FeatureKind, audio_groups: bool, drawn: Drawn, p
         "player.setSpeedRate" | "player.clearSpeedRate" => {
             player_has(game_core::player::field::PRESENT) && SPEED_SITES.iter().all(|s| placed(s))
         }
+        "player.setInvincible" => player_has(game_core::player::field::PRESENT) && placed("player.update"),
         "player.setAge" | "world" | "world.destinations" | "world.travel" | "world.states" | "world.state"
         | "world.setState" => true,
         // (the closest-point call, the manager's variable and the update's site found in this build: game_core::nav)
@@ -321,6 +325,8 @@ fn named_with(name: &str, kind: FeatureKind, audio_groups: bool, drawn: Drawn, p
         "camera" | "camera.state" | "camera.state.fov" | "camera.override" => state_has(st::MODE),
         // (the core's lens: through camera.lens, above)
         "camera.setFovScale" => state_has(st::MODE),
+        // (the view site draws the game's view from further back: Bryblee local change 0007)
+        "camera.setDistanceScale" => state_has(st::MODE) && game_sites::placed("camera.view"),
         // (a rig's options: each through its site, above)
         "camera.override.near" => state_has(st::MODE),
         // (the view site writes a rolled view's matrix; the lens is put on the projection's rows at the jitter sites)

@@ -1,0 +1,291 @@
+diff --git a/docs/modding/camera.md b/docs/modding/camera.md
+index f7df785b..80aeda65 100644
+--- a/docs/modding/camera.md
++++ b/docs/modding/camera.md
+@@ -43,6 +43,21 @@ cutscene's or a conversation's camera keeps its own angle, and so do portraits,
+ lens applies it, with no script running there, and `state().fov` reads the angle after it. An override with a `fov` sets
+ the angle in its place. The built-in Field of view setting (`game/mods/fov`) is this call and a slider.
+ 
++## Further back: camera.setDistanceScale (Bryblee local change)
++
++```js
++camera.setDistanceScale(1.8, 1.5);   // the game's view from 1.8 times as far, looking 1.5 m higher
++camera.setDistanceScale(1, 0);       // the game's again
++```
++
++`setDistanceScale(scale, lift)` draws the gameplay view from `scale` times the game's distance from the point it looks
++at, along the same line, with that point and the eye raised `lift` metres: a wider look at something large without the
++stretch at the edges a wide field of view gives. The game's camera keeps working as before (its turning, its lock-on,
++its collision); only the view the frame is drawn with changes, at the view site (`camera.view`), so an override wins
++over it and a cutscene or a conversation keeps its own. The eye is not kept out of walls further back than the game's
++own distance. Scale 0.5 to 4 and lift -5 to 5, every mod's scales multiplying and lifts adding; 1 and 0, or the mod
++stopping, take it away. Feature `camera.setDistanceScale`. **Preview**: not confirmed by a run.
++
+ ## Setting the view: camera.override
+ 
+ ```js
+diff --git a/game/crates/api/src/services/camera.rs b/game/crates/api/src/services/camera.rs
+index 84e7cbba..4e913965 100644
+--- a/game/crates/api/src/services/camera.rs
++++ b/game/crates/api/src/services/camera.rs
+@@ -134,6 +134,9 @@ struct Followed {
+ 
+ /// A field-of-view factor, the least and the most (`setFovScale`).
+ pub const FOV_SCALE_RANGE: core::ops::RangeInclusive<f64> = 0.1..=10.0;
++/// A distance factor, the least and the most, and a lift's (metres) (`setDistanceScale`, Bryblee local change 0007).
++pub const DISTANCE_SCALE_RANGE: core::ops::RangeInclusive<f64> = 0.5..=4.0;
++pub const DISTANCE_LIFT_RANGE: core::ops::RangeInclusive<f64> = -5.0..=5.0;
+ 
+ /// A colliding rig's eye is kept this far (metres) in front of what its ray hit ...
+ pub const COLLIDE_CLEARANCE: f64 = 0.2;
+@@ -303,6 +306,8 @@ pub(crate) struct CameraService {
+     turned_ns: i64,
+     /// The mods' field-of-view factors (`setFovScale`), in the order they were first set, each a live effect.
+     fov_scales: Vec<(ModId, f64, LiveKey)>,
++    /// The mods' dollies (`setDistanceScale`): each its distance factor and lift, a live effect.
++    dollies: Vec<(ModId, f64, f64, LiveKey)>,
+ }
+ 
+ impl Default for CameraService {
+@@ -319,6 +324,7 @@ impl Default for CameraService {
+             proj_frame: -1,
+             turned_ns: 0,
+             fov_scales: Vec::new(),
++            dollies: Vec::new(),
+         }
+     }
+ }
+@@ -454,6 +460,18 @@ impl CameraService {
+         ));
+     }
+ 
++    /// The mods' dollies handed to the view site: their factors multiplied, their lifts added (each kept to its range).
++    fn publish_dolly(&self) {
++        let k = self.dollies.iter().map(|(_, k, _, _)| *k).product::<f64>();
++        let lift = self.dollies.iter().map(|(_, _, l, _)| *l).sum::<f64>();
++        #[allow(clippy::cast_possible_truncation, reason = "the view site's values are f32")]
++        let (k, lift) = (
++            k.clamp(*DISTANCE_SCALE_RANGE.start(), *DISTANCE_SCALE_RANGE.end()) as f32,
++            lift.clamp(*DISTANCE_LIFT_RANGE.start(), *DISTANCE_LIFT_RANGE.end()) as f32,
++        );
++        game_core::camera::set_dolly(k, lift);
++    }
++
+     fn publish(&self) {
+         game_core::camera::set(self.over.iter().next().map(|(_, _, o)| o.view()).as_ref());
+     }
+@@ -825,6 +843,15 @@ impl Services {
+         Some(key)
+     }
+ 
++    /// A mod's dolly taken away: its live effect's key, if it had one.
++    fn dolly_give(&self, id: &ModId) -> Option<LiveKey> {
++        let mut c = self.camera.borrow_mut();
++        let at = c.dollies.iter().position(|(m, _, _, _)| m == id)?;
++        let (_, _, _, key) = c.dollies.remove(at);
++        c.publish_dolly();
++        Some(key)
++    }
++
+     fn override_release(&self, main: &MainThread, id: &ModId, h: Handle) -> Option<LiveKey> {
+         let mut c = self.camera.borrow_mut();
+         let o = c.over.remove(id, h)?;
+@@ -878,6 +905,43 @@ impl CameraApi for Services {
+         Ok(())
+     }
+ 
++    fn set_distance_scale(&self, cx: &mut CallCx<'_>, scale: f64, lift: f64) -> ApiResult<()> {
++        let main = cx.main()?;
++        if !DISTANCE_SCALE_RANGE.contains(&scale) {
++            let (lo, hi) = (DISTANCE_SCALE_RANGE.start(), DISTANCE_SCALE_RANGE.end());
++            return Err(ApiError::argument(format!("the camera's distance scale is from {lo} to {hi}, given {scale}")));
++        }
++        if !DISTANCE_LIFT_RANGE.contains(&lift) {
++            let (lo, hi) = (DISTANCE_LIFT_RANGE.start(), DISTANCE_LIFT_RANGE.end());
++            return Err(ApiError::argument(format!("the camera's lift is from {lo} to {hi} metres, given {lift}")));
++        }
++        let id = cx.mod_id.clone();
++        #[allow(clippy::float_cmp, reason = "1 and 0 exactly: the game's own view")]
++        if scale == 1.0 && lift == 0.0 {
++            if let Some(key) = self.dolly_give(&id) {
++                self.live_end(key);
++            }
++            return Ok(());
++        }
++        {
++            let mut c = self.camera.borrow_mut();
++            if let Some(e) = c.dollies.iter_mut().find(|(m, _, _, _)| *m == id) {
++                e.1 = scale;
++                e.2 = lift;
++                c.publish_dolly();
++                return Ok(());
++            }
++        }
++        let owner = id.clone();
++        let key = self.live_add(main, &id, "a camera distance (camera.setDistanceScale)".into(), move |s, _| {
++            s.dolly_give(&owner);
++        });
++        let mut c = self.camera.borrow_mut();
++        c.dollies.push((id, scale, lift, key));
++        c.publish_dolly();
++        Ok(())
++    }
++
+     fn state(&self, _cx: &mut CallCx<'_>) -> ApiResult<Option<CameraState>> {
+         let mut c = self.camera.borrow_mut();
+         let Some(v) = c.read_view() else { return Ok(None) };
+diff --git a/game/crates/api/src/services/features.rs b/game/crates/api/src/services/features.rs
+index 8b5c50a8..f846a139 100644
+--- a/game/crates/api/src/services/features.rs
++++ b/game/crates/api/src/services/features.rs
+@@ -163,6 +163,7 @@ fn sites_of(name: &str) -> &'static [&'static str] {
+         "items.checked" | "items.grant" | "items.pending" | "items.remove" => &["items.pouchAdd"],
+         "items.granted" => &["items.pouchAdded"],
+         "camera.override.near" | "camera.setFovScale" => &["camera.lens"],
++        "camera.setDistanceScale" => &["camera.view"],
+         "camera.override.drivePlayerFacing" => &["camera.update"],
+         "camera.override.roll" => &["camera.view"],
+         "camera.override.lens" => &["camera.lens", "jitter.viewRows", "jitter.viewRowX", "jitter.viewRowY"],
+@@ -321,6 +322,8 @@ fn named_with(name: &str, kind: FeatureKind, audio_groups: bool, drawn: Drawn, p
+         "camera" | "camera.state" | "camera.state.fov" | "camera.override" => state_has(st::MODE),
+         // (the core's lens: through camera.lens, above)
+         "camera.setFovScale" => state_has(st::MODE),
++        // (the view site draws the game's view from further back: Bryblee local change 0007)
++        "camera.setDistanceScale" => state_has(st::MODE) && game_sites::placed("camera.view"),
+         // (a rig's options: each through its site, above)
+         "camera.override.near" => state_has(st::MODE),
+         // (the view site writes a rolled view's matrix; the lens is put on the projection's rows at the jitter sites)
+diff --git a/game/crates/game-core/src/camera.rs b/game/crates/game-core/src/camera.rs
+index d8748367..fb495949 100644
+--- a/game/crates/game-core/src/camera.rs
++++ b/game/crates/game-core/src/camera.rs
+@@ -460,8 +460,8 @@ impl Service {
+ 
+     fn active(&self) -> bool {
+         // (a near plane still to put back keeps the lens site working after the override ends: the lens site alone
+-        // writes it, so the main thread's `active` never has to follow it)
+-        self.active.load(Ordering::Acquire) || self.near_projection.load(Ordering::Relaxed) != 0
++        // writes it, so the main thread's `active` never has to follow it; a dolly keeps the view site working)
++        self.active.load(Ordering::Acquire) || self.near_projection.load(Ordering::Relaxed) != 0 || dolly_on()
+     }
+ 
+     fn watch(&self, on: bool) {
+@@ -550,6 +550,8 @@ impl Service {
+         }
+         self.calibrate_facing(eye, target);
+         let over = self.get_set().and_then(|o| o.v.now((eye, target), host_sys::time::now_ns(), || anchor_now(&o.v)));
++        // (no override: the mods' dolly, if any, on the game's own view)
++        let over = over.or_else(|| dolly_view(eye, target));
+         let view_yaw = over.and_then(|(e, t)| yaw_of(e, t)).unwrap_or(f64::NAN);
+         self.facing_view.store(view_yaw.to_bits(), Ordering::Relaxed);
+         if let Some(w) = self.watched() {
+@@ -769,6 +771,65 @@ fn lens_of(v: &View) -> Option<[f32; 3]> {
+     (!plain && z.is_finite() && x.is_finite() && y.is_finite()).then_some([z as f32, x as f32, y as f32])
+ }
+ 
++// ---- the dolly (Bryblee local change, longshot-patches/0007) ----
++//
++// The mods' camera distance factor and target lift (`camera.setDistanceScale`): with no override on, the game's own
++// gameplay view (its eye and target as its camera update left them, with its lock-on, its turning and its collision)
++// is drawn from `k` times as far from its target along the same line, the target and the eye both raised `lift`
++// metres. A wider look at a large form without the stretch a wide field of view gives at the picture's edges. Only the
++// view matrix the frame is drawn with: the game's camera is not written, so its next update starts from its own; not in
++// an event (a cutscene's or a conversation's camera keeps its framing). The eye is not kept out of walls further back
++// than the game's own: a large factor may see through one.
++
++/// The dolly's distance factor (f32 bits; 1: none) and lift (f32 bits, metres; 0: none).
++static DOLLY_K: AtomicU32 = AtomicU32::new(0x3f80_0000);
++static DOLLY_LIFT: AtomicU32 = AtomicU32::new(0);
++
++/// The distance factor and the lift from the next view the game builds (the API's, composed). A factor that is not
++/// finite and above 0 is 1; a lift that is not finite is 0.
++pub fn set_dolly(k: f32, lift: f32) {
++    let k = if k.is_finite() && k > 0.0 { k } else { 1.0 };
++    let lift = if lift.is_finite() { lift } else { 0.0 };
++    DOLLY_K.store(k.to_bits(), Ordering::Relaxed);
++    DOLLY_LIFT.store(lift.to_bits(), Ordering::Relaxed);
++}
++
++/// The distance factor and the lift now.
++#[must_use]
++pub fn dolly() -> (f32, f32) {
++    (f32::from_bits(DOLLY_K.load(Ordering::Relaxed)), f32::from_bits(DOLLY_LIFT.load(Ordering::Relaxed)))
++}
++
++/// Whether a dolly is set (a factor other than 1, or a lift).
++#[allow(clippy::float_cmp, reason = "1 and 0 exactly: none set")]
++fn dolly_on() -> bool {
++    let (k, lift) = dolly();
++    k != 1.0 || lift != 0.0
++}
++
++/// `eye` and `target` with the dolly `k`, `lift`: the target raised, the eye `k` times as far from it along the same
++/// line and raised as much.
++#[must_use]
++pub fn dollied(eye: [f64; 3], target: [f64; 3], k: f64, lift: f64) -> ([f64; 3], [f64; 3]) {
++    let t = [target[0], target[1] + lift, target[2]];
++    let e = core::array::from_fn(|i| t[i] + (eye[i] - target[i]) * k);
++    (e, t)
++}
++
++/// The dolly's view of the game's (`eye`, `target`): `None` with none set, in an event, or for a view with its eye on
++/// its target.
++fn dolly_view(eye: [f64; 3], target: [f64; 3]) -> Option<([f64; 3], [f64; 3])> {
++    if !dolly_on() || crate::state::event() == Some(true) {
++        return None;
++    }
++    let d = (0..3).map(|i| (eye[i] - target[i]).powi(2)).sum::<f64>().sqrt();
++    if !(d.is_finite() && d > 0.01) {
++        return None;
++    }
++    let (k, lift) = dolly();
++    Some(dollied(eye, target, f64::from(k), f64::from(lift)))
++}
++
+ /// The view's roll in degrees, for the view site that writes an override's matrix (0: none, or no override).
+ #[must_use]
+ pub fn roll() -> f64 {
+@@ -857,6 +918,15 @@ mod tests {
+     const EYE: [f64; 3] = [1.0, 2.0, 3.0];
+     const TARGET: [f64; 3] = [4.0, 5.0, 6.0];
+ 
++    #[test]
++    fn a_dolly_draws_the_view_further_back_along_its_line_and_raised() {
++        let (e, t) = dollied([0.0, 2.0, -4.0], [0.0, 1.0, 0.0], 2.0, 0.5);
++        assert_eq!(t, [0.0, 1.5, 0.0]);
++        assert_eq!(e, [0.0, 3.5, -8.0]);
++        let (e, t) = dollied(EYE, TARGET, 1.0, 0.0);
++        assert_eq!((e, t), (EYE, TARGET), "1 and 0: the game's own view");
++    }
++
+     #[test]
+     fn the_records_round_trip_through_their_words() {
+         let mut c = Camera { eye: EYE, target: TARGET, fov: 0.9, at_ns: 77, matrix_ns: -3, ..Camera::default() };
+diff --git a/game/modapi/schema/camera.toml b/game/modapi/schema/camera.toml
+index 68de17da..371b5bac 100644
+--- a/game/modapi/schema/camera.toml
++++ b/game/modapi/schema/camera.toml
+@@ -43,6 +43,23 @@ keeps its angle, and so do portraits, reflections and the UI. No claim: it is no
+ by the game's own lens with no script running. An ArgumentError outside 0.1 to 10."""
+ params = [{ name = "scale", type = "number", doc = "The factor on the game's angle, 0.1 to 10 (1: the game's)." }]
+ 
++[[function]]
++name = "setDistanceScale"
++since = "0.1"
++permission = "camera.write"
++contexts = ["mod"]
++doc = """Draws the gameplay view from further back (or nearer): with no override on, the game's own view (its turning, \
++its lock-on, its collision) seen from `scale` times as far from the point it looks at, along the same line, that point \
++and the eye both raised `lift` metres. For a wider look without the stretch at the picture's edges a wide field of view \
++gives. Every mod's scale multiplies and their lifts add. Only the picture: the game's camera is not changed, and not in \
++a cutscene or a conversation. The eye is not kept out of walls past the game's own distance: a large scale may see \
++through one. 1 and 0, or the mod stopping, take it away. Bryblee local change (patch 0007). **Preview**: not \
++confirmed by a run. An ArgumentError outside 0.5 to 4, or a lift outside -5 to 5."""
++params = [
++  { name = "scale", type = "number", doc = "How many times the game's distance, 0.5 to 4 (1: the game's)." },
++  { name = "lift", type = "number", doc = "Metres the look point and the eye are raised, -5 to 5 (0: none)." },
++]
++
+ [[function]]
+ name = "follow"
+ since = "0.1"

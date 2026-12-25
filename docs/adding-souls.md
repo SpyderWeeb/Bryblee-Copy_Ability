@@ -423,11 +423,11 @@ AtCollision frames per creature; not in the repo: they print game data).
 | Soul | Actor(s) that drop it | Weapon | Blocks | Camera (R17) | Flier | Notes |
 |---|---|---|---|---|---|---|
 | Moblin | Enemy_Moblin | game | no | 1.3 | | spear thrust (Discover), charge |
-| Great Moblin | Enemy_Moblin_Club | game | no | 1.6 | | **no walk or turn in its graph**: walks with its Wait (slides) |
+| ~~Great Moblin~~ | (taken out in v0.10.3: it does not walk) | | | | | `RETIRED_SOULS` takes it from a save |
 | Dinolfos | Enemy_Dinolfos | game | no | | | slash, step rush, leap; Lizalfos-like dodges; no land sound |
 | Skull Kid | Enemy_SkullKid | script | no | | | attacks guessed (no AtCollision in its graph) |
 | Wolfos | Enemy_Wolfos, _White | game | yes (Guard) | | | claw, pounce (guess) |
-| Dark Link | Enemy_MiddleBoss_DarkLink | script | yes | | | **the player's own graph**: may not walk on a stand-in |
+| ~~Dark Link~~ | Enemy_MiddleBoss_DarkLink | | | | | retired in v0.10.18 (the user's choice): a stand-in in Link's pose had no sword or shield, took Link's hits, floated under ZL |
 | Gerudo Thief | Enemy_MiddleBoss_GerudoThief (_02 to _04) | script | yes (Guard) | | | double cut, cut, spin |
 | Iron Knuckle | Enemy_IronKnuckle_Silver / Black / White, Nabooru | script | no | 1.4 | | its pack's sensor is its body only |
 | Kotake | boss: owed | script | no | 1.6 | yes | beam as a sweep in front; her ice shot not yet |

@@ -83,7 +83,12 @@ def make(soul,creature):
         p=f'Phive/RigidBodySensorParam/{base}'; files[p]=byml2.dump(sp,se,sv)
         new_sensors.append({'FilePath':wk(p),'Name':e['Name']})
         sh=shape_by.get(sp.get('ShapeName'))
-        if sh: shapes.append(sh); files[bg(sh['FilePath'])]=src[bg(sh['FilePath'])]
+        if sh and sh not in shapes: shapes.append(sh); files[bg(sh['FilePath'])]=src[bg(sh['FilePath'])]
+    # (v0.10.1: the shapes the unit names itself (the Great Moblin's club, AtkHammer; the Tektite's legs): a missing one,
+    # and the game gives the stand-in up)
+    for u in units['RigidBodyControllerUnitAry']:
+        sh=shape_by.get(u.get('ShapeName'))
+        if sh and sh not in shapes: shapes.append(sh); files[bg(sh['FilePath'])]=src[bg(sh['FilePath'])]
     files[bg(atk_unit['FilePath'])]=src[bg(atk_unit['FilePath'])]
     ccol='Phive/ContactCollectionSensorParam/PlayerAttackReceipt.phive__ContactCollectionSensorParam.bgyml'
     files[ccol]=player[ccol]
@@ -91,7 +96,9 @@ def make(soul,creature):
     # (v0.9.3: parented on the dummy's, as the template's own physics is: the Dinolfos stand-in's carried the Dinolfos's
     # waist-chain cloth and bone modifier, a strand of it pinned where the form appeared, stretched as it moved away)
     cs={'$parent':'Work/Phive/ControllerSetParam/Enemy_Dummy.phive__ControllerSetParam.gyml'}
-    cs['CColSensorNamePathAry']=copy.deepcopy(dummy['CColSensorNamePathAry'])+[{'FilePath':wk(ccol),'Name':'Atk'}]
+    # (v0.10.1: one contact collection for each name the unit uses: the Stalchild's is "Attack", not "Atk")
+    ccnames=sorted({u.get('ContactCollectionName') or 'Atk' for u in units['RigidBodyControllerUnitAry']}|{'Atk'})
+    cs['CColSensorNamePathAry']=copy.deepcopy(dummy['CColSensorNamePathAry'])+[{'FilePath':wk(ccol),'Name':n} for n in ccnames]
     cs['ControllerSensorNamePathAry']=copy.deepcopy(dummy['ControllerSensorNamePathAry'])+[copy.deepcopy(atk_unit)]
     cs['RigidBodySensorNamePathAry']=copy.deepcopy(dummy['RigidBodySensorNamePathAry'])+new_sensors
     cs['ShapeNamePathAry']=copy.deepcopy(dummy['ShapeNamePathAry'])+copy.deepcopy(shapes)

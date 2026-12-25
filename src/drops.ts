@@ -16,14 +16,14 @@ import { flags } from "longshot/game";
 import log from "longshot/log";
 import settings from "longshot/settings";
 import { save } from "longshot/storage";
-import { USABLE_SOULS, usableRef } from "./souls";
+import { RETIRED_SOULS, USABLE_SOULS, usableRef } from "./souls";
 
 const oldItem = (id: string) => `Item_Soul_${id}`;
 const FORMS = new Set(USABLE_SOULS.map((s) => s.id));
 // Bosses whose own drop has no Soul, by their actor: the Soul owed at their defeat
 const BOSS_SOULS: Record<string, string> = { Enemy_DungeonBoss_PhantomGanon: "PhantomGanon",
   // (v0.10.0)
-  Enemy_DungeonBoss_Dodongo: "KingDodongo", Enemy_DungeonBoss_Kotake: "Kotake", Enemy_DungeonBoss_Twinrova: "Twinrova",
+  Enemy_DungeonBoss_Dodongo: "KingDodongo", Enemy_DungeonBoss_Kotake: "Kotake", Enemy_DungeonBoss_Koume: "Koume", Enemy_DungeonBoss_Twinrova: "Twinrova",
   Enemy_DungeonBoss_Ganondorf: "Ganondorf", Enemy_DungeonBoss_Ganon: "Ganon", Enemy_DungeonBoss_Ganon_SecondHalfBattle: "Ganon" };
 // The creatures that drop a form's Soul, by their actor file (not the forms' own stand-ins, Enemy_<id>_BrybleeForm)
 // (every placed kind of the creature: the Stalfos's weak, always-respawning and child-era ones, the Lizalfos's Dodongo's
@@ -31,11 +31,13 @@ const BOSS_SOULS: Record<string, string> = { Enemy_DungeonBoss_PhantomGanon: "Ph
 const DROPS: [RegExp, string][] = [[/^Enemy_Stalfos(_Weak|_AlwaysRespawn|_ForChild)?$/, "Stalfos"], [/^Enemy_(MiddleBoss_)?Lizalfos$/, "Lizalfos"],
   // (v0.10.0: every placed kind: the white Wolfos, the big Stalchild, the blue Tektite, the Iron Knuckles' colours and
   // Nabooru's, the Gerudo Fortress's four thieves; the middle bosses as any creature)
-  [/^Enemy_Moblin$/, "Moblin"], [/^Enemy_Moblin_Club$/, "GreatMoblin"], [/^Enemy_Dinolfos$/, "Dinolfos"],
-  [/^Enemy_SkullKid$/, "SkullKid"], [/^Enemy_Wolfos(_White)?$/, "Wolfos"], [/^Enemy_MiddleBoss_DarkLink$/, "DarkLink"],
+  [/^Enemy_Moblin$/, "Moblin"], [/^Enemy_Dinolfos$/, "Dinolfos"],
+  [/^Enemy_SkullKid$/, "SkullKid"], [/^Enemy_Wolfos(_White)?$/, "Wolfos"],
   [/^Enemy_MiddleBoss_GerudoThief(_0[234])?$/, "GerudoThief"],
   [/^Enemy_(IronKnuckle_(Silver|Black|White)|MiddleBoss_IronKnuckle_Nabooru)$/, "IronKnuckle"],
   [/^Enemy_Stalchild(_Big)?$/, "Stalchild"], [/^Enemy_Dodongo$/, "Dodongo"], [/^Enemy_Tektite_(Red|Blue)$/, "Tektite"]];
+// (v0.10.43) Souls with no 3.0 pickup (Obj_Soul_<id>): given straight to Link at the boss's defeat
+const DIRECT = new Set(["Koume"]);
 const DROP_AFTER = 20;   // (frames after the death: the game's own drop, if it makes one, comes first)
 type Drop = { id: string; at: { x: number; y: number; z: number } | null; due: number; key: string };
 const drops: Drop[] = [];
@@ -95,6 +97,10 @@ died.on((e: any) => {
 died.on((e: any) => {
   const id = BOSS_SOULS[e.type] ?? BOSS_SOULS[e.file];
   if (!id || hasSoul(id) !== false || owed.has(id)) return;
+  if (DIRECT.has(id)) {   // (v0.10.43: no pickup of hers to place: her Soul given at once)
+    void grant(usableRef(id)).then((r: any) => log.info(`bryblee: ${id} beaten: her Soul given: ${r}`));
+    return;
+  }
   owed.add(id); owedPlayFrames = 0; saveOwed();
   log.info(`bryblee: ${id} beaten: his Soul appears before Link once he is back in play`);
 });
@@ -171,6 +177,15 @@ export function dropsTick(frame: number) {
     log.info(`bryblee: after the test's take-away: ${USABLE_SOULS.map((s) => `${s.id} held ${held(usableRef(s.id))}, IsGet ${flagOf(`IsGet.Item_M034d9bfb_Soul${s.id}`)}`).join("; ")}`);
   }
 
+  // (v0.10.3) a retired Soul's usable item taken from Link (its flags: its content item is no longer made)
+  if (frame % 120 === 0) for (const id of RETIRED_SOULS) {
+    const item = `Item_M034d9bfb_Soul${id}`;
+    const g = flagOf(`IsGet.${item}`), n = flagOf(`PouchData.${item}.StockNum`);
+    if (g === true || (typeof g === "number" && g > 0) || (typeof n === "number" && n > 0)) {
+      const a = flagSet(`IsGet.${item}`, 0), b = flagSet(`PouchData.${item}.StockNum`, 0);
+      log.info(`bryblee: ${id}'s Soul no longer has a form: taken from Link (IsGet ${a}, StockNum ${b})`);
+    }
+  }
   // a picked-up Soul of a form: its usable Soul given, the 3.0 item taken back
   if (frame >= scanAt) {
     scanAt = frame + 15;

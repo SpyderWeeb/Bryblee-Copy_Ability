@@ -1,7 +1,7 @@
 # Longshot files changed for Bryblee
 
 These are whole Longshot source files, already changed for Bryblee. To use them, copy this folder's contents over a
-Longshot checkout and rebuild Longshot. They are the same changes as `../longshot-patches/0001` to `0006`, in another
+Longshot checkout and rebuild Longshot. They are the same changes as `../longshot-patches/0001` to `0008`, in another
 form: use one or the other, not both.
 
 Longshot is free software under the GNU GPL v3 (`LICENSE`, here as Longshot ships it). These files are modified
@@ -54,6 +54,8 @@ git checkout -b bryblee-4.1-port 0c8e4125
 
 | 0005 | `game/sites/sites.toml`, `game/crates/game-core/src/{equipment,engine}.rs`, `game/crates/api/src/services/{items,features}.rs`, `game/modapi/schema/items.toml`, `builder/crates/sites/tests/site_owners.txt`, `docs/modding/items.md` | `items.setSelectorOnly`, `items.setSelectorShown` (Quick Select by the mask), `items.selectUsable` (a Soul put on ZR) |
 | 0006 | `game/crates/game-core/src/{action_prompt,locations}.rs`, `game/sites/sites.toml`, `game/modapi/ui/longshot-ui.d.ts`, `docs/modding/ui.md`, `builder/crates/sites/tests/site_owners.txt` | `showActionPrompt("none", ...)`: the action ring hidden (no "Pick Up" or "Open" by pots and chests while transformed) |
+| 0007 | `game/crates/game-core/src/camera.rs`, `game/crates/api/src/services/{camera,features}.rs`, `game/modapi/schema/camera.toml`, `docs/modding/camera.md` | `camera.setDistanceScale(scale, lift)`: the gameplay view drawn from further back, its look point raised (the large forms) |
+| 0008 | `game/crates/game-core/src/invincible.rs`, `game/crates/api/src/services/{actors,game,features}.rs`, `game/modapi/schema/player.toml`, `docs/modding/writes.md` | `player.setInvincible(invincible)`: the game's own invincibility for Link (no damage, no knockback) while a flier is high |
 
 These files contain no game code and no game files. The game addresses they name are from build `e0f3ccfa` of the
 game, the one Longshot 4.1 runs.

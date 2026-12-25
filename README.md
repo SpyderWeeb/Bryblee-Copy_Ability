@@ -69,6 +69,536 @@ the uncommitted Souls work), as changes to the game's code at its hook sites. Th
 
 `romfs-manifest.txt` lists every game file with its size and SHA-256.
 
+## v0.10.44: Koume's head
+
+- Koume's beam attack showed Kotake's ice head over her fire hair: the shared model's head stones (Ph_Head_Stone_0/1 and
+  their glitter, Ph_Head_Gritter_A/B/C), hidden on Koume by her colour, are shown by the clip's own visibility track,
+  which the stand-in plays. They are now drawn at a hundredth of their size through her throw (`hideBones`), as her
+  brooms are; her fire hair is an effect of her own and stays.
+
+## v0.10.43: Koume; the held ball kept alight
+
+- **Koume** (`FORMS.Koume`), Kotake's sister, her fire: Kotake's form whole (the same graph's commands; Kotake's model in
+  Koume's colour, its variation animation carried in the stand-in's GameActorInfo row), her beam attack throwing a fire
+  ball (Twinrova's fire look, `element: "fire"`, 20 magic), aimed as Link's bow, no melee.
+  - Game files: `Enemy_Koume_BrybleeForm` and its RSDB rows (`tools/gen_forms.py ... Koume`: 8471 rows), her usable
+    Soul's ownership and icons (`tools/usable_souls.py`, from the 3.0 work's Item_Soul_Koume icon), her grey icon's
+    bottle stand-in (`tools/rest_icons.py`), her sounds (`gen_form_sounds.py`, `BRYBLEE_ONLY=Koume`: fly, attack, swing,
+    hurt, appear). `tools/grey_souls.py` lists her: run it on Windows for her own grey icon.
+  - Found: no 3.0 pickup of hers exists (Obj_Soul_Koume), so her Soul is given straight to Link at her defeat
+    (`DIRECT` in src/drops.ts), and by the "Every usable Soul" test setting. The study setting lists her.
+- **Held balls** (`chargeHoldTick`): while a throw is held drawn (Ganondorf's and Phantom Ganon's charge), the ball is
+  kept at the raised hand as the creature moves and turns (the hold skipped the frame where it was moved, so it stayed
+  behind), the carrier turned with him, and its effect asked again every 75 frames (Ganondorf's red charge went out
+  after a few seconds).
+
+## v0.10.42: magic on the game's scale; Ganondorf's pound wider
+
+- The meter's units are 240 to its first meter's 8 blocks (30 a block; the v0.10.41 run: full at 240, and seven of
+  Ganondorf's 4-unit balls took about a block). OoT's costs scaled to that: **fire and ice 20** (two thirds of a block),
+  **light 40** (a block and a third). A breath takes 20 as it begins and each time it goes round.
+- **Ganondorf's ground pounds** hurt out to 6.5 m (4.5 before) and the strong one to 9 m (6.5), for as long as the wave
+  spreads (frames 66-110 and 180-230; each enemy once), and 2.5 m below him (`area.low`, 1.5 before): v0.10.41 missed
+  an enemy standing inside the wave's effect.
+
+## v0.10.41: magic
+
+- The forms' energy, fire, ice and light attacks take magic from Link's meter (`PlayerStatus.MP`, written through
+  Longshot's magic write), as the game's magic arrows do: OoT's costs (fire and ice arrows 4, light arrows 8, of a 48-unit
+  meter) on this game's meter, whose first part is 24 (its magic upgrade's MPMax): **fire and ice 2, light 4**.
+  - Kotake's ice ball, Twinrova's ice and fire balls, King Dodongo's fireball: 2 a shot.
+  - Dodongo's breath: 2 as it begins, and 2 more each time it goes round while ZR is held (it ends when the magic does).
+  - Ganondorf's and Phantom Ganon's light balls: 4 a shot.
+  - Skull Kid's nut takes none.
+- Not enough magic: ZR does nothing (logged). A shot's magic is taken as it leaves, a breath's as it begins.
+- While Link is not transformed, his own magic use is logged ("Link used N magic"), to check the costs against what
+  the game's own arrows take.
+
+## v0.10.40: less damage
+
+- New setting **Transformation damage** (25%, 50%, 75%, 100%; 50% by default): while transformed, every hit the form
+  deals is scaled by it (at least a quarter heart), through two damage rules (longshot/rules `damageDealt`): the
+  script's hits (blows, shots, breaths, ground pounds and shockwaves, dealt as Link's) and the stand-in's own weapon
+  (the `gameWeapon` forms, by the stand-in's type). Removed as the form ends, so Link's own sword is never changed; set
+  again within a quarter second when the setting changes. The log gives the scale on each transformation.
+
+## v0.10.39: fire and ice
+
+- **Fire** (`element: "fire"`: Twinrova's fire ball, King Dodongo's fireball; and every flame puff of King Dodongo's and
+  Dodongo's breath): what can be lit within 2.5 m of where the shot lands (1.5 m of each flame) is lit through
+  actors.light, as fire or a lit arrow would: a bomb's fuse for certain, a torch if the game lets it catch that way. Each
+  thing at most once a second; the log names what was lit, and the first ten that could not be.
+- **Ice** (`element: "ice"`: Kotake's ice ball, Twinrova's ice ball): each enemy it hits (the target and the burst) is held
+  still for 3 seconds (actors.freeze: its behaviour, movement and animation stop, drawn in its pose) with the ice ball's
+  look on it. Frozen 2 frames after the hit so the game takes the hit first, and not at all if the hit killed it. Hits
+  on it while it is held land as it thaws. All thawed when the form ends.
+
+## v0.10.38: no flame left behind; the suction kept
+
+- Every effect actor (flame puffs, the suction copy) and landed shot is removed as the form ends (`fxDropAll`): they were
+  removed only by the form's own tick, so a breath cut short by turning back left a flame burning on the ground.
+- King Dodongo's suction (the hidden copy that draws the wind in) is kept for as long as ZR holds his breath, crawling
+  round included; it goes half a second after he lets go. It lasted 100 frames (240 in v0.10.35-37) whatever he did.
+
+## v0.10.37: each form's own aiming height; crawling round while aiming
+
+- **Aiming height**: the body bone's height (the aiming view's and the shot's reference) is kept per form and read as
+  it idles (every 20 frames); v0.10.36 kept one value for all forms, so a form's first aim took the last form's
+  (Ganondorf's view went 9 m up and his first shot flew long). The log gives the height on each aim.
+- **Crawling round** (`aim.crawl`): King Dodongo (Walk_Loop on slot 0) and Dodongo (Walk on slot 0, its upper half
+  still breathing on slot 1) crawl while ZR is held and the aim turns them, back to the attack's own state 8 frames
+  after it stops.
+
+## v0.10.36: ZL lock-on before manual aim
+
+- While a form aims, ZL held on an enemy (the creature's own lock-on target) comes first: the aiming view is let go (the
+  game's lock-on camera shows), the reticle is hidden, the creature faces the enemy, a stream follows it, and the shot
+  goes to it. Let go of ZL and the aiming view and reticle come back, aimed where the lock-on left it. Forms with no ZL
+  (Dodongo) always aim by hand.
+
+## v0.10.35: aiming for every ranged form
+
+The over-the-shoulder view, reticle and right-stick aim of Kotake and Twinrova, now on the user's choice of the others:
+
+| Form | ZR held | Let go | Moves while aiming |
+|---|---|---|---|
+| Skull Kid | idles (walks) and aims | his swing at 1.5x, the nut away at frame 15 | yes |
+| Phantom Ganon | his charge held in its loop (frame 80), the ball in his raised hand (`aim.draw`, `aimHold`) | the throw | yes (no rise to 4.6 m now) |
+| Ganondorf | his charge held in its loop (frame 80) | the throw | yes |
+| King Dodongo | his inhale kept going (frame 85) | breathes out: the fireball at the reticle, the stream along the aim | no (`aim.still`) |
+| Dodongo | its breath kept going (`aimLoop`: 158 back to 90), the stream along the aim | the breath ends | no |
+
+A flame stream (`flameJet` puffs) follows the aim up and down as well as round. A charged ball leaves from where it was
+held. Shots thrown by the forms that aim fly at 18 to 22 m/s.
+
+## v0.10.34: aim with the right stick, move with the left
+
+- While aiming (ZR held, and through the throw) the right stick alone aims (right turns right, up aims up); the left
+  stick moves Link as usual, the creature facing the aim (strafing, as with the bow). The right stick is kept from the
+  game's camera while the aiming view is on.
+
+## v0.10.33: aiming idles; the throw on letting go
+
+- **Aiming first**: ZR held, Kotake and Twinrova idle (their flight) and aim, the shot already in the hand; let go, the
+  throw plays quick (Twinrova's at 2x, the ball away at frame 44; Kotake's beam start at 3x, away at frame 28, its end at
+  1.5x). v0.10.31-32 held the throw's clip still while aiming, with no idle.
+- **Body kept down** (`keepBody`): through the throw the body bone is held at its height as she began to aim (Twinrova's
+  throw clip lifted her, and her balls came out below her); the aiming view also stays at that height.
+- **Balls on the hand**: Bryblee_TwinrovaFire / Ice now carry the game's default model bind
+  (`?Component/ModelBindParam/Default`, as her own bullets have), so actors.attach can hold them on Weapon_L / Weapon_R.
+  v0.10.32's log: "it has no ModelBind component". Packs patched in place; tools/gen_twinrova_balls.py adds it too.
+- **Kotake's brooms**: all three (riding, left and right hand: each broom's bones) hidden through her beam; the hand
+  broom crossed her body in v0.10.32.
+- **Reticle** always in the middle of the view (12 m along it), red while the ray finds an enemy: it lagged behind the
+  ray's answers and swam.
+- **Walls**: three points find the wall's top (a thin wall was missed); the crossing is slower (26 to 45 frames) and the
+  creature is drawn along a smooth line over it instead of riding Link's arc a frame late.
+
+## v0.10.32: the game's reticle; shots from the hand; fliers over walls
+
+- **Reticle**: `assets/reticle.png` rebuilt from the game's own bow pointer textures (Common UI pack: BowPointer_00, the
+  tick, and BowPointerTen_00, the dot; as in its Pointer_00 layout's arrow sight: ticks above, left and right of the dot,
+  a dark shadow behind). Local only, as every image.
+- **Shots from the hand** (`hand` on a shot): the shot is made as the throw begins and held on the hand bone
+  (actors.attach: Twinrova's Weapon_L / Weapon_R by the hand that throws, Kotake's Weapon_L), so it leaves from where the
+  clip puts the hand. If the game will not hold it there, the log says so and it is carried to the reckoned point as before.
+- **Kotake's broom** (`hideBones`): her riding broom (Weapon_Center, BroomModel_Center) drawn at a hundredth of its size
+  through her beam attack; the game hides it there by a visibility track the stand-in does not play.
+- **Aiming view** further back and higher (Kotake 7 m, Twinrova 12 m behind).
+- **Fliers over walls** (Kotake, Twinrova, Phantom Ganon and any form with `float`): pushed into a wall, or a climb the
+  game begins, two rays from above find the wall's top and the ground past it; a wall no higher than its float plus a
+  metre is crossed in an arc, onto it or down past it. Higher walls still stop it.
+
+## v0.10.31: Kotake and Twinrova aim like the bow
+
+- **No melee** for Kotake and Twinrova (`noMelee`; their old attacks kept in `retiredAttacks`, unused): Y does nothing.
+- **Aimed shots** (`aim` on the form, `aimHold` on the shot): ZR starts the throw and the aim. The view goes over her
+  right shoulder looking along the aim (the game's camera back once the throw ends); either stick aims (right turns
+  right, up aims up); she turns with it and Link stays put. A ray along the view finds where the shot lands, shown by a
+  reticle (`assets/reticle.png`, red on an enemy). Held, the throw waits drawn: Twinrova's arm held still 5 frames before
+  the ball leaves, Kotake's charge loop playing on. Let go, the shot leaves for the reticle's point and bursts on the
+  first enemy it passes within 1.5 m. A tap aims first at what ZL holds or the nearest enemy in front, as before.
+  Twinrova's balls now fly at 22 m/s (16 before).
+- **Kotake's ranged attack**: her beam attack as in her fight (BeamAttack_Start at 2x, its charge loop, the beam, its end),
+  the shot an ice ball (Twinrova's ice look) from her body bone, 4 damage.
+
+## v0.10.30: the Tektite's leap; the fliers drawn to the ground by their body
+
+- **Tektite** (`tank`, the user's design): it does not walk. The stick turns it (3 degrees a frame at full stick, its Turn
+  played), and the stick ahead with A is its leap at what it faces, an attack and its only way to move. Y and X do nothing.
+- **Kotake and Twinrova** (`sinkBone` on an attack): each frame of the attack their body bone (`Skl_Root`, 3 m over the
+  root as they fly) is read and the model drawn down so it is 0.5 m (Kotake) or 0.6 m (Twinrova) over the root, whatever
+  the clip does, eased in and out: a fixed 1.3 m sank Kotake into the ground, and Twinrova's rush lifted her. The log gives
+  the bone's height and the draw every 20 frames. Twinrova's rush now goes 22 m.
+
+## v0.10.29: Kotake sunk to the ground; Tektite hops; Ganon at pace
+
+- **What v0.10.28's log showed**: Kotake's body sits 3.06 m over her root as she flies (Twinrova's 3.36): her height is in
+  her skeleton (`Skl_Root`). Her charge's clip lowers it 1.73 m into the dive, and the bone hold put it back up. The hold
+  is no longer used.
+- **Kotake**: her charge's wind-up (`Move_Attack_Charge_St`, where she climbs) at 3x, so the dive and spin come at 44; she
+  is brought to Link's height and her model drawn 1.3 m lower (`sink` on an attack: the root bone moved down, the picture
+  only, so Link's body is not put underground as an `alt` under 0 would), spins along the ground, and climbs back.
+- **Twinrova**: back to v0.10.25 (no bone hold), which was right.
+- **Fliers' facing**: held 30 frames after an attack (its lunge left Link drifting and the flier turned to his drift).
+- **Ganon**: each attack sets its own pace (1x, the rush 2x) as it begins, his legs' slot too.
+- **Tektite**: its files have no Walk clip (its Walk played something that turned it: the skew). It moves by hops now, its
+  small jump and landing in turn (`moveCycle`), with no turn offset; its reach 0.8 m ahead, 0.7 round.
+
+## v0.10.28: the fliers held down by their bones; Ganon's legs in step
+
+- **Kotake and Twinrova**: v0.10.26 held the first bone under the root, which on Kotake is her broom's (no height in it).
+  Now the bones near the root (the root, its children and theirs) are read once as the form stands; through an attack
+  with `pinHeight`, any of them its clip lifts more than 0.15 m is set back to its height each frame (x, z and turn the
+  clip's). The log names each bone held and how far its clip lifted it. Twinrova's rush has it too.
+- **Ganon**: an attack's `rates` now go on a form's `bodySlots` too: his sped-up rush played his legs at 1x under a 2x
+  body, and his combo looked wrong from there.
+- **Tektite**: its attacks hit by script as well (`scriptHits`): its own blow's sensor hit nothing.
+
+## v0.10.27: Kotake's height kept; Ganon's blows seen
+
+- **Kotake**: her held height (`pinHeight`) is read once, at her first attack, and kept for the form: read again at a
+  later attack it was her flight's lifted pose, and she stayed up.
+- **Ganon**: no flinch (`Tail_NearDamage` left him in his bind pose, a T-pose). His blows are seen where they land: an
+  effect actor on each enemy the script hits (`hitFx`: Ganondorf's thunder shockwave). His rush at 2x and 16 m.
+- **Gerudo thief**: no jump (X kept from the game, `noJump`); her leap (ZL + A) and hops kept.
+- **Tektite**: `yawOffset` 10 (-10 turned it further right).
+
+## v0.10.26: Ganondorf's cloth; Kotake's charge on the ground; fixes
+
+- **Ganondorf's cape**: his cloth as Ganon's (`tools/form_cloth.py Ganondorf`: his 11 simulation meshes, the game's
+  `Npc_Gerudo_GEU_Ganondorf_Adult` cloth resource).
+- **Kotake**: v0.10.25 lowered her, but her charge's clip rises on its own and carried her back up. An attack may hold its
+  body at its height (`pinHeight`: the first bone under the root kept where it stood as the attack began, each frame,
+  `actors.poseBone` set translation; cleared as it ends), so the swoop is the attack's `alt` alone.
+- **Dinolfos**: its step attack's hit window, sped up, was missed by the game's sensor: the script hits for it
+  (`scriptHits`).
+- **Gerudo thief**: her side hops went the wrong way (her graph counts DirectionAngle the other way): swapped.
+- **Ganon**: his walk at 0.6x at the same speed (`paceScale`). **Stalchild**: Link at 0.45x, its walk at 0.8x, and no back
+  flip under ZL (with no hop of its own, ZL + A takes no stick back).
+- **King Dodongo**: he rolls ahead only once curled into his ball (155; was 138).
+- **Tektite**: no hops (its small jump picks no side: it jumped ahead as if attacking), ZL ahead only, and its model
+  turned 10 degrees left (`yawOffset`: it walked turned to the right).
+
+## v0.10.25: swoops to the ground; faster attacks; pickups
+
+- **Kotake and Twinrova**: they swoop down to the ground as their attack winds up (their clips rise on their own: they
+  were carried up, then dropped back), attack along it, and climb back to their height over 40 frames of flight after.
+- **Dinolfos**: every attack at 1.6x (each step's frames over 1.6, its pace set as each begins).
+- **Gerudo thief**: her leap ends on her first cut (a Y pressed in it no longer gives her double cut after: the chain
+  into the first attack after a leap is now a form option, `leapChain`, the Wolfos's).
+- **Phantom Ganon**: his rise back and coming down after his charge at 2x.
+- **Ganondorf**: left and right under ZL were swapped (`dirFlip`).
+- **Ganon** at Link's own speed again (0.75 was too slow); **Stalchild** at 0.6x; **Iron Knuckle** draws in hearts and
+  rupees from 2 m.
+
+## v0.10.24: the Wolfos's back flip only; Ganon's stride; King Dodongo's breath on time
+
+- **Wolfos**: no side hops (the user's choice): under ZL with A the stick's back part only (its back flip). A Y pressed
+  during a leap now gives its first attack after the leap (the chain went past the end of its list).
+- **Gerudo thief**: `moveRate: 1.5` walking ahead, `moveRateZL: 1` with ZL held (a form option: Link's speed with ZL).
+- **Stalchild**: its walks curve 30 or 45 degrees at most: under ZL ahead only (`zlAheadOnly`).
+- **Ganon**: his head bobbed because his body's walk was paced to Link and his legs' slot was not: the pace now goes on a
+  form's `bodySlots` too. Link at 0.75x (his walk is slow), hearts and rupees drawn in from 3 m.
+- **King Dodongo**: his ball made only as he breathes out (v0.10.23 held it glowing at his mouth from frame 100, his head
+  still up), the stream from 156, the wind he draws in from 62.
+- **Tektite**: its walk ran twice over: Link at 0.7x and its walk counted 4 m/s.
+
+## v0.10.23: Ganon's cloth; leaps over the mark; Twinrova's rush at 2x
+
+- **Ganon's mane, cape and skirt**: the stand-ins' physics is the template's dummy, with no cloth, so his simulated
+  meshes (`SimulationMesh_Hair_A/B`, `_Cape`, `_Skirt` and 16 more) stood stiff in their bind pose. `tools/form_cloth.py`
+  gives his stand-in a controller set of its own on the dummy's, with his cloth entries (Cloth, ClothAdvandecOption,
+  ClothList: the game's `Phive/Cloth/Enemy_DungeonBoss_Ganon` resource, ClothReaction) and his ClothParam and
+  ClothReaction files, a physics component naming it, and his ActorParam naming that (`PhysicsRef`).
+- **Leaps over the mark** (`behind` on a leap, the user's design): the Wolfos and the Gerudo thief leap over their mark,
+  land behind it (1.5 m and 1.3 m), their facing held through the leap and turned to the mark as they land, and attack
+  from there: the Wolfos's pounce is now Jump_St, half its Jump_Ed, then its claws (NoWeaponAttack); the thief's cut as
+  before.
+- **Wolfos under ZL** (`zlAheadOnly`): no walking sideways or back; with A (its side hops and back flip) the stick is all
+  the game's.
+- **Twinrova's rush at 2x**: each step at half its frames, its pace (2x) set as each step begins.
+- **Ganon's walks**: his graph has one walk, ahead (Walk_Lp, with gentle 30-degree curves); no walk sideways or back.
+
+## v0.10.22: no ZL for the walkers that only walk ahead; sides swapped back
+
+- **No ZL** (`noZL`, the user's choice): ZL is kept from the game and the form for the Iron Knuckle, the Dodongo and the
+  Moblin: no lock-on and no guard, so they always walk the way they face. The Iron Knuckle and the Dodongo still walk
+  ahead only, turned by the camera; the Moblin turns any way again (v0.10.21 made him ahead only).
+- **No walking back under ZL** (`noBackZL`): the Lizalfos and the Dinolfos have no walk back in their graphs; with ZL the
+  stick's back part is kept from the game. Their sideways `SideWalk` had left and right swapped: swapped back.
+- **Gerudo thief**: left and right under ZL were swapped (`dirFlip`).
+- **Stalfos**: `moveRate: 1.5`, its walk paced to it.
+
+## v0.10.21: the thief's pace; fire that shows; ahead-only walkers; ZL walking per creature
+
+- **Gerudo thief**: her attacks at 1.6x (`rates`), each hit at the end of its sweep, when her blade is out.
+- **Fire**: neither the Dodongo's `Flamethrower` nor King Dodongo's fireball look showed. Both now breathe a stream of
+  Twinrova's fire ball's look (`Bryblee_TwinrovaFire`, 魔法弾: the fire that has shown in the game), one made every few
+  frames further ahead of the mouth (`flameJet`: a spawn may be `ahead` and `up` now), kept 24 frames: the Dodongo 1 to
+  3.8 m, King Dodongo 2.5 to 6 m. King Dodongo's thrown ball is Twinrova's fire ball too.
+- **Ahead only** (`forwardOnly`, the user's choice): the Iron Knuckle, the Dodongo and the Moblin take only the stick's
+  ahead part, so they walk where the camera looks and turn with it; no walking back or sideways.
+- **ZL walking**: the Wolfos's back-step loop floated (its hop's middle, in the air): sideways its walk with
+  DirectionAngle -90 / 90, back it turns to the way it goes (`faceBack`). The Skull Kid and the Stalfos had left and
+  right swapped (`dirFlip`). The Lizalfos and the Dinolfos walk sideways with their `SideWalk` and turn to walk back.
+
+## v0.10.20: walking every way; King Dodongo's fireball; the Dodongo's flame and spin; hits on contact
+
+- **Walking back or sideways**: the way walked against the facing is taken in four (ahead, left, right, back), a change
+  once it has held 6 frames, and the walk played again from the start that way (a graph that picks its clip as the
+  state begins), with `DirectionAngle` and the Skull Kid's `ChangeWalkAnimDirectionAngle` set. A form may have its own
+  states for those ways (`dirWalk`): the Wolfos has no walk back or sideways, so its back-step's loop (`BackStep_Lp`,
+  side by DirectionAngle -90 / 90 / 0). The Iron Knuckle has one walk, ahead: it turns to the way it walks (`faceMove`).
+- **King Dodongo's fire**: `StrongFire_Start` drew its flame up out of the top of his head (it is his fireball's launch,
+  mouth up), and his data has no breath: his fire is the fireball, `DungeonBossDodongo_Bullet_StrongFire`. Now the
+  game's look on a new actor, `Bryblee_KingDodongoFire` (tools/gen_twinrova_balls.py: its effect and sound links on the
+  balls' shadow model), made at his mouth as he draws breath, thrown at his mark (else ahead) and bursting (`Break`)
+  where it lands. The wind he draws in is kept, on a hidden copy of him (a ranged attack may have `spawn` now).
+- **Dodongo**: its flame on a hidden copy showed nothing; its `Flamethrower` is now asked on it itself as the breath
+  starts and halfway. Its spin at 1.5x, its tail's effect (`TailAttack`) asked as it turns, and its hit only where its
+  tail is as it turns (an area's `behind`), 2.2 m.
+- **Hits on contact**: the Gerudo thief's hits came before her blade (the script's hit lands the frame an enemy is in
+  reach): each sweep's hit now from its middle, her reach 1.3 m ahead and 1.1 round.
+- **Pickups**: hearts, rupees and the like within `pickup` metres of Link are drawn onto him, so a big body's legs
+  collect them: the Dodongo 1.6 m, King Dodongo 3.5 m.
+
+## v0.10.19: feet that keep up; the Dodongos' fire and spin
+
+- **Pace (every walking form)**: its walk or run clip is played at Link's speed over that clip's own speed (`walkSpeed`,
+  and the new `runSpeed`, both the game's BSA/MovementParam), 0.5x to 2.5x, set every 5 frames; the graph's
+  `MoveSpeedRate` then left at 1. The log says the pace now and then. Fliers and move cycles are not paced.
+- **Dodongo**: `Enemy_Dodongo` is the grown Dodongo (the baby is `Enemy_BabyDodongo`), drawn at the game's size. Its walk
+  is slow (1.5 m/s): Link is slowed to 0.4x and its walk paced to him. Its spin is its AI's in the real fight (the clips
+  turn in place): now a full turn from the end of its wind-up through `Spin` (`spin` on an attack), its tail hitting all
+  round (2.6 m). ZR: its fire (`zrAttack`): Attack_Start, Attack_Loop (held 90), Attack_End, the Upper half on slot 1
+  (`side`); the flame (its effect `Flamethrower`) on a hidden copy of it made as the attack begins and removed as it
+  ends; hits 3.5 m ahead every 15 frames.
+- **King Dodongo**: ZR: his inhale (Inhale_Start, Inhale_Loop), then Attack_Fire_Start and Attack_Fire_End. His own
+  effects (WindSuction_Loop, StrongFire_Omen, StrongFire_Start) on a hidden copy of him at their own frames
+  (`keyTimes`), gone with it; hits 5 m ahead, 3 m round, every 15 frames.
+
+## v0.10.18: the Gerudo thief's flip and leap; Dark Link retired
+
+- **Back flip**: a hop may have a fixed `rate`. Hers is 1.2x: paced to Link's hop (1.8x) her 45-frame flip went by in
+  25 frames, a blur high above him. Still played whole, Link held still to its end.
+- **Leap (ZL + A)**: her graph has no jump attack, and a form with no leap left ZL + A to Link: his own jump attack,
+  his hidden sword hitting while she played only her jump's start. Now her jump (Jump_St 11, Jump_Lp, Jump_Ed 15) at her
+  mark (or 3.5 m ahead), landing into her first cut (DoubleAttack_v1_First, hits 85-101).
+- **Dark Link retired** (the user's choice, as the Great Moblin in v0.10.3): taken from the usable Souls, no longer
+  dropped, and a copy Link holds is taken away (`RETIRED_SOULS`). His stand-in took Link's pose but could not carry his
+  sword and shield, took Link's own sword's hits and floated under ZL; an adult Link with Dark Link's model would have
+  reloaded the map at each change and changed adult Link's look for good.
+
+## v0.10.17: the Wolfos faster; walking back; the Gerudo thief's flip; Dark Link's arms
+
+- **Wolfos**: `moveRate: 2`, twice Link's speed.
+- **Walking back or sideways (every form)**: which way Link moves against the way the form faces is worked out each
+  frame (0 ahead, -90 left, +90 right, 180 back). With ZL held it faces its mark while he backs off or circles: its walk
+  plays (not its run) with that `DirectionAngle`, `SideSpeed` and `ForwardSpeed`, so a graph with directional walks
+  (the Gerudo thief's Walk_F/_FL/_L/_BL/_B/_BR/_R/_FR) walks that way. v0.10.16 played its run ahead.
+- **Gerudo thief back flip**: played whole, Link held still to its end and 6 frames more (his landing slide), and its
+  facing not turned to his drift for 10 frames after. v0.10.16 cut it as he landed and her run took over while he slid.
+- **Dark Link**: Link's pose was set on the 64 bones nearest the root, many of them physics helpers (`Ph_*`), so his arms
+  and head stayed spread in the body's bind pose. The helpers and the weapon root are now left out; the log lists the
+  bones posed and any left out.
+
+## v0.10.16: the Moblin's idle and rest; the Wolfos's flip played out
+
+- **Moblin idle**: his `Wait` is `Wait_0`, a single pose, so he stood still. Standing, his `Wait` (90 frames) and his
+  `Search` (looking around, 190) now play in turn (`idleCycle` with `idleCycleAlways`, a form option for an idle that
+  plays but stands still). Search's clip is a guess by name: if it is not him looking around, the log shows it.
+- **Moblin destroyed**: a blow from behind turns him back and his Soul rests five minutes (grey tile, the minutes
+  shown), as two hearts taken do.
+- **Wolfos flip**: while a hop plays, A and X are kept from the game (Link's own back flip or jump cannot start again
+  under it), no attack, leap or new hop begins until it ends, and once Link is down while it plays on, the stick is
+  kept too.
+
+## v0.10.15: no sliding through an attack; the Moblin's armour as real invincibility; the Wolfos's flip
+
+- **Every form**: through a melee attack (and a flinch) the left stick is kept from the game. Before, Link was only slowed
+  to a quarter (the least `player.setSpeedRate` goes), so he slid along under the swing. A lunge or a leap still moves
+  him (the script does that, not the stick). Ranged attacks are unchanged.
+- **Moblin**: the game's own invincibility (`player.setInvincible`, as the fliers use) is held while no enemy is within
+  5 m behind him, so a blow from the front does nothing: no harm, no flinch, no knockback (v0.10.1 gave the life back
+  after the hit, and he still flinched). When an enemy is behind him it lets go, and a blow from behind turns him back
+  to Link at once.
+- **Wolfos back flip**: the graph's names line up with its clips by length: `BackFlip` is `Back_Jump`, 66 frames, one
+  flip landed (`BackFlipLong_*` is the long flip held in the air, `BackStep_*` its side hops). v0.10.14 held it 73
+  frames: still for its last 7, then the guard or idle cut in. Now 64 frames, then what follows cross-fades in over 12.
+
+## v0.10.14: the Moblin's thrust eased out; the Wolfos's guard, flip and pounce
+
+- **Moblin**: his thrust (`Discover`, 50 frames) ends on the spear in the ground, and he snapped straight to his idle.
+  Now its last 10 frames play at 0.3x (from frame 40), and his idle cross-fades in over 20 frames as the attack ends
+  (`endBlend` on a form).
+- **Wolfos guard**: `Guard` (80) raises its arms over its face, holds them about a second and lowers them; then it stood
+  still. Now it is held at frame 20, arms up, for as long as ZL is (`guardHold`).
+- **Wolfos back flip**: `BackFlip` is its whole flip (BackFlip_St 36, BackFlip_Ed 37). v0.10.0 cut it for `BackStep_Ed`
+  as soon as Link landed (10 to 19 frames in), so it snapped upright mid-flip. Now it plays whole (`whole` on a hop),
+  sped to at most 1.8x.
+- **Wolfos pounce**: its graph's events give a 69-frame node, Jump_St 41 then Jump_Ed 28, hitting from frame 25 to 49.
+  v0.10.0 also played 20 frames of `Jump_Lp` (its hang at the top of a long jump), so it hung high with its arms out.
+  Now it is Jump_St then Jump_Ed, the leap from frame 14 to 41, Link 0.5 m up (the clips rise on their own).
+
+## v0.10.13: Ganondorf's red ball as a hidden copy of him; a smooth pound
+
+- **What v0.10.12's run showed**: the boss ball's looks were seen (green, and the white holy light ball) but at his head,
+  and none of his own effects ever showed on another model: his red charge is drawn on his hand's bone.
+- **The ball now**: a hidden copy of his own stand-in, holding his raise (`BasicAttack_Loop`, nearly still), made as the
+  charge begins at his own place, with his red charge (光球チャージ) asked on it, so the charge is drawn on its hand. At the
+  throw it flies so that its hand follows the ball's path (`carrier` on a ranged attack), and his ball's hit (光球ヒット)
+  is asked where it lands. Held 3.5 m up, at his raised right hand. The charge is no longer asked on him: if no red shows
+  in his hand while he charges, the copy's effect is not drawn (send the log).
+- **The pound**: no hold. v0.10.11 stopped the clip and v0.10.12 slowed it for a second, then snapped back (a stutter).
+  Now his landing (`SpecialAttack_Land`) plays whole at 0.6x from the pound on (`rates` on an attack), so his fist stays
+  down about 1.3 s while the wave spreads, then `SpecialAttack_End` and back up.
+
+## v0.10.12: Ganondorf's ball held, his pound eased
+
+- **Why no look showed**: each ball was made at the throw and asked its effects 2 frames later, but a newly made actor's
+  effects take a moment to load (Phantom Ganon's ball showed only when asked again 40 frames in), and the thrown ball
+  landed within about 12 frames. Now the ball is made as the charge begins and held in his raised right hand (2.6 m up,
+  at his hand's side), its effects asked at 3 and 40 frames, then thrown from there. The seven looks are still tried in
+  turn, one a throw.
+- **The pound**: held slowed (the clip at 0.3x while the effects play, about 18 of its frames) instead of stopped, so his
+  cape falls instead of standing in the air; then `SpecialAttack_End` (his rise) and back up to his float, instead of
+  snapping to his idle.
+
+## v0.10.11: Ganondorf's real landing; finding his ball's look
+
+- **The pound's landing is `SpecialAttack_Land`** (and `SpecialAttackStrong_Land`): his fist into the ground, held there
+  while the effects play. v0.10.10 played `SpecialAttack_End`, which is not the pound: he stood up.
+- **His ball was not seen**: his charge (光球チャージ) is drawn on his hand's bone, which the ball's shadow model lacks.
+  Until the one that shows is found, each ZR throw tries the next of seven looks, and the log says which
+  (`its ball, look N of 7: ...`): three of his own effects on his ball, four of the boss ball's (evil light ball, first
+  shot, holy light ball, its dark and light glows). His red charge still glows in his hand while he charges.
+
+## v0.10.10: Ganondorf's pound held, wider, and a red ball
+
+- **His fist stays in the ground** while the pound's effects play: he is held still (`freeze` on an attack: the clip's
+  pace 0 and the attack's clock stopped) 1 second after the pound (1.25 s after the strong one). The pound now lands on
+  its own clip's throw event (`Attack_Ground_Ed`, frame 7), a little later than v0.10.9's.
+- **The shockwave covers what it hurts**: one at his feet and a ring round it (`ring` on a spawn): 6 at 2.8 m for the
+  4.5 m pound, 8 at 4.2 m for the 6.5 m strong one. (Effects cannot be scaled from a mod: more of them instead.)
+- **His light ball is red and in his raised hand**: his own charge (光球チャージ) glows in his right hand, and the thrown
+  ball is a new actor, `Bryblee_GanondorfBall` (his own effect link on the balls' shadow model,
+  `tools/gen_twinrova_balls.py`), with that charge asked on it as it flies and his ball's hit (光球ヒット) where it lands.
+  v0.10.9 drew Phantom Ganon's green ball at his chest.
+
+## v0.10.9: Ganondorf's pounds and light ball
+
+- **Ground pounds hurt all round him**: each Y attack's landing hits every enemy within 4.5 m (the strong one 6.5 m, 3
+  hearts), not only in front (`area` on an attack).
+- **Their effects**: his own effect link's keys at their frames (`fx` on an attack: his fist's glow, the dark wave's
+  omen and wave, the strong one's fall, impact and landing), and his thunder shockwave where he lands: a new actor,
+  `Bryblee_GanondorfShockwave` (`tools/gen_twinrova_balls.py`, the bullet `Ganondorf_Bullet_Thunder_Shockwave`'s effect
+  link on the plain stand-in, the balls' shadow model), its `ThunderShockWave_Shoot_Effect` asked and kept a second
+  (`spawn` on an attack).
+- **ZR: his light ball** again (it was taken out in v0.10.1): charged overhead and thrown as Phantom Ganon's, the same boss
+  ball, with his own charge glow (光球チャージ).
+- **Holding ZL**: his parry's raise, then his own Wait; turning on the spot to what ZL holds plays Wait too (his Fly played
+  once and held, so he stood frozen).
+
+## v0.10.8: fliers untouchable up high (needs Longshot with longshot-patches/0008)
+
+While a flier (Twinrova, Kotake, Phantom Ganon, Ganondorf) is 2 m up or more, Link is held in the game's own
+invincibility (Longshot's new `player.setInvincible`, the Cheats mod's Invincible row's): the game turns every hit away
+itself, so no damage, no flash and no knockback, while enemies still see him, aim and swing. Below 1.5 m (Twinrova's
+rush, Kotake's charge, a landing) he can be hit again, and it ends with the form. On a Longshot without the patch,
+v0.10.7's undoing of blows from below is still there.
+
+## v0.10.7: fliers out of reach
+
+The game hits Link's own body, which stays on the ground under a flier. A form drawn 2 m up or more (Twinrova, Kotake,
+Phantom Ganon, Ganondorf) now takes no harm from a blow whose maker stands more than 2.5 m below its feet: the hit is
+undone (life put back, no red flash, not counted toward the two hearts), and a block Link could not make is not taken
+either. Shots (arrows, rocks, magic: a projectile hits, its maker owns it) still land. The game's own knockback of Link
+may still show.
+
+## v0.10.6: the camera fix
+
+v0.10.5 asked Longshot for Twinrova's camera 5.5 m higher; `setDistanceScale` takes -5 to 5, refused it, and the mod fell
+back to the old wide angle (120 degrees) for every form for the rest of the run. Now her lift is 5 m, the mod keeps its
+asks to Longshot's ranges, and a refusal holds for that form only.
+
+## v0.10.5
+
+- **Twinrova**: the camera 4x the game's distance (the most `setDistanceScale` takes), its look point 5.5 m up, 1.4x the
+  angle; she moves at 4x Link's speed (asked for 5x: Longshot's `player.setSpeedRate` stops at 4).
+- **Navi floats with the fliers** (Phantom Ganon, Kotake, Twinrova, Ganondorf): while she hovers by Link her model is drawn
+  as high as the form (her root bone moved up with `actors.poseBone`: only the picture, so the lock-on, read from where
+  she is, is unchanged); she eases back down when she flies off to a target, and as the form ends.
+
+## v0.10.4: Twinrova's fire and ice
+
+- **Higher**: drawn 4 m up (was 1.5 m); the camera's look point 4.5 m higher to match. Through her rush she swoops down
+  to 1 m and climbs back (a charge with no height of its own used to drop to the ground); Kotake's charge the same.
+- **Her flight's sway keeps going**: her `Fly` played once and held its last pose; walking and running now play `Fly_Start`
+  and `Fly` in turn, cross-faded (`moveCycle`).
+- **ZR: her balls**, from her hands in turn as in her fight: the left hand's **ice** (`Attack_L`), the right hand's
+  **fire** (`Attack_R`), each thrown at frame 87 (the clip's `ObjThrow` event) at the target ZL holds or the nearest enemy
+  ahead, else down to the ground ahead, hitting what is within 2 m where it lands. Each ball is the game's own bullet's
+  look: new actors `Bryblee_TwinrovaIce` / `Bryblee_TwinrovaFire` (`tools/gen_twinrova_balls.py`: the bullet's model and
+  effect link on the plain stand-in), its effect key `魔法弾` asked as it flies and `インパクト` where it lands (needs
+  Longshot's `actors.emitEffect`, patch 0003).
+- **Y: her rush**, as in her fight (the graph's own attack besides the throws).
+
+## v0.10.3
+
+- **Great Moblin** taken out (it does not walk around): no longer a Soul or a drop; a save that has it has it taken
+  away (`RETIRED_SOULS`, `src/souls.ts`). Its game files stay in `romfs/`, unused.
+- **No jump attack for a form that cannot jump** (Iron Knuckle, Dodongo, Stalchild, Moblin, King Dodongo, the fliers):
+  ZL + A is kept from Link, so his jump attack, side hop and back flip no longer lift the creature. Ganon's own jump
+  attack (ZL + A, stick forward) stays.
+- **Moblin**: his spear thrust stays in place (no lunge); he moves at three times Link's speed (`moveRate`, Longshot's
+  `player.setSpeedRate`, slowed as before during an attack).
+- **Kotake** moves at twice Link's speed.
+- **Twinrova**'s camera further back: 3x the game's distance, the look point 3 m higher, 1.25x the angle.
+
+## v0.10.2: the camera further back (needs Longshot with longshot-patches/0007)
+
+The large forms' views at 2.2x to 2.6x the game's angle (110 to 130 degrees) stretched the picture's edges. Now the
+camera is drawn further back instead, with the look point raised, and only a little wider (Longshot's new
+`camera.setDistanceScale`, patch 0007):
+
+| Form | Distance | Look point raised | Angle |
+|---|---|---|---|
+| Ganon | 2.6x | 2.0 m | 1.2x |
+| King Dodongo | 2.4x | 1.0 m | 1.2x |
+| Twinrova | 2.0x | 1.5 m | 1.2x |
+| Kotake, Great Moblin | 1.8x | 1.5 m | 1.15x |
+| Moblin | 1.6x | 1.2 m | 1.1x |
+| Ganondorf | 1.5x | 1.0 m | 1.1x |
+| Iron Knuckle | 1.4x | 0.6 m | 1.1x |
+| Dodongo | 1.3x | 0.3 m | 1.05x |
+
+The game's own camera still turns, locks on and keeps out of walls; the further-back eye is not kept out of walls past
+the game's own distance. On a Longshot without the patch the wide angle alone is used, as in v0.10.1.
+
+## v0.10.1: fixes from the first run of the sixteen
+
+- **Stalchild, Tektite and Great Moblin appear**: the game gave their armed stand-ins up. `form_weapons.py` now copies
+  the shapes the attack unit names itself (the Great Moblin's club, the Tektite's legs) and a contact collection for each
+  name the unit uses (the Stalchild's is "Attack"). Each also has a plain twin with no weapon
+  (`Enemy_<id>_BrybleeFormP`), used if the armed one is still refused (its hits are then the script's).
+- **Wider views**: Moblin 1.8x, Kotake 2.2x, Twinrova 2.4x, Ganon and King Dodongo 2.6x (the game's limit is 140
+  degrees: 2.8x at most).
+- **Kotake** is drawn 2.6 m up (her broom no longer touches the ground).
+- **No blasts**: King Dodongo (his roll only), Dodongo (its tail spin only), Twinrova (her rush only), Kotake (her charge
+  only), Ganondorf (no light ball; his dives only).
+- **Ganon's legs**: his graph has four slots (Upper, Lower, Visibility, Arm); the body's state now plays on slot 1 too,
+  `Visibility_Default` and `Arm_Wait` on theirs, and his walk's speed variable (`DesiredSpeed`) is set. The slots' order
+  is a guess: the log line `form Ganon: N animation slots: ...` shows them.
+- **Moblin**: armoured in front. A hit from the front does nothing (the block is always up, ZL or not); a hit from behind
+  turns him back at once. His spear thrust carries him 8 m forward. Walking or running into an enemy he faces hurts it
+  (a quarter heart, once every 45 frames per enemy).
+- **Skull Kid**: no melee. ZR shoots a Deku Nut straight ahead (or at the target) with his attack's swing. Y does
+  nothing.
+- **Dark Link**: Link himself in Dark Link's body. The stand-in plays nothing; each frame it takes Link's pose (up to
+  64 bones, rotations only), so Link's own sword (Y), jump, roll and shield work as usual. Needs the permission
+  `actors.pose` (the game asks once). Link's sword and shield stay hidden.
+
 ## v0.10.0: sixteen new Souls (untested in game)
 
 Every Soul of the 3.0 list now has a form, except the Business Scrub, the grabbers (Gibdo, ReDead, Dead Hand: later)

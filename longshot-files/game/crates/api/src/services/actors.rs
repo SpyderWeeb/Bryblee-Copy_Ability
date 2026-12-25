@@ -230,6 +230,8 @@ pub(crate) struct ActorsService {
     pub(crate) anims: super::animations::Anims,
     /// Link's speed rate held (`player.setSpeedRate`): one mod's at once.
     speed_hold: Option<SpeedHold>,
+    /// The mods holding Link invincible (`player.setInvincible`, Bryblee local change 0008): each its live effect.
+    invincible_holds: Vec<(ModId, LiveKey)>,
 }
 
 /// A mod's hold on Link's speed rate (`player.setSpeedRate`): the core's mod speed rate while it lasts.
@@ -482,6 +484,48 @@ impl Services {
         game_core::debug::set_mod_speed_rate(None);
         host_sys::log::info(&format!("mods: {id}: lets go of Link's speed rate"));
         Some(h.live)
+    }
+
+    /// `player.setInvincible` (Bryblee local change 0008): this mod's hold on the game's own invincibility for Link (the
+    /// Cheats mod's Invincible row's: no damage and no reaction to a hit) taken or let go; Link is invincible while any
+    /// mod holds it or the row is on. False outside play when taking it.
+    pub(crate) fn player_set_invincible(&self, cx: &CallCx<'_>, on: bool) -> ApiResult<bool> {
+        let main = cx.main()?;
+        let id = cx.mod_id;
+        let held = self.actors.borrow().invincible_holds.iter().any(|(m, _)| m == id);
+        if on {
+            if held {
+                return Ok(true);
+            }
+            if self.game_mode() != GameMode::Play {
+                return Ok(false);
+            }
+            let owner = id.clone();
+            let live = self.live_add(main, id, "Link invincible (player.setInvincible)".into(), move |s, _| {
+                s.invincible_drop(&owner);
+            });
+            let mut s = self.actors.borrow_mut();
+            s.invincible_holds.push((id.clone(), live));
+            game_core::invincible::set_mod(true);
+            drop(s);
+            host_sys::log::info(&format!("mods: {id}: holds Link invincible"));
+            return Ok(true);
+        }
+        if let Some(key) = self.invincible_drop(id) {
+            self.live_end(key);
+        }
+        Ok(true)
+    }
+
+    /// This mod's hold on Link's invincibility ended: its live effect's key, if it held one.
+    fn invincible_drop(&self, id: &ModId) -> Option<LiveKey> {
+        let mut s = self.actors.borrow_mut();
+        let at = s.invincible_holds.iter().position(|(m, _)| m == id)?;
+        let (_, key) = s.invincible_holds.remove(at);
+        game_core::invincible::set_mod(!s.invincible_holds.is_empty());
+        drop(s);
+        host_sys::log::info(&format!("mods: {id}: lets go of Link's invincibility"));
+        Some(key)
     }
 
     /// `player.clearSpeedRate`: this mod's hold on Link's speed rate ended; true when it held one.

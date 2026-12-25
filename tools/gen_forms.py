@@ -25,6 +25,7 @@ FORMS={   # Soul -> (the creature's actor, its ASRef)
   'GerudoThief':('Enemy_MiddleBoss_GerudoThief',None),
   'IronKnuckle':('Enemy_IronKnuckle_Silver',None),
   'Kotake':('Enemy_DungeonBoss_Kotake',None),
+  'Koume':('Enemy_DungeonBoss_Koume',None),   # (v0.10.43: Kotake's sister, her fire: Kotake's model in her colour)
   'Twinrova':('Enemy_DungeonBoss_Twinrova',None),
   'Ganondorf':('Enemy_DungeonBoss_Ganondorf',None),
   'Ganon':('Enemy_DungeonBoss_Ganon',None),
@@ -32,7 +33,12 @@ FORMS={   # Soul -> (the creature's actor, its ASRef)
   'KingDodongo':('Enemy_DungeonBoss_Dodongo',None),
   'Dodongo':('Enemy_Dodongo',None),
   'Tektite':('Enemy_Tektite_Red',None),
+  # (v0.10.1: Skull Kid's nut, the shot of his ranged attack: a stand-in with the Deku Nut's model, moved by the mod)
+  'SkullKidNut':('Item_DekuNut',None),
 }
+# (v0.10.1) A plain twin with no weapon (Enemy_<Soul>_BrybleeFormP), the stand-in the form falls back to when the game
+# gives the armed one up (form_weapons.py arms only Enemy_<Soul>_BrybleeForm)
+PLAIN={'GreatMoblin','Stalchild','Tektite'}
 ONLY=[a for a in sys.argv[4:]]   # (v0.10.0: soul ids to make; none: all)
 SWAP=('ASRef','AnimationRef','ModelInfoRef','ELinkRef','SLinkRef','AnimeDrivenMoveRef')
 # A creature holding its weapon in its right hand also gets a variant with its weapons swapped (Enemy_<Soul>_BrybleeFormL):
@@ -56,7 +62,7 @@ tk,(tp,te,tv)=actor_param(tpl,TEMPLATE)
 AI='RSDB/ActorInfo.Product.111.rstbl.byml.zs'; GAI='RSDB/GameActorInfo.Product.111.rstbl.byml.zs'
 ai,aie,aiv=byml2.load(read_mod(AI)); gai,gaie,gaiv=byml2.load(read_mod(GAI))
 arow={r['__RowId']:r for r in ai}; grow={r['__RowId']:r for r in gai}
-variants=[(soul,creature,'') for soul,(creature,_) in FORMS.items()]+[(soul,FORMS[soul][0],'L') for soul in MIRROR]
+variants=[(soul,creature,'') for soul,(creature,_) in FORMS.items()]+[(soul,FORMS[soul][0],'L') for soul in MIRROR]+[(soul,FORMS[soul][0],'P') for soul in sorted(PLAIN)]
 if ONLY: variants=[v for v in variants if v[0] in ONLY]
 for soul,creature,var in variants:
     name=f'Enemy_{soul}_BrybleeForm{var}'

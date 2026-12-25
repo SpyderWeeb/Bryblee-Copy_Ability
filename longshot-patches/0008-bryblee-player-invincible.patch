@@ -1,0 +1,177 @@
+diff --git a/game/crates/api/src/services/features.rs b/game/crates/api/src/services/features.rs
+--- a/game/crates/api/src/services/features.rs
++++ b/game/crates/api/src/services/features.rs
+@@ -149,6 +149,8 @@
+         // (Link's speed rate scales the speeds the game sets on his controller at these sites, as Movement speed does:
+         //  all four are needed, `named_with` checks that; any one here only lets that check run)
+         "player.setSpeedRate" | "player.clearSpeedRate" => &SPEED_SITES,
++        // (Link's update puts the invincibility's name in his life's list: Bryblee local change 0008)
++        "player.setInvincible" => &["player.update"],
+         "actors.play" | "actors.expression" | "actors.setAnimVar" | "actors.stopAnimation" | "actors.emitEffect"
+         | "actors.tint" => {
+             &["actors.animate"]
+@@ -239,6 +241,7 @@
+         "player.setSpeedRate" | "player.clearSpeedRate" => {
+             player_has(game_core::player::field::PRESENT) && SPEED_SITES.iter().all(|s| placed(s))
+         }
++        "player.setInvincible" => player_has(game_core::player::field::PRESENT) && placed("player.update"),
+         "player.setAge" | "world" | "world.destinations" | "world.travel" | "world.states" | "world.state"
+         | "world.setState" => true,
+         // (the closest-point call, the manager's variable and the update's site found in this build: game_core::nav)
+diff --git a/docs/modding/writes.md b/docs/modding/writes.md
+index cdb6df86..4107048f 100644
+--- a/docs/modding/writes.md
++++ b/docs/modding/writes.md
+@@ -24,6 +24,7 @@ and range, and a short deny list covers flags a mod must not write blind") and 1
+ | `player.setPosition(position)` (`longshot/player`) | where Link stands in his map: his character controller is asked to go there at his next update, as the Debug tab's Mark and Return move him | metres, finite, within 1,000 km of the origin |
+ | `player.resetAirPeak()` (`longshot/player`) | the highest point of Link's jump (`player.state().airPeakY`), set to his y now, as the game sets it while he stands: a jump after it peaks from here, and a fall (his fall damage too) is measured from here. For a practice tool that measures each try from the same start | none |
+ | `player.setSpeedRate(rate)`, `player.clearSpeedRate()` (`longshot/player`) | Link's movement speed while the player steers him (walk, run, swim), held at `rate` times his own until cleared or the mod stops, as the Cheats mod's Movement speed scales it and multiplied with it (the two together 0.25 to 4 times his own). One mod holds it at once. `setSpeedRate` is taken in play only (`false` outside it, whoever holds the rate); in play, another mod's `setSpeedRate` throws `ArgumentError` naming the holder. `clearSpeedRate` ends the mod's own hold at any time, a load too (`true` when it held one) | 0.25 to 4 |
++| `player.setInvincible(invincible)` (`longshot/player`, Bryblee local change 0008) | Link held invincible through the game's own invincibility (the Cheats mod's Invincible row's): every hit on him turned away by the game, no damage and no knockback; enemies still see him and swing. Any number of mods may hold it; he is invincible while one does or the row is on, and the mod's hold goes when it stops. Taken in play only (`false` outside it) | `true` / `false` |
+ | `world.travel(map)` (`longshot/world`), `player.setAge(age)` (`longshot/player`) | the map Link is in, or his age (the game's own `Sequence_IsChildhood`, then the map loaded again for that age): through the game's own map change, the event request an entrance sends, as the Debug tab's Teleport and Switch age do. [`world.destinations()`](reference.md) lists the maps | a destination's map; `"child"` or `"adult"` |
+ 
+ The first four, and `player.setSpeedRate`, return a boolean: **`true`** when the write is taken, **`false`** when the game is not in play now and nothing was
+diff --git a/game/crates/api/src/services/actors.rs b/game/crates/api/src/services/actors.rs
+index 59c553f9..6de35d86 100644
+--- a/game/crates/api/src/services/actors.rs
++++ b/game/crates/api/src/services/actors.rs
+@@ -230,6 +230,8 @@ pub(crate) struct ActorsService {
+     pub(crate) anims: super::animations::Anims,
+     /// Link's speed rate held (`player.setSpeedRate`): one mod's at once.
+     speed_hold: Option<SpeedHold>,
++    /// The mods holding Link invincible (`player.setInvincible`, Bryblee local change 0008): each its live effect.
++    invincible_holds: Vec<(ModId, LiveKey)>,
+ }
+ 
+ /// A mod's hold on Link's speed rate (`player.setSpeedRate`): the core's mod speed rate while it lasts.
+@@ -484,6 +486,48 @@ impl Services {
+         Some(h.live)
+     }
+ 
++    /// `player.setInvincible` (Bryblee local change 0008): this mod's hold on the game's own invincibility for Link (the
++    /// Cheats mod's Invincible row's: no damage and no reaction to a hit) taken or let go; Link is invincible while any
++    /// mod holds it or the row is on. False outside play when taking it.
++    pub(crate) fn player_set_invincible(&self, cx: &CallCx<'_>, on: bool) -> ApiResult<bool> {
++        let main = cx.main()?;
++        let id = cx.mod_id;
++        let held = self.actors.borrow().invincible_holds.iter().any(|(m, _)| m == id);
++        if on {
++            if held {
++                return Ok(true);
++            }
++            if self.game_mode() != GameMode::Play {
++                return Ok(false);
++            }
++            let owner = id.clone();
++            let live = self.live_add(main, id, "Link invincible (player.setInvincible)".into(), move |s, _| {
++                s.invincible_drop(&owner);
++            });
++            let mut s = self.actors.borrow_mut();
++            s.invincible_holds.push((id.clone(), live));
++            game_core::invincible::set_mod(true);
++            drop(s);
++            host_sys::log::info(&format!("mods: {id}: holds Link invincible"));
++            return Ok(true);
++        }
++        if let Some(key) = self.invincible_drop(id) {
++            self.live_end(key);
++        }
++        Ok(true)
++    }
++
++    /// This mod's hold on Link's invincibility ended: its live effect's key, if it held one.
++    fn invincible_drop(&self, id: &ModId) -> Option<LiveKey> {
++        let mut s = self.actors.borrow_mut();
++        let at = s.invincible_holds.iter().position(|(m, _)| m == id)?;
++        let (_, key) = s.invincible_holds.remove(at);
++        game_core::invincible::set_mod(!s.invincible_holds.is_empty());
++        drop(s);
++        host_sys::log::info(&format!("mods: {id}: lets go of Link's invincibility"));
++        Some(key)
++    }
++
+     /// `player.clearSpeedRate`: this mod's hold on Link's speed rate ended; true when it held one.
+     pub(crate) fn player_clear_speed_rate(&self, cx: &CallCx<'_>) -> bool {
+         let Some(key) = self.speed_rate_drop(cx.mod_id) else { return false };
+diff --git a/game/crates/api/src/services/game.rs b/game/crates/api/src/services/game.rs
+index 04cc7855..cac307ff 100644
+--- a/game/crates/api/src/services/game.rs
++++ b/game/crates/api/src/services/game.rs
+@@ -594,6 +594,10 @@ impl PlayerApi for Services {
+         Ok(self.player_clear_speed_rate(cx))
+     }
+ 
++    fn set_invincible(&self, cx: &mut CallCx<'_>, invincible: bool) -> ApiResult<bool> {
++        self.player_set_invincible(cx, invincible)
++    }
++
+     fn set_age(&self, cx: &mut CallCx<'_>, age: &str, promise: Promise) -> ApiResult<()> {
+         self.travel_age(cx, age, promise)
+     }
+diff --git a/game/crates/game-core/src/invincible.rs b/game/crates/game-core/src/invincible.rs
+index f8e434e6..d7a184e7 100644
+--- a/game/crates/game-core/src/invincible.rs
++++ b/game/crates/game-core/src/invincible.rs
+@@ -18,7 +18,7 @@
+ //! Each update reads one switch while the row is off and Longshot's name is not in the list; with it on, the list (a
+ //! few hashes) is read too. The game's function is called only when the name must go in or come out.
+ 
+-use std::sync::atomic::{AtomicU64, Ordering};
++use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+ 
+ use guest::GuestCtx;
+ 
+@@ -31,6 +31,21 @@ use crate::mem;
+ /// The life component Longshot's name was last put in, 0 none: whether one may need it taken out.
+ static HELD: AtomicU64 = AtomicU64::new(0);
+ 
++/// A mod's hold on the same invincibility (`player.setInvincible`, Bryblee local change, longshot-patches/0008): the
++/// row's name in Link's list while either is on.
++static MOD: AtomicBool = AtomicBool::new(false);
++
++/// Sets whether a mod holds Link invincible (the API's: any mod holding it).
++pub fn set_mod(on: bool) {
++    MOD.store(on, Ordering::Relaxed);
++}
++
++/// Whether a mod holds Link invincible.
++#[must_use]
++pub fn mod_on() -> bool {
++    MOD.load(Ordering::Relaxed)
++}
++
+ /// A life component's no-reaction list, as the game reads it.
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ struct List {
+@@ -124,7 +139,7 @@ pub fn set(caller: &mut impl Caller, life: u64, on: bool, name: u32) -> Result<(
+ /// Link's update (`crate::debug::player_update`, on his thread; `components` his): Longshot's name put in his list
+ /// while the row is on, and taken out once it is off.
+ pub fn link_update(g: &mut GuestCtx<'_>, components: u64) {
+-    let on = crate::debug::invincible();
++    let on = crate::debug::invincible() || mod_on();
+     if !on && HELD.load(Ordering::Relaxed) == 0 {
+         return;
+     }
+diff --git a/game/modapi/schema/player.toml b/game/modapi/schema/player.toml
+index 14fab11b..a50e1f9b 100644
+--- a/game/modapi/schema/player.toml
++++ b/game/modapi/schema/player.toml
+@@ -120,6 +120,19 @@ contexts = ["mod"]
+ doc = "Ends this mod's held speed rate: Link's speed is his own (or Movement speed's) again from his next update."
+ returns = { type = "bool", doc = "True when this mod held one to end." }
+ 
++[[function]]
++name = "setInvincible"
++since = "0.1"
++permission = "state.write"
++contexts = ["mod"]
++doc = """Holds Link invincible (`invincible` true) or lets go (false): the game's own invincibility, the Cheats mod's Invincible \
++row's, so the game turns every hit on him away itself, with no damage and no reaction (no knockback, no flinch). \
++Enemies still see him, aim at him and swing. A hit the game marks to land anyway still lands. He is invincible while \
++any mod holds it or the row is on; it is put back after a map load, and let go when the mod stops. Taken in play only. \
++Bryblee local change (patch 0008). **Preview**: not confirmed by a mod's run (the row's is)."""
++params = [{ name = "invincible", type = "bool", doc = "True: held invincible; false: this mod lets go. (Not `on`: a reserved name.)" }]
++returns = { type = "bool", doc = "True when held (or let go); false when taking it outside play." }
++
+ [[function]]
+ name = "setAge"
+ since = "0.1"

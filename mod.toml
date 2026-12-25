@@ -1,5 +1,49 @@
 #:schema https://longshot.magicbean.dev/schemas/mod.schema.json
 # Bryblee for Longshot 4.x: a standalone mod (no Longshot source changes).
+# v0.10.44: Koume's throw no longer shows Kotake's ice head.
+# v0.10.43: Koume, Kotake's sister, her fire (her beam's fire ball, aimed; given at her defeat); held balls (Ganondorf's, Phantom Ganon's) kept in the hand and alight while aiming.
+# v0.10.42: magic costs on the game's scale (240 to the meter's 8 blocks): fire and ice 20, light 40; Ganondorf's ground pounds hurt further (6.5 m and 9 m) for as long as their wave spreads.
+# v0.10.41: the energy, fire, ice and light attacks take magic: fire and ice 2, light (Ganondorf, Phantom Ganon) 4.
+# v0.10.40: every transformation's damage scaled down (setting "Transformation damage", 50% by default).
+# v0.10.39: fire lights what can be lit (bombs; torches if the game lets them), ice holds enemies still for 3 seconds.
+# v0.10.38: flames and landed shots removed when the form ends; King Dodongo's suction kept while he holds his breath.
+# v0.10.37: the aiming view from each form's own body height (Ganondorf's first aim took another form's); King Dodongo and Dodongo crawl round as the aim turns them.
+# v0.10.36: ZL lock-on comes first while aiming: no reticle or aiming view, the shot at the enemy ZL holds.
+# v0.10.35: the reticle and aiming for Phantom Ganon, Skull Kid and Ganondorf (moving), King Dodongo and Dodongo (standing still).
+# v0.10.34: aiming by the right stick alone; the left stick moves while aiming.
+# v0.10.33: aiming idles (the throw on letting go of ZR, quicker); Twinrova's body held at its height through her throw; her balls given a model bind (held on her hands); Kotake's brooms all hidden through her beam; the reticle fixed in the middle of the view; smoother crossing of walls.
+# v0.10.32: the aim reticle rebuilt from the game's own bow pointer; Twinrova's and Kotake's shots held on their hand bones; Kotake's riding broom hidden through her beam; the aiming view further back; fliers cross walls no higher than their float.
+# v0.10.31: Kotake and Twinrova: no melee; their shots aimed as Link's bow (ZR held: an over-the-shoulder view, the sticks aim, a reticle; let go to throw); Kotake's beam attack added (an ice ball).
+# v0.10.30: Tektite turns with the stick and moves only by its leap (stick ahead + A), no Y; Kotake and Twinrova drawn down to the ground by their body bone through their attacks; Twinrova's rush 22 m.
+# v0.10.29: no bone hold for Kotake and Twinrova (it held them up); Kotake's wind-up 3x and her model sunk to the ground for her spin; fliers keep their facing after an attack; Ganon's attacks at their own pace; Tektite hops to move, straight, tighter reach.
+# v0.10.28: Kotake and Twinrova held at the attack's height by the bones their clips lift; Ganon's legs sped with his body in sped-up attacks; Tektite hits by script.
+# v0.10.27: thief no jump; Kotake's held height kept from her first attack; Ganon no flinch, an effect on each enemy he hits, his rush at 2x; Tektite turned the other way.
+# v0.10.26: Ganondorf's cloth; Kotake's body held at its height through her charge; Dinolfos step attack hits by script; thief side hops the right way; Ganon's and Stalchild's walks slower; no Stalchild back flip; King Dodongo rolls once curled; Tektite no hops, turned straight.
+# v0.10.25: Dinolfos attacks 1.6x; thief leap one cut; Kotake and Twinrova swoop to the ground to attack; Phantom Ganon rises back 2x; Ganondorf sides swapped back; Ganon faster, Stalchild slower; Iron Knuckle 2 m pickup.
+# v0.10.24: Wolfos back flip only (no side hops) and a press in its leap attacks after it; thief faster ahead; Stalchild ahead only under ZL; Ganon's legs paced with his body, 3 m pickup; King Dodongo's breath timed to his mouth; Tektite calmer.
+# v0.10.23: Ganon's cloth (mane, cape) simulated; Wolfos and thief leap over their mark and attack from behind; Wolfos ahead only under ZL (hops kept); Twinrova's rush at 2x.
+# v0.10.22: no ZL for the Iron Knuckle, Dodongo and Moblin (the Moblin turns freely again); Lizalfos, Dinolfos and thief sides swapped back; no walking back under ZL for the Lizalfos and Dinolfos; the Stalfos faster.
+# v0.10.21: the thief at 1.6x, hits at the blade; fire streams for both Dodongos; Iron Knuckle, Dodongo and Moblin walk ahead only; ZL walking fixed per creature.
+# v0.10.20: walking back and sideways that way (Skull Kid, Wolfos, Iron Knuckle); King Dodongo's fireball; the Dodongo's flame, faster spin and tail; hits on contact; big bodies pick up.
+# v0.10.19: walk and run clips paced to Link's speed; the Dodongo slowed to its walk, spins, breathes fire (ZR); King Dodongo breathes fire (ZR).
+# v0.10.18: the Gerudo thief's back flip at 1.2x; ZL + A her own leap into a cut; Dark Link retired.
+# v0.10.17: the Wolfos runs twice as fast; walking back or sideways plays the walk that way; the Gerudo thief flip played out; Dark Link's arms and head posed.
+# v0.10.16: the Moblin looks around standing, and his Soul rests five minutes when he is destroyed; the Wolfos flip cannot be cut or doubled.
+# v0.10.15: no sliding through a melee attack (every form); the Moblin invincible while nothing is behind him; the Wolfos back flip at its real length.
+# v0.10.14: the Moblin's thrust eased out; the Wolfos holds its guard while ZL is, flips whole, pounces as its graph does.
+# v0.10.13: Ganondorf's ball as a hidden copy of him with his red charge on its hand; his pound's landing played whole at 0.6x (no stop, no snap).
+# v0.10.12: Ganondorf's ball made at the charge and held in his hand (its effects had no time to show); his pound slowed, not stopped, then his rise.
+# v0.10.11: Ganondorf's pound plays its real landing (fist in the ground); his ball tries a look a throw, logged, to find one that shows.
+# v0.10.10: Ganondorf: his fist held in the ground while the pound's effects play, the shockwave in a ring as wide as the hurt, his red light ball from his raised hand.
+# v0.10.9: Ganondorf: his ground pounds hurt all round him, with his own effects and thunder shockwave; his light ball on ZR again; his idle while he tracks.
+# v0.10.8: a flier high up holds Link invincible (Longshot patch 0008, player.setInvincible): no hit, no knockback; hittable again below 1.5 m.
+# v0.10.7: a flier high up takes no blow from the ground below (shots still land).
+# v0.10.6: the camera fix: Twinrova's lift kept to 5 m (5.5 was refused, and every form fell back to the wide angle).
+# v0.10.5: Twinrova's camera further back, her speed 4x (the most); Navi floats up with the fliers.
+# v0.10.4: Twinrova higher, her flight's sway kept going, ZR her ice (left hand) and fire (right hand) balls, the game's own look; Kotake and Twinrova keep their height through a charge.
+# v0.10.3: Great Moblin taken out; no jump attack for forms that cannot jump; Moblin 3x speed, no spear lunge; Kotake 2x speed; Twinrova's camera further back.
+# v0.10.2: the large forms' camera further back (Longshot patch 0007, camera.setDistanceScale) instead of a very wide angle; the wide angle alone on a Longshot without it.
+# v0.10.1: Stalchild, Tektite and Great Moblin stand-ins fixed (with plain fallbacks); wider views; Kotake higher; no blasts (King Dodongo, Dodongo, Twinrova, Kotake, Ganondorf); Ganon's legs; the Moblin's armour, spear lunge and ram; Skull Kid's nut (ZR only); Dark Link as Link in his body.
 # v0.10.0: sixteen new Souls (Moblin, Great Moblin, Dinolfos, Skull Kid, Wolfos, Dark Link, Gerudo Thief, Iron Knuckle, Kotake, Twinrova, Ganondorf, Ganon, Stalchild, King Dodongo, Dodongo, Tektite): stand-ins, sounds, drops; untested in game.
 # v0.7.9: ZL found: Longshot's host kept ZL from the game while a Soul is selected (local Longshot change: ZR only); the mask lowering off by default.
 # v0.7.8: the mask lowered in the game's state while transformed (the game's ZL lock-on is off while it is worn).
@@ -33,13 +77,13 @@
 id = "spyderweeb/bryblee"
 name = "Bryblee"
 author = "SpyderWeeb"
-version = "0.10.0"
+version = "0.10.44"
 api = "0.1"
 runtime = "js"
 entry = "src/main.ts"
 content = "src/content.ts"
 description = "The Bryblee mask and its Souls: enemy Souls kept in Quick Select. Early port from the Longshot 3.0 build."
-permissions = ["state.read", "items.read", "items.grant", "input.read", "input.write", "content.add", "actors.read", "actors.write", "actors.spawn", "actors.remove", "actors.animate", "state.write", "gfx.world", "ui.settings", "camera.write", "audio.pad", "audio", "ui.hud", "storage"]
+permissions = ["state.read", "items.read", "items.grant", "input.read", "input.write", "content.add", "actors.read", "actors.write", "actors.spawn", "actors.remove", "actors.animate", "actors.pose", "state.write", "gfx.world", "ui.settings", "camera.write", "audio.pad", "audio", "ui.hud", "storage"]
 requires = ["content.item", "content.item.independentSlot", "items.registerUsable"]
 multiplayer = "all"
 claims = ["input.pad"]   # (the controller filter: Link's B kept from the game while transformed)
@@ -47,6 +91,14 @@ saves = "shared"
 
 [game]
 builds = ["*"]
+
+[[settings]]
+id = "formDamage"
+type = "choice"
+label = "Transformation damage"
+options = ["25%", "50%", "75%", "100%"]
+default = 1
+help = "How hard every transformation hits, against its full strength: lower it so enemies take more than one hit. Applies to every attack (blows, weapons, shots, breaths, ground pounds) while transformed; Link's own attacks are not changed."
 
 [[settings]]
 id = "allSouls"
@@ -73,6 +125,6 @@ help = "Draws where each form's swing can hit: gold, red on its hit frames, and 
 id = "study"
 type = "choice"
 label = "Study a real enemy's animations"
-options = ["Off", "Stalfos", "Lizalfos", "Phantom Ganon", "Phantom Ganon's energy ball (the game's)", "Phantom Ganon's energy ball (the mod's copy)", "Moblin", "Great Moblin", "Dinolfos", "Skull Kid", "Wolfos", "Dark Link", "Gerudo Thief", "Iron Knuckle", "Kotake", "Twinrova", "Ganondorf", "Ganon", "Stalchild", "King Dodongo", "Dodongo", "Tektite"]
+options = ["Off", "Stalfos", "Lizalfos", "Phantom Ganon", "Phantom Ganon's energy ball (the game's)", "Phantom Ganon's energy ball (the mod's copy)", "Moblin", "Great Moblin", "Dinolfos", "Skull Kid", "Wolfos", "Dark Link", "Gerudo Thief", "Iron Knuckle", "Kotake", "Koume", "Twinrova", "Ganondorf", "Ganon", "Stalchild", "King Dodongo", "Dodongo", "Tektite"]
 default = 0
 help = "Logs the animations that enemy's own behaviour plays, its height, moves and hits: one already near Link is watched (Phantom Ganon in his room, 3 minutes), else one is made in front of Link for a minute. It fights: be ready. The two energy balls are made 6 m in front of Link, 1.5 m up, for a minute: does it glow? (the game's own may fly at Link)."
