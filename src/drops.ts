@@ -14,20 +14,22 @@
 // Soul taken away then read as Link's: nothing unlocked, and one he did not have was put on ZR (runs of 2026-12-25: the
 // game's Quick Select listed exactly the Souls whose IsGet was 1, whatever their count).
 import { despawn, died, list, spawn, spawned } from "longshot/actors";
-import { grant, held } from "longshot/items";
+import { held } from "longshot/items";
 import { flags } from "longshot/game";
 import log from "longshot/log";
 import settings from "longshot/settings";
 import { save } from "longshot/storage";
 import { giftShow } from "./giftHud";
-import { GROUP2_SOULS, RETIRED_SOULS, USABLE_SOULS, usableRef } from "./souls";
+import { GROUP2_SOULS, GROUP3_SOULS, RETIRED_SOULS, USABLE_SOULS, usableRef } from "./souls";
 
 const oldItem = (id: string) => `Item_Soul_${id}`;
 const FORMS = new Set(USABLE_SOULS.map((s) => s.id));
 // Bosses, by their actor: the Souls given to Link at their defeat, no pickup (v0.11.2: every boss, as Koume's was since
 // v0.10.43). Twinrova is Kotake and Koume joined: her defeat gives the sisters' too, if theirs were not given
 const BOSS_SOULS: Record<string, string[]> = { Enemy_DungeonBoss_PhantomGanon: ["PhantomGanon"], Enemy_DungeonBoss_Dodongo: ["KingDodongo"],
-  Enemy_DungeonBoss_Kotake: ["Kotake"], Enemy_DungeonBoss_Koume: ["Koume"], Enemy_DungeonBoss_Twinrova: ["Twinrova", "Kotake", "Koume"] };
+  Enemy_DungeonBoss_Kotake: ["Kotake"], Enemy_DungeonBoss_Koume: ["Koume"], Enemy_DungeonBoss_Twinrova: ["Twinrova", "Kotake", "Koume"],
+  // (v0.14.0: group 3)
+  Enemy_DungeonBoss_Gohma: ["Gohma"], Enemy_DungeonBoss_Volvagia: ["Volvagia"] };
 // (v0.11.2) The Great Fairy of the fountain by Ganon's castle (Dm_FairyFountain_Courage, placed in the GanonCastle map)
 // gives Item_FairyBless_DefenseDouble, halved damage: with it, Ganondorf's and Ganon's Souls. The game's own flag of that
 // gift says so, so a save where she gave it already gets them too
@@ -68,23 +70,34 @@ export function hasSoul(id: string): boolean | null {
 }
 
 // A Soul being given: since when, and what to do once Link has it
-const asked = new Map<string, { at: number; then?: () => void }>();
+const asked = new Map<string, { at: number; why: string; then?: () => void; wrote?: number; tries?: number; did?: string }>();
 const settledAt = new Map<string, number>();   // (a Soul's last giving, by frame)
-/** Gives Link a Soul: the one way every Soul comes to him (a pickup, a boss, the Great Fairy, the test settings). */
+/** Gives Link a Soul: the one way every Soul comes to him (a pickup, a boss, the Great Fairy, the test settings).
+ *  (v0.13.10) By the flags the game keeps with its save, no more by Longshot's items.grant: that keeps its grants in one
+ *  file for the whole PC (longshot_mod_items.txt), by save slot number alone. One given and not saved waited there and
+ *  came to whatever was played in that slot next: a new game, another profile (run of 2026-12-25: a new game began with
+ *  17 Souls). The mod has the permission items.grant no more, so what older versions left there is not given either. */
 function giveSoul(id: string, why: string, then?: () => void) {
   if (asked.has(id)) return;
-  asked.set(id, { at: ticks, then });
-  flagSet(`PouchData.${itemOf(id)}.StockNum`, 0);   // (a count left over would leave the pouch no room for it)
-  void grant(usableRef(id)).then((r: any) => soulCame(id, `${why}: ${r}`, r === "given"))
-    .catch((e: any) => { log.warn(`bryblee: ${id}'s Soul (${why}): the grant failed: ${e}`); soulCame(id, `${why}: failed`, false); });
+  asked.set(id, { at: ticks, why, then });
 }
-function soulCame(id: string, how: string, ok: boolean) {
+/** The Souls asked for, given: six a frame (the writes a frame takes), asked again until Link has them. */
+function giveAsked() {
+  let n = 0;
+  for (const [id, a] of asked) {
+    if (a.wrote !== undefined && hasSoul(id)) { soulCame(id); continue; }
+    if ((a.wrote !== undefined && ticks - a.wrote < 10) || n >= 6) continue;
+    n++; a.wrote = ticks; a.tries = (a.tries ?? 0) + 1;
+    a.did = `IsGet ${flagSet(`IsGet.${itemOf(id)}`, 1)}, StockNum ${flagSet(`PouchData.${itemOf(id)}.StockNum`, 1)}`;
+    if (a.tries === 30) log.warn(`bryblee: ${id}'s Soul (${a.why}) has not come to Link yet: ${a.did}`);
+  }
+}
+function soulCame(id: string) {
   const a = asked.get(id);
   if (!a) return;
   asked.delete(id); settledAt.set(id, frameNow);
-  const set = `IsGet ${flagSet(`IsGet.${itemOf(id)}`, 1)}${ok ? "" : `, StockNum ${flagSet(`PouchData.${itemOf(id)}.StockNum`, 1)}`}`;
   clearBottles(id);   // (another of it still lying there)
-  log.info(`bryblee: ${id}'s Soul given to Link (${how}); ${set}`);
+  log.info(`bryblee: ${id}'s Soul given to Link (${a.why}; ${a.did})`);
   a.then?.();
 }
 /** The Soul's bottles lying in the world, taken away. */
@@ -98,8 +111,7 @@ function takeSoul(id: string): string {
 // kept with the save too (storage.save, `soulsHad`), and a Soul not in it was taken back two seconds after a load, as one
 // Longshot's queue had given again. That list can be older than the save it lies by (a manual save, "Save as New", was
 // written with the copy of the save request before it: slot 12 of 2026-12-26 had all 30 Souls in the game's data and 13 in
-// the list, and 17 were taken at each load). What the queue gives again belongs to its slot, found there since it was last
-// saved (docs/modding/items.md): Link keeps it
+// the list, and 17 were taken at each load).
 let known: Set<string> | null = null, knownAt = 0;
 /** Another save's data (one loaded, a new game, the title screen): what is known of Link's Souls is read again. */
 function dropsForget() { known = null; knownAt = 0; asked.clear(); settledAt.clear(); unlockedAt.clear(); noticed.clear(); handing = null; spawning.clear(); }
@@ -114,7 +126,7 @@ function knownTick() {
   else {
     const others = (id: string) => !asked.has(id) && frameNow - (settledAt.get(id) ?? -600) > 60;
     const came = [...own].filter((id) => !known!.has(id) && others(id)), went = [...known].filter((id) => !own.has(id) && others(id));
-    if (came.length) log.info(`bryblee: Souls come to Link, not given by the mod just now (Longshot's queue after a load): ${came.join(", ")}`);
+    if (came.length) log.info(`bryblee: Souls come to Link, not given by the mod: ${came.join(", ")}`);
     if (went.length) log.warn(`bryblee: Souls gone from Link: ${went.join(", ")}`);
   }
   known = own;
@@ -134,7 +146,7 @@ const noticed = new Set<string>();
 let clearLogs = 0;
 let owedTried = 0, owedPlayFrames = 0;
 let taking: string[] = [];   // (the test's take-away, still to do)
-let primed = false, lastAll = false, lastGroup2 = false, lastReset = false, scanAt = 0, resetCheckAt = 0;
+let primed = false, lastAll = false, lastGroup2 = false, lastGroup3 = false, lastReset = false, scanAt = 0, resetCheckAt = 0;
 // (function declarations, used above)
 function flagOf(name: string): any { try { return flags.get(name); } catch (e) { return `? (${e})`; } }
 function flagSet(name: string, v: number): any { try { return flags.set(name, v); } catch (e) { return `refused (${e})`; } }
@@ -287,6 +299,17 @@ export function dropsTick(frame: number) {
       ready.forEach((s, i) => { if (!has[i]) giveSoul(s.id, "group 2 test"); });
     }
   }
+  // (v0.14.0: group 3's, the same)
+  const group3 = settings.get("group3Souls") === true;
+  if (!group3) lastGroup3 = false;
+  else if (!lastGroup3) {
+    const ready = GROUP3_SOULS.filter((s) => s.ready), has = ready.map((s) => hasSoul(s.id));
+    if (!has.includes(null)) {
+      lastGroup3 = true;
+      log.info(`bryblee: group 3: ${ready.map((s) => s.id).join(", ")}`);
+      ready.forEach((s, i) => { if (!has[i]) giveSoul(s.id, "group 3 test"); });
+    }
+  }
   // (test: the usable Souls taken away, to find them again)
   const reset = settings.get("resetSouls") === true;
   if (reset && !lastReset) {
@@ -323,12 +346,15 @@ export function dropsTick(frame: number) {
   if (frame >= scanAt) {
     scanAt = frame + 15;
     if (!taking.length && !resetCheckAt) knownTick();
+    let counts = 0;
     for (const s of USABLE_SOULS) {
       const o = held(oldItem(s.id)), has = hasSoul(s.id);
       if (o === null || has === null) continue;
       if (has && owed.has(s.id)) { owed.delete(s.id); saveOwed(); owedTried = frame + 90; }
       const fresh = asked.has(s.id) || frame - (settledAt.get(s.id) ?? -60) < 60;   // (a second after its giving, clear of the game's message)
       if (!has && !fresh && (held(usableRef(s.id)) ?? 0) > 0) flagSet(`PouchData.${itemOf(s.id)}.StockNum`, 0);
+      // (v0.13.10: and the other way: a Soul Link has counts as one. A count the mod wrote may not be in the save)
+      if (has && !fresh && counts < 6 && (held(usableRef(s.id)) ?? 1) <= 0) { counts++; flagSet(`PouchData.${itemOf(s.id)}.StockNum`, 1); }
       if (o <= 0) continue;
       if (!isOn(flagOf(`IsGet.${oldItem(s.id)}`))) { if (!fresh) flagSet(`PouchData.${oldItem(s.id)}.StockNum`, 0); continue; }
       if (!has) { giveSoul(s.id, "picked up", () => unlockedAt.set(s.id, frameNow)); continue; }
@@ -337,9 +363,7 @@ export function dropsTick(frame: number) {
       if (clearLogs++ < 40) log.info(`bryblee: ${s.id}'s Soul: the picked-up item cleared (${did})`);
     }
   }
-  // (a grant not come in three seconds of play: the Soul given by its flags instead)
-  let late = 0;   // (v0.12.0: six a frame, for the writes a frame takes)
-  for (const [id, a] of asked) if (ticks - a.at > 180 && late++ < 6) soulCame(id, "the grant did not come: by its flags", false);
+  giveAsked();   // (v0.13.10)
 
   // (v0.11.3) a picked-up Soul's "You got" notice, when the game showed no message of its own (it leaves play for one)
   for (const [id, at] of unlockedAt) {

@@ -10,7 +10,7 @@ import { has } from "longshot";
 import { flags, state, update } from "longshot/game";
 import { isSelected, registerUsable, setUsableCount } from "longshot/items";
 import * as itemsNs from "longshot/items";
-import { GROUP2_SOULS, PICKUP_ONLY, RETIRED_SOULS, USABLE_SOULS, usableRef } from "./souls";
+import { GROUP2_SOULS, GROUP3_SOULS, PICKUP_ONLY, RETIRED_SOULS, USABLE_SOULS, usableRef } from "./souls";
 import { restHudStart } from "./restHud";
 import { dropsTick, hasSoul } from "./drops";
 import { aliveAgain, cutsceneStarts, end as endForm, linkFell, looseDrop, maskHeldByForm, noteDeath, restTick, setInPlay, studyTick, tick as formTick, transformed } from "./transform";
@@ -78,7 +78,7 @@ function watchSelector(worn: boolean) {
   if (!pickupsHidden) {
     pickupsHidden = true;
     let n = 0;
-    for (const id of new Set([...USABLE_SOULS.map((s) => s.id), ...GROUP2_SOULS.map((s) => s.id), ...RETIRED_SOULS, ...PICKUP_ONLY])) {
+    for (const id of new Set([...USABLE_SOULS.map((s) => s.id), ...GROUP2_SOULS.map((s) => s.id), ...GROUP3_SOULS.map((s) => s.id), ...RETIRED_SOULS, ...PICKUP_ONLY])) {
       try { shown(`Item_Soul_${id}`, false); n++; } catch (e) { log.warn(`bryblee: Item_Soul_${id} cannot be left out of Quick Select: ${e}`); }
     }
     log.info(`bryblee: Quick Select: ${n} pickup items never listed`);
@@ -134,7 +134,7 @@ function watchChosen() {
 mapLoading.on(() => { looseDrop(); endForm("a map change"); });
 let lastStudy = 0, studyAsked = false;
 
-log.info("bryblee: v0.13.9 loaded");
+log.info("bryblee: v0.14.2 loaded");
 
 let modeWas = "", aliveSeen = false, frameNo = 0;
 try { restHudStart(); } catch (e) { log.warn(`bryblee: the resting Souls' HUD: ${e}`); }
@@ -171,6 +171,6 @@ update.on(() => {
     "Enemy_MiddleBoss_GerudoThief", "Enemy_IronKnuckle_Silver", "Enemy_DungeonBoss_Kotake", "Enemy_DungeonBoss_Koume", "Enemy_DungeonBoss_Twinrova",
     "Enemy_DungeonBoss_Ganondorf", "Enemy_DungeonBoss_Ganon", "Enemy_Stalchild", "Enemy_DungeonBoss_Dodongo", "Enemy_Dodongo",
     "Enemy_Tektite_Red",
-    ...GROUP2_SOULS.map((s) => s.actor)][st] || null); }
+    ...GROUP2_SOULS.map((s) => s.actor), ...GROUP3_SOULS.map((s) => s.actor)][st] || null); }
   else void studyTick(null);
 });

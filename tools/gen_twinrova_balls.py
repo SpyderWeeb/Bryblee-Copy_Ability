@@ -19,7 +19,13 @@ BALLS={'Bryblee_TwinrovaFire':'Twinrova_Bullet_FireBullet','Bryblee_TwinrovaIce'
        'Bryblee_GanondorfBall':('Enemy_DungeonBoss_Ganondorf',('ELinkRef','SLinkRef')),
        # (v0.10.20: King Dodongo's fireball (火炎弾): the strong fire bullet's effect and sound links (Shoot_FX as it flies,
        # Break where it lands) on the balls' shadow model (it has none of its own))
-       'Bryblee_KingDodongoFire':'DungeonBossDodongo_Bullet_StrongFire'}
+       'Bryblee_KingDodongoFire':'DungeonBossDodongo_Bullet_StrongFire',
+       # (v0.14.1: Volvagia's own breath: in her fight it is DungeonBossVolvagia_FireBreath, shot from her mouth, its fire
+       # (Flamethrower_Air) a trail behind it. v0.14.2: v0.14.1's had no animation graph, and the game would not make it (91
+       # times asked). Now Twinrova's fire ball whole, which it makes every time, with that actor's effect link in place of
+       # its own (LINK))
+       'Bryblee_VolvagiaFire':'Twinrova_Bullet_FireBullet'}
+LINK={'Bryblee_VolvagiaFire':'DungeonBossVolvagia_FireBreath'}
 def bg(work): return work[len('Work/'):-len('.gyml')]+'.bgyml'
 def read_mod(rel):
     root=OUT if os.path.exists(os.path.join(OUT,rel)) else MOD
@@ -55,6 +61,9 @@ for name,bullet in BALLS.items():
         if path.endswith('.bgyml'):
             assert path in src, path
             files[path]=src[path]
+    if name in LINK:
+        o=gamefs.sarc(fs.read('Pack','Actor',LINK[name]+'.pack.zs')); files.pop(comps['ELinkRef'].lstrip('?'),None)
+        comps['ELinkRef']=chain(o,LINK[name])['ELinkRef']; files[comps['ELinkRef'].lstrip('?')]=o[comps['ELinkRef'].lstrip('?')]
     model_from=bullet
     if 'ModelInfoRef' not in comps:   # (v0.10.9: a bullet with no model of its own (the shockwave): the balls' shadow model, Enemy_BulletShadow, so the template's Dinolfos never shows)
         msrc=gamefs.sarc(fs.read('Pack','Actor','Twinrova_Bullet_FireBullet.pack.zs'))
@@ -62,7 +71,7 @@ for name,bullet in BALLS.items():
         model_from='Twinrova_Bullet_FireBullet'
     # (v0.10.33: Twinrova's balls with the game's default model bind, as her own bullets have, so actors.attach can hold
     # one on her hand bone while she aims)
-    if name in ('Bryblee_TwinrovaFire','Bryblee_TwinrovaIce'):
+    if name in ('Bryblee_TwinrovaFire','Bryblee_TwinrovaIce','Bryblee_VolvagiaFire'):
         comps['ModelBindRef']='?Component/ModelBindParam/Default.engine__component__ModelBindParam.bgyml'
     p=copy.deepcopy(tp); p['Components']=comps
     files[f'Actor/{name}.engine__actor__ActorParam.bgyml']=byml2.dump(p,te,tv)
@@ -77,6 +86,7 @@ for name,bullet in BALLS.items():
         elif k in r and k in ('ELinkUserName','SLinkUserName'): del r[k]
     for k in ('InstanceHeapSize','PreActorRenderInfoHeapSize'):
         if k in body and k in r: r[k]=type(r[k])(max(int(r[k]),int(body[k])))
+    if name in LINK: r['ELinkUserName']=arow[LINK[name]]['ELinkUserName']
     if 'ActorName' in r: r['ActorName']=name
     g=copy.deepcopy(grow[TEMPLATE]); g['__RowId']=name
     arow[name]=r; grow[name]=g

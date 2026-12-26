@@ -1,5 +1,9 @@
 #:schema https://longshot.magicbean.dev/schemas/mod.schema.json
 # Bryblee for Longshot 4.x: a standalone mod (no Longshot source changes).
+# v0.14.2: Gohma moves as she guards, and stands while ZL is held; Volvagia flies evenly over stairs, and her breath goes on without a break.
+# v0.14.1: Bongo Bongo taken out; Gohma's arms move; Volvagia's own fire from her mouth, and she flies 5.5 m up.
+# v0.14.0: group 3: Gohma, Bongo Bongo (his body and his two hands) and Volvagia.
+# v0.13.10: Souls are given in the save itself, no more through Longshot's item queue (one file for the whole PC, by slot number: a new game or another profile began with an old game's Souls); permission items.grant given up.
 # v0.13.9: Souls no longer go missing after a load: the mod took back those its own list did not have; that list is gone.
 # v0.13.8: a trial's core about to break: Link is back before its cutscene; any cutscene: the aiming view let go.
 # v0.13.7: Ganondorf's pound: its glow ends, pots, crates and small rocks break; his and Phantom Ganon's balls strike as light arrows.
@@ -94,13 +98,13 @@
 id = "spyderweeb/bryblee"
 name = "Bryblee"
 author = "SpyderWeeb"
-version = "0.13.9"
+version = "0.14.2"
 api = "0.1"
 runtime = "js"
 entry = "src/main.ts"
 content = "src/content.ts"
 description = "The Bryblee mask and its Souls: enemy Souls kept in Quick Select. Early port from the Longshot 3.0 build."
-permissions = ["state.read", "items.read", "items.grant", "input.read", "input.write", "content.add", "actors.read", "actors.write", "actors.spawn", "actors.remove", "actors.animate", "actors.pose", "state.write", "gfx.world", "ui.settings", "camera.write", "audio.pad", "audio", "ui.hud", "storage"]
+permissions = ["state.read", "items.read", "input.read", "input.write", "content.add", "actors.read", "actors.write", "actors.spawn", "actors.remove", "actors.animate", "actors.pose", "state.write", "gfx.world", "ui.settings", "camera.write", "audio.pad", "audio", "ui.hud", "storage"]
 requires = ["content.item", "content.item.independentSlot", "items.registerUsable"]
 multiplayer = "all"
 claims = ["input.pad"]   # (the controller filter: Link's B kept from the game while transformed)
@@ -132,6 +136,13 @@ default = false
 help = "Turned on: gives Link every group 2 Soul (the smaller enemies: Keese, Gohma Larva, Baby Dodongo, Torch Slug, Freezard, Floormaster, Guay, Poe, Biri, Peahat, Leever, Stinger) that he does not have. Off, each drops its own Soul when beaten."
 
 [[settings]]
+id = "group3Souls"
+type = "toggle"
+label = "Every group 3 Soul at once (test)"
+default = false
+help = "Turned on: gives Link the Souls of Gohma and Volvagia if he does not have them. Off, each is given to him after that boss's defeat."
+
+[[settings]]
 id = "resetSouls"
 type = "toggle"
 label = "Take the usable Souls away (test)"
@@ -149,6 +160,6 @@ help = "Draws where each form's swing can hit: gold, red on its hit frames, and 
 id = "study"
 type = "choice"
 label = "Study a real enemy's animations"
-options = ["Off", "Stalfos", "Lizalfos", "Phantom Ganon", "Phantom Ganon's energy ball (the game's)", "Phantom Ganon's energy ball (the mod's copy)", "Moblin", "Great Moblin", "Dinolfos", "Skull Kid", "Wolfos", "Dark Link", "Gerudo Thief", "Iron Knuckle", "Kotake", "Koume", "Twinrova", "Ganondorf", "Ganon", "Stalchild", "King Dodongo", "Dodongo", "Tektite", "Keese", "Gohma Larva", "Baby Dodongo", "Torch Slug", "Freezard", "Floormaster", "Guay", "Poe", "Biri", "Peahat", "Leever", "Stinger"]
+options = ["Off", "Stalfos", "Lizalfos", "Phantom Ganon", "Phantom Ganon's energy ball (the game's)", "Phantom Ganon's energy ball (the mod's copy)", "Moblin", "Great Moblin", "Dinolfos", "Skull Kid", "Wolfos", "Dark Link", "Gerudo Thief", "Iron Knuckle", "Kotake", "Koume", "Twinrova", "Ganondorf", "Ganon", "Stalchild", "King Dodongo", "Dodongo", "Tektite", "Keese", "Gohma Larva", "Baby Dodongo", "Torch Slug", "Freezard", "Floormaster", "Guay", "Poe", "Biri", "Peahat", "Leever", "Stinger", "Gohma", "Volvagia"]
 default = 0
 help = "Logs the animations that enemy's own behaviour plays, its height, moves and hits: one already near Link is watched (Phantom Ganon in his room, 3 minutes), else one is made in front of Link for a minute. It fights: be ready. The two energy balls are made 6 m in front of Link, 1.5 m up, for a minute: does it glow? (the game's own may fly at Link)."

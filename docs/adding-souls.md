@@ -532,7 +532,7 @@ walk of its own: it moves only through its spin); only grab: **Like Like**, **Wa
 and their creatures are in `DROPS`; nothing more to do for them. Their usable items' ownership and
 icons are made too (v0.12.0, `usable_souls.py` and `rest_icons.py`).
 
-**Group 3**, later: the bosses with no form yet (Gohma, Barinade, Volvagia, Morpha, Bongo Bongo). Given, never dropped: a
+**Group 3** (built in v0.14.0, section 20: Gohma and Volvagia; the user left out Morpha and Barinade, and took Bongo Bongo out again). Given, never dropped: a
 line each in `BOSS_SOULS`, and a pickup each for the scene.
 
 **Limits checked in Longshot**: 64 registered usable items of all mods (`CAP`, game-core `equipment.rs`): group 1 and
@@ -633,3 +633,65 @@ break: `tools/save_table.py`, which `usable_souls.py` and `soul_pickups.py` call
   `setVisible` is refused, and `camera.override` stays over the cutscene's own camera until it is released (v0.13.8).
 - What must never be lost belongs in the game's own data (`IsGet.<item>`), not in `storage.save`: that is written with the copy
   of the game's last save request, which a manual save may not have renewed (v0.13.9).
+
+## 20. Group 3: very large creatures, and one made of three (v0.14.0)
+
+Gohma, Bongo Bongo and Volvagia. Everything here is read from the game files; what a run must confirm is marked (?).
+
+**Size.** An actor is drawn at another size by `DebugModelScale {X,Y,Z}` in its ModelInfo component and its `ActorInfo` row
+(the game's own dogs 0.85, boulders 0.8). `gen_forms.py` `SCALE` sets it (Bongo Bongo's body and hands had 0.35 in v0.14.0). Longshot has
+no call for it. Clip positions are times that size too: his head is 6.9 m up in his clips, 2.4 m here.
+
+**What shows of a model.** Volvagia's model has her mask, her bare face, her skeleton and her breath body all in it, shown and
+hidden by bone visibility clips on slots 1 and 2 of her graph: `layers: [[1, "MaskOn"], [2, "Body"]]` (?). A model with bones
+named `..._GP` needs this: `nupx.anim.parse_vis_anims` lists the clips.
+
+**A long body** (`tail`): her bend is the game's TailBone physics, which a stand-in has not. `tailTick` keeps a point for each
+of her 17 tail bones, each 1.45 m behind the last (a rope pulled along), and turns each bone from the one before with one
+`setPose` a frame (at most 64 bones an actor), on top of the clip. Bone axes along her tail: X back, Y down, Z right; up her
+neck: X ahead, Y down, Z left; Skl_Root as the actor's. Checked against the model's own skeleton: within the clip's sway (1 to
+4 m at the tip).
+
+**Clips that begin in a turn.** FireAttackLoop and FireAttackShortEnd begin curled out of FlyTurn and are straight from their
+45th frame: played at 16 times their pace for three frames, faded in over 14 (`blendIn`), then at their own.
+
+**Hands of its own** (Bongo Bongo's, v0.14.0 only: the code is in `romfs-backup/v0.14.1/src`): two more stand-ins put beside the form each frame, each with its states and its
+path through an attack: side, up, and the way to the mark (0 at home, 1 at it). Hits are taken from where the hand is. The
+hands' clips move their Skl_Root a lot (the punch draws back 14 m); only what is left at the clip's end is added to the path.
+ClapSt and ClapToLp swing both hands to the same side in the data (the game turns the right one), so they are not used.
+
+**Eggs and larvae** (`brood`): the egg's own graph (Bounce, Spawn, Die), then the larva's stand-in without a weapon
+(`Enemy_GohmaLarva_BrybleeFormP`) walking by rays: one down ahead of it (the floor, a ledge), one ahead (a wall).
+
+**A stand-in's own plays**: each extra stand-in is in the `setAnimationRules` list too (`broodKeys`), else its own
+behaviour plays Wait over the mod's states.
+
+**Tools**: `soul_pickups.py` now works from an untouched game; `grey_icons.py` makes the grey icons here (no Windows step);
+`byml5.py` (needed by `form_cloth.py`) is in `tools/` now; Volvagia has her cloth (brows and whiskers), Bongo Bongo not (his is
+made for his full size).
+
+**Room left in the size table**: GameDataList is 1,483,220 bytes and its entry in ResourceSizeTable 1,483,776 (the game keeps
+about 300 more than the file). The next Soul needs that entry raised.
+
+**What the first test taught (v0.14.1)**
+
+- **A graph may keep some bones on a slot of its own.** Gohma's has Body, GuardArm (Arm_1_L, Arm_1_R), Eyelids and
+  MaterialAnim. A slot with nothing on it leaves its bones in the model's rest pose, whatever the body's clip says. The slots'
+  names and first bones are the last strings of `AS/<creature>.root.asb`; play the body's states on them too (`bodySlots`).
+- **An effect is drawn only while the model it is asked on is shown**, unless its asset says `ModelDispLinkOff` (the Keese's
+  Attack does; Volvagia's RootFlamethrower_Air, Burn_Hair_Tail and Gohma's Attack do not). So those cannot be asked on the hidden
+  effect copy. `ELink2/elink2...belnk` has it: a key's children are the entries whose parent index is the key's own, each
+  with its asset's parameters (AssetName, RuntimeAssetName, Bone, ModelDispLinkOff...), in the order the define table names.
+- **A boss's breath may be an actor** shot from its mouth: look for `<creature>_FireBreath` and the like in `Pack/Actor`.
+  `gen_twinrova_balls.py` makes one the mod can fly (`jet`); its mouth is found by holding one shot on the bone and reading
+  its place back.
+
+**What the second test taught (v0.14.2)**
+
+- **Seconds of a clip cannot be skipped**: a pace of 16 for three frames did not get past the first 45 of FireAttackLoop. A clip
+  that begins in a turn is better not played: hold the bones that matter as it has them (`tail.breath`: `set`, eased in from
+  what `actors.pose` reads, which is the clip's own pose, not the mod's) over a clip that goes round.
+- **A stand-in with no animation graph is not made** as adult Link (Bryblee_VolvagiaFire of v0.14.1, Bryblee_GanondorfShockwave):
+  "was not made (the game gave it up)". Start from an actor that is made (Bryblee_TwinrovaFire) and change its effect link.
+  A type refused once is not asked again until the next change (`refusedFx`).
+- **A flier over stairs**: `fly.hover`. **A guard that is one still pose**: `slotAs`, on the slots that need it only.

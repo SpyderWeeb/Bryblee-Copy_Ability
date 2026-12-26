@@ -12,7 +12,9 @@ import gamefs,byml2,byml5
 T,MOD,OUT=sys.argv[1:4]
 fs=gamefs.RomFS(T)
 FORMS={'Ganon':'Enemy_DungeonBoss_Ganon',
-       'Ganondorf':'Enemy_DungeonBoss_Ganondorf'}   # (v0.10.26: his cape, its shoulder and waist pieces, his hair)
+       'Ganondorf':'Enemy_DungeonBoss_Ganondorf',
+       'Volvagia':'Enemy_DungeonBoss_Volvagia'}   # (v0.14.0: brows and whiskers. Not Bongo Bongo: drawn at a third of his size, his
+       # spikes' cloth is made for the full one)   # (v0.10.26: his cape, its shoulder and waist pieces, his hair)
 ONLY=sys.argv[4:]   # (souls to do; all if none)
 KEYS=('Cloth','ClothAdvandecOption','ClothList','ClothReaction')
 def bg(work): return work[len('Work/'):-len('.gyml')]+'.bgyml'

@@ -18,6 +18,13 @@ export const GROUP2_SOULS = [
   { id: "Leever", name: "Leever", article: "a", actor: "Enemy_Leever", ready: true },
   { id: "Stinger", name: "Stinger", article: "a", actor: "Enemy_Stinger", ready: true },
 ];
+// (v0.14.0) Group 3, the last bosses (the user's choice: Gohma and Volvagia; not Morpha, not Barinade; Bongo Bongo
+// taken out again in v0.14.1). Their
+// Souls are given to Link at their defeat (drops.ts, BOSS_SOULS)
+export const GROUP3_SOULS = [
+  { id: "Gohma", name: "Gohma", article: "", actor: "Enemy_DungeonBoss_Gohma", ready: true },
+  { id: "Volvagia", name: "Volvagia", article: "", actor: "Enemy_DungeonBoss_Volvagia", ready: true },
+];
 // The Souls route 1 tries first (content items registered as usable). Shared by content.ts and main.ts.
 export const USABLE_SOULS = [
   { id: "Stalfos", name: "Stalfos", article: "a" },
@@ -44,9 +51,10 @@ export const USABLE_SOULS = [
   { id: "Dodongo", name: "Dodongo", article: "a" },
   { id: "Tektite", name: "Tektite", article: "a" },
   ...GROUP2_SOULS.filter((s) => s.ready),   // (v0.11.0)
+  ...GROUP3_SOULS.filter((s) => s.ready),   // (v0.14.0)
 ].map((s) => ({ ...s, article: s.article ? s.article : "the" }));
 export const usableRef = (id: string) => `:Soul${id}`;  // (a content id: letters and digits, at most 24)
 // (v0.10.3) Souls that had a form and no longer do: Link's copy taken away (drops.ts), their content item no longer made
-export const RETIRED_SOULS = ["GreatMoblin", "DarkLink"];
+export const RETIRED_SOULS = ["GreatMoblin", "DarkLink", "BongoBongo"];
 // (v0.11.3) creatures with a 3.0 pickup item and no form
 export const PICKUP_ONLY = ["Gibdo", "ReDead", "BusinessScrub", "DekuScrub", "DeadHand"];

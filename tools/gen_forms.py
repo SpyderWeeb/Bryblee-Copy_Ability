@@ -8,6 +8,7 @@ T,MOD,OUT=sys.argv[1:4]
 CS=next((p for p in map(os.path.expanduser,('~/mnt/reference/OoT-Character-Select/tools','~/mnt/LongShot3.0/New_Ivan_Build/reference/OoT-Character-Select/tools')) if os.path.isdir(p)),'')   # (bfres.py, npcrig.py: OoT Character Select, MIT)
 sys.path[:0]=[os.path.expanduser('~/mnt/LongShot3.0/New_Ivan_Build/work/Souls-staging/tools'),CS]
 import gamefs,byml2,subprocess
+import numpy as np
 from make_body import swap_hands   # (the 3.0 Soul bodies' weapon swap: a rigid weapon bone moved to the other hand, mirrored)
 fs=gamefs.RomFS(T)
 TEMPLATE='Enemy_Dinolfos_Haribote'
@@ -50,10 +51,18 @@ FORMS={   # Soul -> (the creature's actor, its ASRef)
   'Stinger':('Enemy_Stinger',None),
   # (the Peahat's shot: a larva, flown by the mod)
   'PeahatLarva':('Enemy_Peahat_Larva',None),
+  # (v0.14.0: group 3, the user's choice of the last bosses: Gohma and Volvagia; Bongo Bongo, his body and
+  # his two hands, was made in v0.14.0 and taken out in v0.14.1. The egg is what Gohma lays: hatched, a larva (GohmaLarva above))
+  'Gohma':('Enemy_DungeonBoss_Gohma',None),
+  'GohmaEgg':('Enemy_Gohma_Egg',None),
+  'Volvagia':('Enemy_DungeonBoss_Volvagia',None),
 }
+# (v0.14.0) A creature drawn at another size: ModelInfo's DebugModelScale, as the game's own dogs (0.85) and boulders (0.8)
+# have it: {'Id':0.35}. (Bongo Bongo's until v0.14.1; none now)
+SCALE={}
 # (v0.10.1) A plain twin with no weapon (Enemy_<Soul>_BrybleeFormP), the stand-in the form falls back to when the game
 # gives the armed one up (form_weapons.py arms only Enemy_<Soul>_BrybleeForm)
-PLAIN={'GreatMoblin','Stalchild','Tektite','GohmaLarva','BabyDodongo','TorchSlug','Floormaster','Guay','Poe'}
+PLAIN={'GreatMoblin','Stalchild','Tektite','GohmaLarva','BabyDodongo','TorchSlug','Floormaster','Guay','Poe','Gohma'}
 ONLY=[a for a in sys.argv[4:]]   # (v0.10.0: soul ids to make; none: all)
 SWAP=('ASRef','AnimationRef','ModelInfoRef','ELinkRef','SLinkRef','AnimeDrivenMoveRef')
 # A creature holding its weapon in its right hand also gets a variant with its weapons swapped (Enemy_<Soul>_BrybleeFormL):
@@ -102,6 +111,11 @@ for soul,creature,var in variants:
         new_mi=f'Component/ModelInfo/{project}.engine__component__ModelInfo.bgyml'
         files[new_mi]=byml2.dump(mi,me,mv); comps['ModelInfoRef']='?'+new_mi
         print(name,': weapons swapped',hands)
+    if soul in SCALE:
+        mi_path=comps['ModelInfoRef'].lstrip('?'); mi,me,mv=byml2.load(files[mi_path]); f32=float(np.float32(SCALE[soul]))
+        mi=copy.deepcopy(mi); mi['DebugModelScale']={a:f32 for a in 'XYZ'}
+        new_mi=f'Component/ModelInfo/{name}.engine__component__ModelInfo.bgyml'; del files[mi_path]
+        files[new_mi]=byml2.dump(dict(sorted(mi.items())),me,mv); comps['ModelInfoRef']='?'+new_mi
     p=copy.deepcopy(tp); p['Components']=comps        # (the template's own overrides gone: its dummy physics stays)
     files[f'Actor/{name}.engine__actor__ActorParam.bgyml']=byml2.dump(p,te,tv)
     rel=f'Pack/Actor/{name}.pack.zs'
@@ -116,6 +130,7 @@ for soul,creature,var in variants:
         if k in body and k in r: r[k]=type(r[k])(max(int(r[k]),int(body[k])))
     if 'ActorName' in r: r['ActorName']=name
     if project: r['ModelProjectName']=project
+    if soul in SCALE: r['DebugModelScale']={a:f32 for a in 'XYZ'}; r=dict(sorted(r.items()))
     g=copy.deepcopy(grow[TEMPLATE]); g['__RowId']=name
     if 'ModelVariationAnims' in grow[creature]: g['ModelVariationAnims']=copy.deepcopy(grow[creature]['ModelVariationAnims'])
     arow[name]=r; grow[name]=g

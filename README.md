@@ -71,6 +71,67 @@ the uncommitted Souls work), as changes to the game's code at its hook sites. Th
 
 `romfs-manifest.txt` lists every game file with its size and SHA-256.
 
+## v0.14.2: group 3 after its second test
+
+- **Gohma froze while ZL was held**: her guard (GuardDefault) is one still pose. Her arms and eyelids keep it; her body goes on
+  moving under it. She no longer walks while ZL is held (the user's choice): her graph has a walk ahead and one back, and none
+  to her sides. She still turns to her mark.
+- **Volvagia jolted up a staircase**: Link under her followed the ground step by step, and stopped at the risers. He is now
+  carried 1.2 m over it on an even line (the ground under him and 3 m ahead), and she flies 4.5 m over him. A brings her down
+  to that line, X takes her off it. Water turns her back when she is held down onto it.
+- **Her breath stopped and began again** every three seconds: its two clips each begin curled out of a turn, and all of her
+  swung round as one gave way to the other. She now goes on in her flight while her neck, head and jaw are held as the breath
+  has them; its sound goes on too. Her body draws out behind her, out of the view.
+- **Her own fire was never made** (91 times asked in the test's log): what showed was only Twinrova's fire between. It is now
+  Twinrova's fire ball with Volvagia's effect link; should the game still not make it, Twinrova's fire fills the whole stream.
+
+## v0.14.1: group 3 after its first test
+
+- **Bongo Bongo is taken out** (the user's choice): no Soul, no form, no drop. His stand-ins and sounds are gone; the entries
+  of his Soul's item stay in the game's lists, so a save made with v0.14.0 still loads, and the Soul is taken from Link.
+- **Gohma's arms** stood straight up whatever she did: her animation graph keeps her arms and her eyelids on slots of their
+  own, which had nothing on them. They now play what her body plays. Standing, her arms are held before her, as when she
+  walks; ZL draws them over her eye. The dust of her blow and her steps out of the ground is asked on herself (it is not drawn
+  on a hidden copy).
+- **Volvagia's fire** did not show, for the same reason. In her fight her breath is an actor shot from her mouth again and
+  again (`DungeonBossVolvagia_FireBreath`), its fire behind it: the form does that now (`Bryblee_VolvagiaFire`), from her
+  mouth to where the reticle is, 26 m at most. Her jaw is held open, her body keeps swimming, and she can fly on as she
+  breathes (left stick, X, A; at 0.6 of her speed).
+- **She flies 5.5 m over the ground** (2.2 before), and each part of her body is kept over the ground under it.
+
+## v0.14.0: group 3, the last bosses
+
+Gohma, Bongo Bongo (taken out in v0.14.1) and Volvagia (the user's choice; not Morpha, not Barinade).
+
+- **Gohma**, at her own size (4.6 m tall, 8 m across). **Y**: her two claws brought down 3 m ahead (her own weapon's hit).
+  **ZR**: she lays three eggs, which land in front of her, hatch after a second, and send out larvae that hunt the nearest
+  enemies on foot for 20 seconds; she can lay again when they are gone. **ZL**: she guards with her arms, as she does.
+- **Bongo Bongo**, his body and his two hands, three actors as in his fight. His body is 40 m long in the game, so he is
+  drawn at 0.35 of his size (14 m; his head 2.4 m up, each hand 2 m). Standing, his hands drum. **Y**, three in turn: a
+  punch (right hand), a slam (left hand), both hands clapped together; each goes to the enemy ZL holds or the nearest ahead,
+  2 to 9 m off. **ZR**: his rush, eye open, 13 m. He floats over gaps.
+- **Volvagia**, at her own size (27 m long). She flies free (stick, **X** up, **A** down, **B** turns back where she is), her
+  body after her along the way she went. **Y**: she charges down through an enemy (to 14 m ahead) and back up; her body hurts
+  too. **ZR** held: fire along the aim, 16 m, 20 magic every four seconds. Water turns her back.
+- **Souls**: given to Link after each boss's defeat, with the game's own scene. For testing: the setting "Every group 3 Soul
+  at once (test)".
+- New in the script: hands that are actors of their own (`hands`), a body that follows its head (`tail`), eggs and larvae
+  (`brood`), a turn no faster than `turnRate`. `docs/adding-souls.md` section 20.
+
+## v0.13.10: a new game starts without Souls
+
+A new game in the test profile began with 17 group 1 Souls. The mod gave every Soul through Longshot's `items.grant`, which
+keeps its grants in one file for the whole PC (`longshot_mod_items.txt` in the user folder), by save slot number alone: not
+by profile, nor by a mod's own save folder. A Soul given and not saved waited there and came to whatever was played in that
+slot next. Players could have met it too.
+
+- A Soul is now given by the two flags the game keeps with its save (`IsGet.<item>`, `PouchData.<item>.StockNum`), six
+  Souls a frame, asked again until Link has them. It is in the save or it is not, like any item of the game.
+- The mod gave up the permission `items.grant`, so what older versions left in that file is not given any more. Other mods'
+  grants in it are not touched.
+- A Soul found and not saved is no longer there after loading: its creature drops it again.
+- Only `src/drops.ts`, `src/main.ts` (version) and `mod.toml` changed.
+
 ## v0.13.9: Souls stay
 
 - **Souls gone two seconds after a load were taken by the mod.** It kept its own list of the Souls a save has (`soulsHad`, since

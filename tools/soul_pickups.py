@@ -14,7 +14,11 @@ fs=gamefs.RomFS(T); FROM='Tektite'; FROM_MODEL='Enemy_Tektite_Red'; F=f'Soul_{FR
 def rd(rel,root=MOD):
     p=os.path.join(root,rel)
     return subprocess.run(['zstd','-dqc','-D',fs.dict_for(rel),p],capture_output=True,check=True).stdout if rel.endswith('.zs') else open(p,'rb').read()
-def put(rel,data,like=None): fs.compress(data,rel,os.path.join(OUT,rel),like=like or rel); assert rd(rel,OUT)==data,rel
+GAME_LIKE={'Pack':'Pack/Actor/Obj_DekuNut.pack.zs','Icon':'UI/Tex/Icon/Item_Bottle.bntx.zs','IconSh':'UI/Tex/IconSh/Item_Bottle_Milk_Sh.bntx.zs'}
+def put(rel,data,like=None):
+    like=like or rel
+    if not fs.exists(*like.split('/')): like=GAME_LIKE[like.split('/')[0] if like.startswith('Pack') else like.split('/')[2]]   # (v0.14.0: the untouched game as the tree: a file of its own packed the same way)
+    fs.compress(data,rel,os.path.join(OUT,rel),like=like); assert rd(rel,OUT)==data,rel
 def rename(x,mp):
     if isinstance(x,dict): return {k:rename(v,mp) for k,v in x.items()}
     if isinstance(x,list): return [rename(v,mp) for v in x]

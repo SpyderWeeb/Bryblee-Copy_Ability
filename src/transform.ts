@@ -1,4 +1,4 @@
-// Bryblee v0.13.8: the ZR transform as a puppet, its moves taken from the real creatures.
+// Bryblee v0.14.2: the ZR transform as a puppet, its moves taken from the real creatures.
 //
 // The 3.0 build swapped Link's own model for the Soul's body as the game built him (native hooks). A 4.x script mod
 // cannot rewrite the model the game loads, so Link (and his gear) is hidden and a stand-in of the creature follows him:
@@ -37,7 +37,7 @@ import * as playerNs from "longshot/player";
 import { setUsableCount } from "longshot/items";
 import * as itemsNs from "longshot/items";
 import { save } from "longshot/storage";
-import { GROUP2_SOULS, USABLE_SOULS, usableRef } from "./souls";
+import { GROUP2_SOULS, GROUP3_SOULS, USABLE_SOULS, usableRef } from "./souls";
 import settings from "longshot/settings";
 import rules from "longshot/rules";
 import { showActionPrompt } from "longshot/ui";
@@ -82,9 +82,16 @@ type SpawnAt = { at: number; actor: string; keys: string[]; linger: number; ring
                  keyTimes?: [number, string[]][];   // (each entry: frames after it is made, the keys asked then)
                  ahead?: number; up?: number };     // (v0.10.21: made this far ahead of the creature and up from its feet)
 type Attack = { steps: Step[]; hits: [number, number][]; segments?: boolean;
+                // (v0.14.0) `brood`: eggs thrown at these frames, which land, hatch, and send out larvae that hunt for `secs` seconds
+                brood?: { at: number[]; secs: number; power: number; speed: number; seek: number };
+                // (v0.14.1) `jet`: a stream shot from its mouth (`bone`) through frames `from` to `to`, a shot every `every` frames, each
+                // of `shots` in turn (actor, its keys), `speed` metres a second to where it aims, `range` metres at most; `at`: the
+                // mouth from its root when the bone cannot be read (up, ahead)
+                jet?: { from: number; to: number; every: number; speed: number; range: number; bone: string; at: { up: number; ahead: number }; shots: [string, string[]][] };
+                blendIn?: number;   // (v0.14.0: frames its first state fades in over, in place of 3)
                 // (v0.13.6) `letGo`: ZR let go, a breath stops: from frame `min` on (a tap still breathes until then) it goes
                 // to frame `to`, its effects, sound and stream off; what it froze is held its whole time from there
-                letGo?: { min: number; to: number };
+                letGo?: { min: number; to: number; end?: boolean };   // (v0.14.0 `end`: the attack ends there)
                 iceFor?: number;   // (v0.13.6: frames its ice holds an enemy, in place of ICE_FRAMES)
                 aimLoop?: { from: number; to: number };   // (v0.10.35: while ZR is held and it aims, frame `to` goes back to `from`)
                 mp?: number;   // (v0.10.41: magic it takes as it begins, and again each time `aimLoop` goes round)
@@ -111,7 +118,7 @@ type Attack = { steps: Step[]; hits: [number, number][]; segments?: boolean;
                 // (v0.13.1) `swarm`: at frame `at`, `count` small creatures let go that chase enemies for `secs` seconds
                 swarm?: { at: number; actor: string; state: string; count: number; secs: number; speed: number; power: number; every: number; seek: number };
                 beam?: { length: number; radius: number; power: number; up: number };
-                area?: { radius: number; power: number; behind?: boolean; low?: number; breaks?: boolean }; fx?: FxAt[]; spawn?: SpawnAt[];   // (v0.10.42 `low`: how far below it, 1.5 m if left out)
+                area?: { radius: number; power: number; behind?: boolean; low?: number; breaks?: boolean; ahead?: number }; fx?: FxAt[]; spawn?: SpawnAt[];   // (v0.10.42 `low`: how far below it, 1.5 m if left out)
                 // (v0.10.10) the creature held still at frame `at` for `frames` frames (its fist in the ground while its
                 // effects play), the attack's own clock stopped with it
                 freeze?: { at: number; frames: number; rate?: number };   // (v0.10.12: `rate`: slowed, not stopped)
@@ -206,6 +213,8 @@ type Form = {
   dirFlip?: boolean;                                 // (v0.10.21) its graph counts DirectionAngle the other way (left and right swapped)
   forwardOnly?: boolean;                             // (v0.10.21) the stick ahead only: no walking back or sideways; it turns with the camera
   noZL?: boolean;                                    // (v0.10.22) ZL kept from the game and the form: no lock-on, no guard; it always walks the way it faces
+  zlStill?: boolean;                                 // (v0.14.2) with ZL held it stands: no walking (its graph has no walk to its sides)
+  slotAs?: Record<string, Record<number, string>>;   // (v0.14.2) with this state on its body, another on one of its `bodySlots`
   noBackZL?: boolean;                                // (v0.10.22) with ZL held, the stick's back part kept from the game (no walk back in its graph)
   paceMax?: number;                                  // (v0.13.3) ... and no faster than this (2.5 without it)
   paceScale?: number;                                // (v0.10.26) its walk's pace times this (slower legs at the same speed)
@@ -241,9 +250,15 @@ type Form = {
   walkSpeed?: number;                                // its own walk speed, m/s (BSA/MovementParam WalkSpeed): its walk played at Link's speed over it
   // A flier: drawn `lift` metres up, and over a gap Link is held at the height he left the ground from for up to `gap`
   // metres across (he lands on what he reaches; past that he falls); its lunges go on over gaps
+  // (v0.14.0) `seek`: how far ahead its swoop looks for an enemy (9 m)
   // (v0.13.0) `fly`: it flies free: X held rises, A held comes down, else it keeps its height; `speed` metres a second,
   // `rise` up and down, no more than `top` metres over the ground it took off from
-  float?: { lift: number; gap: number; fly?: { speed: number; rise: number; top: number } };
+  float?: { lift: number; gap: number; fly?: { speed: number; rise: number; top: number; seek?: number; hover?: number } };   // (v0.14.2 `hover`: it keeps this far over the ground, evenly, over steps and stairs)
+  // (v0.14.0) a long body that follows the way its head went: `bones` in turn from the first behind its body, `gap` metres
+  // apart, the first `from` metres behind its root; `bend`: the most one bone turns from the one before, degrees; what the
+  // body touches through an attack is hurt too
+  tail?: { bones: string[]; gap: number; from: number; bend: number; radius: number; breath?: { [bone: string]: [number, number, number] } };   // (v0.14.2 `breath`: these bones held so as it breathes: yaw, pitch, roll in their parents')
+  turnRate?: number;   // (v0.14.0) degrees a frame it turns at most, as it is drawn (a very large body)
   // (v0.10.1) Hits from the front do nothing (its armour: the block always up); a hit from behind turns Link back
   frontArmor?: boolean;
   // (v0.10.1) Walking or running into an enemy it faces hurts it: `power` quarter hearts, `reach` metres ahead of its
@@ -1324,6 +1339,83 @@ export const FORMS: Record<string, Form> = {
     view: 1, dolly: { scale: 0.9, lift: 0.2, fov: 1 },
     reach: 0.4, radius: 0.8, power: 2, jumps: false,
   },
+  // ---- v0.14.0: group 3, the last bosses (the user's choice: Gohma, Volvagia; Bongo Bongo taken out in v0.14.1; docs/adding-souls.md section 20)
+  Gohma: {
+    // (the parasitic queen, at her own size: 4.6 m tall, 8 m across. Wait, Walk (86 frames, 4.2 m), Run 30. Y: her claws as
+    // in her fight: PreAttack (Attack_St 40, reared up), Attack (Attack_Hit 54, AtCollision 24-36, 3 m ahead), and pulled out
+    // of the ground (Attack_Miss 31). ZR: she lays, as she does from the ceiling: PreSpawn_Start 30, Spawn 100 (her tail
+    // thrown up at its 40th frame), Spawn_End 30: three eggs, which hatch where they land into larvae that hunt what is
+    // near. ZL: her arms over her eye, as she guards. MovementParam: 3, 6.2 and 8.4 m/s)
+    blocks: true,
+    puppets: ["Enemy_Gohma_BrybleeForm", "Enemy_Gohma_BrybleeFormP"],   // (the second with no weapon: her effects' copy, so its blow hits nobody)
+    accepted: [],
+    extra: ["Wait", "Walk", "Run", "PreAttack", "Spawn"],
+    // (v0.14.1: her graph has slots of their own for her arms (GuardArm) and her eyelids: with nothing on them her arms stood
+    // straight up in her model's rest pose whatever her body did. The body's state is on both now. Standing, her arms are
+    // before her, as when she walks (GuardWait: Wait with them lowered); ZL: close over her eye (GuardDefault))
+    // (v0.14.2: GuardDefault is one still pose: with it on her body she froze. It is on her arms and eyelids only now, and her
+    // body goes on in Wait. With ZL she does not walk: her graph has a walk ahead and one back, none to her sides)
+    bodySlots: [1, 2], slotAs: { Wait: { 1: "GuardDefault", 2: "GuardDefault" } }, zlStill: true,
+    roles: { idle: ["GuardWait"], walk: ["Walk"], run: ["Run", "Walk"], turn: ["Turn", "Walk"], air: ["GuardWait"], jump: [], guard: ["Wait"] },
+    attacks: [
+      { steps: [["PreAttack", 24], ["Attack", 45], ["Attack_Miss", 24]], rates: [{ at: 0, rate: 1.7 }, { at: 24, rate: 1.2 }, { at: 69, rate: 1.3 }],
+        hits: [[42, 56]], scriptBackup: true, area: { radius: 3.4, power: 8, low: 2, ahead: 2.6, breaks: true },
+        // (v0.14.1: asked on herself: they are drawn only on a model that is shown, so not on a hidden copy; dust, each once)
+        fx: [{ at: 4, keys: ["HandSwing_PreAttack"] }, { at: 44, keys: ["Attack"] }, { at: 70, keys: ["PullOut_Arm"] }],
+        sounds: [[2, "charge"], [40, "swingbig"], [70, "pull"]] },
+    ],
+    zrAttack: { steps: [["PreSpawn_Start", 20], ["Spawn", 60], ["Spawn_End", 20]], rates: [{ at: 0, rate: 1.5 }, { at: 20, rate: 1.6 }, { at: 80, rate: 1.5 }],
+                hits: [], brood: { at: [44, 48, 52], secs: 20, power: 2, speed: 5.0, seek: 18 }, sounds: [[2, "layvoice"], [18, "lay"], [42, "spawn"]] },
+    hurt: ["SmallDamage", 40],
+    track: { state: "Turn", angle: 90 },
+    walkSpeed: 3.0, runSpeed: 7.0, turnRate: 6, pickup: 3.0,
+    gameWeapon: true,   // (sensors: her arms, legs and body)
+    view: 2.2, dolly: { scale: 2.2, lift: 1.5, fov: 1.15 },
+    reach: 2.6, radius: 2.6, power: 8, jumps: false,
+  },
+  Volvagia: {
+    water: "touch",   // (fire)
+    // (the dragon of the Fire Temple at her own size: 27 m long. She flies free as the Keese does (X up, A down, B lands Link
+    // where she is): Fly 150, swimming through the air, her long body after her along the way she went (`tail`: her own is the
+    // game's physics, which a stand-in has not). Y: she charges through what is ahead, down to it and back up. ZR: she
+    // breathes fire along the aim for as long as it is held, as in her fight: FireAttackLoop 209, then FireAttackShortEnd (its
+    // first 140 frames the same), each from its 48th frame (they begin curled out of her turn), again and again)
+    puppets: ["Enemy_Volvagia_BrybleeForm"],
+    accepted: [],
+    extra: ["Fly", "FireAttackLoop"],
+    layers: [[1, "MaskOn"], [2, "Body"]],   // (what of her model shows: her bones and her bare face hidden)
+    roles: { idle: ["Fly"], walk: ["Fly"], run: ["Fly"], turn: ["Fly"], air: ["Fly"], jump: [], guard: ["Fly"] },
+    aura: { keys: ["Burn_Hair_Tail"], every: 1e9 },   // (her hair and her tail's fire: asked once, it goes on)
+    attacks: [
+      { steps: [["Fly", 76]], rates: [{ at: 0, rate: 2.4 }], hits: [[12, 58]], lunge: { from: 10, to: 56, distance: 15 }, alt: [[0, 4.5], [24, 2.6], [44, 2.6], [76, 4.5]],   // (v0.14.1: down from where she flies, and back)
+       
+        area: { radius: 3.2, power: 8, low: 4, ahead: 1.5, breaks: true }, element: "fire", sounds: [[1, "attack"]], blendIn: 10 },
+    ],
+    // (v0.14.1: her fire did not show: RootFlamethrower_Air is drawn only on a model that is shown, and it was asked on her
+    // hidden copy. In her fight her breath is an actor shot from her mouth, again and again, its fire a trail behind it
+    // (DungeonBossVolvagia_FireBreath): so now here, with Twinrova's fire between)
+    // (v0.14.2: her two breath clips are out: each begins curled out of a turn, and every three seconds, as one gave way to the
+    // other, all of her swung round again. She flies on in Fly, which goes round without a seam, and her neck, head and jaw are
+    // held as those clips hold them (`tail.breath`); the fire and its sound go on until ZR is let go)
+    zrAttack: { steps: [["Fly", 400]], rates: [{ at: 0, rate: 1.2 }], blendIn: 12,
+                letGo: { min: 36, to: 259, end: true }, aimLoop: { from: 50, to: 257 },
+                hits: Array.from({ length: 15 }, (_, i): [number, number] => [22 + i * 15, 35 + i * 15]),
+                beam: { length: 24, radius: 1.6, power: 2, up: 3.5 }, element: "fire", mp: MP_FIRE_ICE,
+                sounds: [[2, "breath"], [40, "breathloop"]],
+                jet: { from: 14, to: 257, every: 4, speed: 40, range: 26, bone: "Effect_0", at: { up: -0.7, ahead: 4.3 },
+                       shots: [["Bryblee_VolvagiaFire", ["Flamethrower_Air"]], ["Bryblee_TwinrovaFire", ["\u9b54\u6cd5\u5f3e"]]] } },
+    aim: { back: 15.0, up: 4.5, side: 5.5, draw: true },
+    hurt: ["SmallDamage", 25],
+    tail: { bones: Array.from({ length: 17 }, (_, i) => `Tail_${i + 1}`), gap: 1.45, from: 3.2, bend: 24, radius: 1.3,
+            breath: { Spine_1: [96.7, 2.9, 174.0], Spine_2: [-0.1, 0.3, -1.5], Neck_1: [4.4, 1.2, -0.9], Neck_2: [3.3, 1.3, 5.4], Neck_3: [1.2, 1.0, -3.4], Head: [0.9, -1.7, 27.0], Chin: [0, 0, 66] } },
+    // (v0.14.1: 5.5 m over the ground, from 2.2: her legs and coils reach 3.6 m under her middle)
+    // (v0.14.2: `hover`: Link under her kept to the ground step by step, and she jolted up a staircase with him: now he is
+    // carried 1.2 m over it, on an even line, and she 4.5 m over him)
+    float: { lift: 4.5, gap: 8, fly: { speed: 10, rise: 5.5, top: 45, seek: 14, hover: 1.2 } },
+    turnRate: 5, pickup: 3.0,
+    view: 2.6, dolly: { scale: 3.4, lift: 4.0, fov: 1.2 },
+    reach: 2.0, radius: 3.0, power: 6, jumps: false,
+  },
 };
 
 let puppetKey: string | null = null;   // the stand-in, once made
@@ -1502,7 +1594,7 @@ function gameBallNew(at: V3, type = BALL_TYPE, keys?: string[]): GameBall | null
       }
       if (!key) {
         if (type === BALL_TYPE) { gameBallOk = false; log.warn(`bryblee: the game made no ${BALL_TYPE}: the mod's picture of the ball from now on`); }
-        else log.warn(`bryblee: form ${form}: the game made no ${type}: the shot flies unseen`);
+        else { if (!refusedFx.has(type)) log.warn(`bryblee: form ${form}: the game made no ${type}: the shot flies unseen`); refusedFx.add(type); g.gone = true; }   // (v0.14.2: known, said once)
         return;
       }
       if (g.gone) { remove(key); return; }
@@ -2191,6 +2283,7 @@ function padHold(on: boolean) {
         if (form && aim && d.right) { d.right.x = 0; d.right.y = 0; }   // (v0.10.34: the right stick aims; the left still moves)
         if (form && aim && FORMS[form].aim?.still && d.left) { d.left.x = 0; d.left.y = 0; }   // (v0.10.35: it stands while it aims)
         if (form && FORMS[form].noZL) d.buttons.zl = false;   // (v0.10.22: no lock-on: it walks the way it faces)
+        if (form && FORMS[form].zlStill && d.buttons.zl && d.left) { d.left.x = 0; d.left.y = 0; }   // (v0.14.2)
         if (form && FORMS[form].noBackZL && d.buttons.zl && d.left) d.left.y = Math.max(0, d.left.y);   // (v0.10.22)
         // (v0.10.23; v0.10.24: with A only the stick's ahead or back part: its back flip, never a side hop)
         if (form && FORMS[form].zlAheadOnly && d.buttons.zl && !hop && d.left) { d.left.x = 0; if (!d.buttons.a || !FORMS[form].hops?.back) d.left.y = Math.max(0, d.left.y); }   // (v0.10.26: no back flip without a hop of its own)
@@ -2238,7 +2331,7 @@ const attacksOf = (f: Form) => (f.noMelee ? [] : fullPlay && f.fullAttacks ? f.f
 const idleCycleOn = (f: Form) => !!f.idleCycle?.length && (!!f.idleCycleAlways || !playable(f.roles.idle[0]));
 // The stand-in's own plays of its body slot are kept out (should it ask for any)
 function cancelOwn() {
-  if (puppetKey) setAnimationRules([puppetKey, ...(copy?.key && !(form && FORMS[form].fxActor) ? [copy.key] : [])].map((key) => ({ key, slot: 0, cancel: true })));   // (v0.13.0: and the effect copy's)
+  if (puppetKey) setAnimationRules([puppetKey, ...(copy?.key && !(form && FORMS[form].fxActor) ? [copy.key] : []), ...broodKeys()].map((key) => ({ key, slot: 0, cancel: true })));   // (v0.13.0: and the effect copy's)
 }
 // `restart`: when the slot already plays `n`, the game's play does nothing (v0.5.1: a Lizalfos slash, JumpWeaponAttack,
 // right after its leap, which ends in it, was lost), so the slot is emptied now and `n` played next frame
@@ -2258,7 +2351,7 @@ function show(p: any, n: string, blend = 6, rate?: number, restart = false) {
   if (rate) setAnimRate(p.actor, 0, rate); else clearAnimRate(p.actor, { slot: 0 });
   // (v0.10.1: the same state on the form's other body slots: Ganon's legs)
   for (const sl of FORMS[form!].bodySlots ?? []) {
-    try { play(p.actor, sl, n, { blend }); if (rate) setAnimRate(p.actor, sl, rate); else clearAnimRate(p.actor, { slot: sl }); }
+    try { play(p.actor, sl, FORMS[form!].slotAs?.[n]?.[sl] ?? n, { blend }); if (rate) setAnimRate(p.actor, sl, rate); else clearAnimRate(p.actor, { slot: sl }); }
     catch (e) { if (!warned.has(`${form}:slot${sl}`)) { warned.add(`${form}:slot${sl}`); log.warn(`bryblee: form ${form}: slot ${sl}: ${n}: ${e}`); } }
   }
   showing = n; shownAt = frame;
@@ -2500,6 +2593,7 @@ async function start(soul: string) {
       goneOn = false; auraAt = frame + 20; refusedFx.clear(); touched.clear();   // (v0.12.0)
       copy = null; copyUsed = false; copyAt = frame + 8; copyAura = 0; copyAsked.length = 0; showing = "";   // (v0.13.0)
       mates.length = 0; mateAt = frame + 6; burning.clear(); whirlYaw = 0; air = null; boom = null; bound = false; useStart(soul); larvae.length = 0; depth = 0; wetFor = 0; beat = null;
+      tail = null; brood.length = 0; drawnFor = null;   // (v0.14.0)
       cancelOwn();
       setLinkShown(now, false);
       fullPlay = false; detected = false;   // (asked once its animation controller is up: tick)
@@ -2585,6 +2679,9 @@ const SFX: Record<string, Record<string, number>> = {   // group -> its variants
   Peahat: { fly: 1, attack: 1, swing: 1, throwvoice: 3, hurt: 1, appear: 2 },
   Leever: { fly: 1, attack: 1, burrow: 2, emerge: 3, hurt: 3, appear: 1 },
   Stinger: { attack: 3, dash: 1, swing: 1, burrow: 3, emerge: 3, hurt: 3, appear: 3 },
+  // (v0.14.0: group 3)
+  Gohma: { step: 6, rattle: 4, attack: 1, charge: 1, swingbig: 1, pull: 1, layvoice: 3, lay: 3, spawn: 1, eggland: 3, hatch: 3, hurt: 3, guard: 2, appear: 3 },
+  Volvagia: { fly: 1, rattle: 3, attack: 2, dash: 1, breath: 1, breathloop: 1, hurt: 2, appear: 3 },
 };
 // a footstep each this many metres, walking and running (the creature's own stride, by eye from its clips)
 const STRIDE: Record<string, { walk: number; run: number }> = { Stalfos: { walk: 1.0, run: 1.7 }, Lizalfos: { walk: 0.9, run: 1.5 },
@@ -2597,7 +2694,7 @@ const STRIDE: Record<string, { walk: number; run: number }> = { Stalfos: { walk:
   // (v0.12.0: group 2; a flier's are its wing beats)
   Keese: { walk: 0.8, run: 2.4 }, GohmaLarva: { walk: 0.8, run: 1.1 }, BabyDodongo: { walk: 0.9, run: 1.2 }, TorchSlug: { walk: 0.8, run: 1.1 },
   Freezard: { walk: 2.0, run: 3.0 }, Floormaster: { walk: 0.6, run: 0.9 }, Guay: { walk: 1.4, run: 2.6 }, Poe: { walk: 2.2, run: 3.0 },
-  Biri: { walk: 1.6, run: 2.0 } };
+  Biri: { walk: 1.6, run: 2.0 }, Gohma: { walk: 2.0, run: 2.6 } };
 let bank: Record<string, any[]> = {};
 let flyVoice: any = null, sfxLogs = 0, stepDist = 0;
 function sfxLoad(soul: string) {
@@ -2677,6 +2774,7 @@ export function end(why: string) {
   aimEnd();
   vault = null; vaultBusy = false;
   copyDrop(); matesDrop(); burnEnd(); boomDrop(); useEnd(form); hurtEnd(form, why); swarmDrop();   // (v0.13.0)
+  jetsDrop(); broodDrop(); tail = null; drawnFor = null;   // (v0.14.0)
   if (air) { softFall = true; softAt = frame; }   // (v0.13.0: Link is where it was, and falls from there unhurt)
   air = null;
   fxDropAll();   // (v0.10.38: its flames and landed shots gone with it: a breath cut short left one burning)
@@ -3435,6 +3533,7 @@ function swingHits(p: any, link: any) {
   const backup = !!f.gameWeapon && !plainPuppet && !atk?.a.scriptHits;   // (v0.12.0: the game's blow first)
   if (backup && !atk?.a.scriptBackup) return;   // (v0.10.1: the plain stand-in has no weapon: the script hits)
   if (bladeNow && f.blade) { bladeHits(f, link); return; }
+  if (f.tail && !atk?.a.beam) tailHits(link, f.tail);   // (v0.14.0: her body too)
   // (v0.9.14: from where its body is this frame, not the stand-in's point, a frame behind and lagging a lunge; 0.6 m
   // past the reach's circle, not 1.2: the spear charge killed a Wolfos he was far from)
   const at = bodyAt(link) ?? p.position ?? link.position, fw = forward();
@@ -3442,7 +3541,7 @@ function swingHits(p: any, link: any) {
   if (atk?.a.beam) { beamHits(at, link, atk.a.beam); return; }   // (v0.13.0)
   const area = atk?.a.area;   // (v0.10.9: a ground pound's sweep all round it)
   const ro = atk?.a.reachOver;   // (v0.10.19: a breath's reach)
-  const reach = area ? 0 : ro ? ro.reach : f.reach, radius = area ? area.radius : ro ? ro.radius : f.radius,
+  const reach = area ? area.ahead ?? 0 : ro ? ro.reach : f.reach, radius = area ? area.radius : ro ? ro.radius : f.radius,
         power = area ? area.power : ro ? ro.power : f.power;
   const c = { x: at.x + fw.x * reach, y: at.y, z: at.z + fw.z * reach };
   if (area?.breaks) breakRound(link, c, radius, area.low ?? 1.5, 3, "its pound");   // (v0.13.7)
@@ -3473,7 +3572,7 @@ function swingHits(p: any, link: any) {
 
 // (v0.12.0) The enemies its attack has reached, waiting for the game's own blow: one whose life has gone down since was hit
 // by it; one untouched after six frames takes the script's hit
-const GROUP2 = new Set<string>(GROUP2_SOULS.map((g) => g.id));
+const GROUP2 = new Set<string>(GROUP2_SOULS.map((g) => g.id)), GROUP3 = new Set<string>(GROUP3_SOULS.map((g) => g.id));   // (v0.14.0)
 const touched = new Map<string, { life: number; at: number; power: number; element?: "fire" | "ice" }>();
 let touchedLogs = 0;
 function touchedTick(link: any) {
@@ -3908,7 +4007,7 @@ function beginAttack(p: any, a: Attack, ranged: boolean) {
     else if (a.lunge) { sfx("charge"); sfx("chargevoice"); }
     else sfx("attack");
   }
-  show(p, a.steps[0][0], 3, undefined, true);
+  show(p, a.steps[0][0], a.blendIn ?? 3, undefined, !a.blendIn);   // (v0.14.0: eased in, never emptied first)
   sidePlay(p, a, 0);
   if (a.pinHeight) pinStart(p);
   try { setSpeedRate(0.25); } catch (e) { /* */ }   // (Link held nearly still: the creature attacks, or lunges, from there)
@@ -3924,10 +4023,13 @@ function attackTick(p: any, link: any): boolean {
     return true;
   }
   if (atk.ranged && aimHoldTick(p, a)) return true;   // (v0.10.31: drawn while ZR is held)
-  if (aim && a.aimLoop && zrDown && atk.n === a.aimLoop.to && mpHas(a.mp)) { atk.n = a.aimLoop.from; mpSpend(a.mp, "its breath, going on"); }   // (v0.10.35: kept going while held; v0.10.41: while there is magic)
+  if (aim && a.aimLoop && zrDown && atk.n === a.aimLoop.to && mpHas(a.mp)) {
+    atk.n = a.aimLoop.from; mpSpend(a.mp, "its breath, going on");
+    if (atk.n < atk.stepAt) { atk.step = 0; atk.stepAt = 0; if (copyUsed) copyDrop(); show(p, a.steps[0][0], a.blendIn ?? 3); }   // (v0.14.0: from its first state again)
+  }   // (v0.10.35: kept going while held; v0.10.41: while there is magic)
   if (a.letGo && !atk.ranged) {   // (v0.13.6)
     if (!zrDown && atk.n >= a.letGo.min && atk.n < a.letGo.to) { log.info(`bryblee: form ${form}: ZR let go: its breath stops at frame ${atk.n}`); atk.n = a.letGo.to; }
-    if (atk.n === a.letGo.to) breathOff(a);
+    if (atk.n === a.letGo.to) { breathOff(a); if (a.letGo.end) return stopAttack(false); }
   }
   // a segmented attack: after each sweep but its last, a press carries it on to the next sweep, else it stops there
   if (a.segments && !atk.ranged) {
@@ -4001,6 +4103,7 @@ function attackTick(p: any, link: any): boolean {
     for (const sl of f.bodySlots ?? []) { try { setAnimRate(p.actor, sl, x.rate); } catch (e) { /* */ } }   // (v0.10.28: Ganon's legs with his body)
   }
   if (a.swarm && atk.n === a.swarm.at) swarmShoot(link, a.swarm);   // (v0.13.1)
+  if (a.brood?.at.includes(atk.n)) broodThrow(link, a.brood, a.brood.at.indexOf(atk.n));   // (v0.14.0)
   if (pinOn && !atk.ranged && a.pinHeight) pinTick(p);   // (v0.10.26)
   if (!atk.ranged && a.sink) sinkTick(p, a.sink, atk.n);   // (v0.10.29)
   if (!atk.ranged && a.sinkBone) sinkBoneTick(p, a.sinkBone, atk.n);   // (v0.10.30)
@@ -4016,7 +4119,8 @@ function attackTick(p: any, link: any): boolean {
     const lp = a.leap;
     if (lp && !a.gone && atk.n === lp.from) sfx(bank.leap ? "leap" : "jump");
     if (lp && !a.gone && atk.n === lp.to) sfx(bank.slam ? "slam" : "land");
-    for (const [n, group] of a.sounds ?? []) if (atk.n === n) { const v = sfx(group); if (a.letGo) breathVoice = v; }   // (v0.12.0)
+    for (const [n, group] of a.sounds ?? []) if (atk.n === n) { const v = sfx(group, a.letGo?.end && group === "breathloop" ? { loop: true } : {});   // (v0.14.2: hers goes on, not begun again)
+      if (a.letGo) { if (a.letGo.end) breathHush(); breathVoice = v; } }   // (v0.12.0)
     if (a.element === "fire" && atk.n % 6 === 0 && hurting()) { const q = bodyAt(link); if (q) fireLight(q, 1.2, "its fire"); }   // (v0.12.0)
     if (a.lunge && !a.gone && atk.n === a.lunge.from) sfx("dash");
     if (!lp && !a.lunge) a.hits.forEach(([h0], i) => {
@@ -4026,7 +4130,7 @@ function attackTick(p: any, link: any): boolean {
   // its steps in turn, each for its own length
   if (atk.n - atk.stepAt >= a.steps[atk.step][1]) {
     atk.step++; atk.stepAt = atk.n;
-    if (atk.step < a.steps.length) { show(p, a.steps[atk.step][0], 3, undefined, true); sidePlay(p, a, atk.step); }
+    if (atk.step < a.steps.length) { show(p, a.steps[atk.step][0], a.blendIn ?? 3, undefined, !a.blendIn); sidePlay(p, a, atk.step); }
     if (a.steps[atk.step]?.[0] === "SpearAttack_End") sfx("dashend");
   }
   if (atk.ranged) {
@@ -4065,7 +4169,7 @@ function attackTick(p: any, link: any): boolean {
   }
   // (v0.12.0: a sweep opens SWING_EARLY frames before its first, and with no blade was cleared again at its first: every
   // enemy in reach took the hit twice. Once for group 2's; group 1's kept as they are, their damage set by play)
-  for (const [h0] of a.hits) if (atk.n === h0 - (bladeNow || GROUP2.has(form!) ? SWING_EARLY : 0)) hitKeys.clear();
+  for (const [h0] of a.hits) if (atk.n === h0 - (bladeNow || GROUP2.has(form!) || GROUP3.has(form!) ? SWING_EARLY : 0)) hitKeys.clear();
   if (hurting()) swingHits(p, link);
   atkLogFrame();
   if (!atk.ranged && a.freeze && atk.n === a.freeze.at && a.freeze.frames > 0) {   // (v0.10.10)
@@ -4269,6 +4373,7 @@ function copyTick(p: any, f: Form, speed: number) {
     copyN = q.n; copyT = q.t === Infinity ? Infinity : frame + q.t;
   }
 }
+let drawnFor: string | null = null;
 let drawnYaw = 0;   // (the way the stand-in is drawn this frame: its facing and any spin)
 
 // ---- what it carries: actors held on its bones ----------------------------------------------------------------------
@@ -4429,7 +4534,8 @@ function shockBack(e: any) {
 // Each enemy near the line from its mouth the way it aims, wider as it goes, not through a wall; one already frozen only
 // stays so
 function beamHits(at: V3, link: any, b: NonNullable<Attack["beam"]>) {
-  const fw = forward(), d = aim ? aim.dir : { x: fw.x, y: 0, z: fw.z }, o = { x: at.x, y: at.y + b.up, z: at.z }, h = b.length / 2;
+  const fw = forward(), J = atk?.a.jet, line = J ? jetLine(J) : null;   // (v0.14.1: from her mouth to where she aims)
+  const d = line ? line.dir : aim ? aim.dir : { x: fw.x, y: 0, z: fw.z }, o = line ? line.from : { x: at.x, y: at.y + b.up, z: at.z }, h = b.length / 2;
   for (const a of list({ near: { position: { x: o.x + d.x * h, y: o.y + d.y * h, z: o.z + d.z * h }, within: h + b.radius + 1 }, nearest: true, limit: 64 })) {
     if (!isEnemy(a) || hitKeys.has(a.key)) continue;
     const q = { x: a.position.x - o.x, y: a.position.y + 0.6 - o.y, z: a.position.z - o.z };
@@ -4528,12 +4634,12 @@ function leftoverTick() {
 // between walking and flying at every bump
 let air: { x: number; y: number; z: number; vx: number; vy: number; vz: number; base: number; n: number; floor: number | null; water: boolean;
            none: number; good: { x: number; z: number }; wall: { nx: number; nz: number; f: number } | null; roof: number;
-           low: boolean; step: number; knee: number; head: number; over: number; edge: number } | null = null;
+           low: boolean; step: number; knee: number; head: number; over: number; edge: number; hug: boolean; line: number | null; ahead: number | null } | null = null;
 let softFall = false, softAt = 0, airLogs = 0, airVel = true;
 function airStart(at: V3, v: { x: number; z: number }, why: string, low = false) {
   const f = FORMS[form!].float!.fly!, k = Math.min(1, f.speed / Math.max(0.01, Math.hypot(v.x, v.z)));
   air = { x: at.x, y: at.y, z: at.z, vx: v.x * k, vy: 0, vz: v.z * k, base: at.y, n: 0, floor: null, water: false, none: 0,
-          good: { x: at.x, z: at.z }, wall: null, roof: -100, low, step: -100, knee: -100, head: -100, over: -100, edge: -100 };
+          good: { x: at.x, z: at.z }, wall: null, roof: -100, low: low && !f.hover, step: -100, knee: -100, head: -100, over: -100, edge: -100, hug: low, line: null, ahead: null };
   glide = null; vault = null; climbHold = null; wall = null;
   if (airLogs++ < 20) log.info(`bryblee: form ${form}: flying (${why}) at ${at.y.toFixed(1)} m`);
 }
@@ -4552,21 +4658,23 @@ function airTick(link: any) {
     airLook(A, L?.dir);
     return;
   }
-  const st = pad.state(), sx = st.left?.x ?? 0, sy = st.left?.y ?? 0, mag = Math.min(1, Math.hypot(sx, sy)), push = mag > 0.2 && !atk;
-  const up = f.rise > 0 && !!st.buttons.x && !st.buttons.a && !atk, down = !!st.buttons.a && !st.buttons.x && !atk;
-  const w = push ? stickWorld(sx, sy) : { x: 0, z: 0 };
+  const breathing = !!(atk && !atk.ranged && atk.a.jet), busyNow = !!atk && !breathing;   // (v0.14.1: she flies on as she breathes, slower)
+  const st = pad.state(), sx = st.left?.x ?? 0, sy = st.left?.y ?? 0, mag = Math.min(1, Math.hypot(sx, sy)) * (breathing ? 0.6 : 1), push = Math.hypot(sx, sy) > 0.2 && !busyNow;
+  const up = f.rise > 0 && !!st.buttons.x && !st.buttons.a && !busyNow, down = !!st.buttons.a && !st.buttons.x && !busyNow;
+  const w = push ? (breathing && aim ? aimStick(sx, sy) : stickWorld(sx, sy)) : { x: 0, z: 0 };
   if (up) A.low = false;
   if (up || down) A.over = -100;
   // over something no higher than its knees: up by itself while it is pushed at it, down again once it is past
-  const kneeOnly = push && frame - A.knee < 3 && frame - A.head > 5;
+  const kneeOnly = !f.hover && push && frame - A.knee < 3 && frame - A.head > 5;
   if (kneeOnly && !down) { A.over = frame; A.low = false; }
   // (v0.13.2: only with ground close under it: once over a stone at the rim of a chasm it sank on into the chasm for good)
   const under = A.floor !== null ? A.y - A.floor : 1e9;
-  const settling = !up && !down && !kneeOnly && (A.over > 0 ? frame - A.over > 8 && under < 3 : f.rise <= 0 && under < 4);
+  const settling = !f.hover && !up && !down && !kneeOnly && (A.over > 0 ? frame - A.over > 8 && under < 3 : f.rise <= 0 && under < 4);
   A.vx += (w.x * mag * f.speed - A.vx) * 0.12; A.vz += (w.z * mag * f.speed - A.vz) * 0.12;
   if (Math.hypot(A.vx, A.vz) < 0.05) { A.vx = 0; A.vz = 0; }
   const capped = A.y >= A.base + f.top, roofed = frame - A.roof < 4;
-  A.vy += ((up && !capped ? f.rise : down ? -(f.rise || 3) : kneeOnly ? 3 : settling ? -2.5 : 0) - A.vy) * (kneeOnly ? 0.4 : 0.15);
+  if (f.hover) airHover(A, f, up && !capped, down);   // (v0.14.2)
+  else A.vy += ((up && !capped ? f.rise : down ? -(f.rise || 3) : kneeOnly ? 3 : settling ? -2.5 : 0) - A.vy) * (kneeOnly ? 0.4 : 0.15);
   if (Math.abs(A.vy) < 0.03) A.vy = 0;
   if (roofed) A.vy = Math.min(A.vy, 0);
   if (A.wall && frame - A.wall.f <= 3) {   // (into a wall: along it)
@@ -4584,9 +4692,9 @@ function airTick(link: any) {
   if (rim && push) A.low = false;
   A.x += A.vx / 60; A.y += A.vy / 60; A.z += A.vz / 60;
   if (A.floor !== null) {
-    const ground = A.floor + 0.02, off = A.y - ground;
+    const ground = A.floor + (f.hover ? 0.3 : 0.02), off = A.y - ground;
     if (off < 0) { A.y = Math.min(ground, A.y + 0.25); A.vy = Math.max(0, A.vy); }
-    if (!up && !kneeOnly && (A.low || (!rim && A.vy <= 0 && off < 0.3 && A.n > 10))) {
+    if (!f.hover && !up && !kneeOnly && (A.low || (!rim && A.vy <= 0 && off < 0.3 && A.n > 10))) {
       if (off > 0.6) A.low = false;                       // (off a ledge: its height kept)
       else {
         if (!A.low) { A.low = true; A.over = -100; if (st.buttons.a) aHold = true; if (airLogs++ < 40) log.info(`bryblee: form ${form}: down at ${A.floor.toFixed(1)} m`); }   // (the A that brought it down is not Link's)
@@ -4601,6 +4709,33 @@ function airTick(link: any) {
   // (his fall stopped too, so nothing pulls him down between the frames)
   if (airVel) { try { (actorsNs as any).setVelocity?.(link.actor, { x: A.vx, y: A.vy, z: A.vz }); } catch (e) { airVel = false; log.info(`bryblee: form ${form}: Link's own speed is not set in flight: ${e}`); } }
   airLook(A);
+}
+// (v0.14.2) Over the ground at `hover` metres, on an even line: the ground under it and three metres ahead, whichever is
+// higher, followed slowly, so a staircase is a slope. X leaves the line, A down to it takes it up again; past a ledge of
+// more than 2.5 m its height is kept
+function airHover(A: NonNullable<typeof air>, f: { rise: number; hover?: number }, up: boolean, down: boolean) {
+  const under = A.floor;
+  if (under === null) A.line = null;
+  else {
+    const want = Math.max(under, A.ahead !== null && A.ahead - under < 3.5 ? A.ahead : under) + f.hover!;
+    A.line = A.line === null || Math.abs(A.line - want) > 5 ? Math.min(want, Math.max(A.y, under + 0.5)) : A.line + Math.max(-0.11, Math.min(0.11, (want - A.line) * 0.08));
+    if (A.hug && A.y - under > f.hover! + 2.5) A.hug = false;
+  }
+  if (up) A.hug = false;
+  let vy = up ? f.rise : down ? -f.rise : 0;
+  if (A.line !== null) {
+    const d = A.line - A.y;
+    if (down && d > -0.15) A.hug = true;
+    if (d > 0) vy = Math.max(vy, Math.min(6, d * 5));
+    else if (down || A.hug) vy = up ? vy : Math.max(-f.rise, d * 5);
+    if (A.hug) A.base = A.y;
+  }
+  A.vy += (vy - A.vy) * 0.18;
+}
+// (the stick against the way it aims: ahead, and to its sides)
+function aimStick(sx: number, sy: number) {
+  const m = Math.max(0.01, Math.hypot(sx, sy)), r = rad(aim!.yaw), s = Math.sin(r), c = Math.cos(r);
+  return { x: (s * sy - c * sx) / m, z: (c * sy + s * sx) / m };
 }
 function airLook(A: NonNullable<typeof air>, way?: { x: number; z: number }) {
   const o = { characters: false, ignore: puppetKey ?? undefined }, dry = { ...o, water: false };
@@ -4617,6 +4752,12 @@ function airLook(A: NonNullable<typeof air>, way?: { x: number; z: number }) {
     if (d) void ray({ x: A.x + d.x * 1.7, y: A.y + 1.0, z: A.z + d.z * 1.7 }, { x: A.x + d.x * 1.7, y: A.y - 3, z: A.z + d.z * 1.7 }, dry).then((h: any) => {
       if (air === A && !h?.hit) A.edge = frame;
     }).catch(nothing);
+    if (FORMS[form!]?.float?.fly?.hover) {   // (v0.14.2)
+      if (!d) A.ahead = null;
+      else void ray({ x: A.x + d.x * 3, y: A.y + 2.6, z: A.z + d.z * 3 }, { x: A.x + d.x * 3, y: A.y - 9, z: A.z + d.z * 3 }, o).then((h: any) => {
+        if (air === A) A.ahead = h?.hit && !h.inside && (h.normal?.y ?? 1) > 0.5 ? h.position.y : null;
+      }).catch(nothing);
+    }
     if (d) for (const up of [0.5, 1.35]) {
       void sphereCast({ x: A.x, y: A.y + up, z: A.z }, { x: A.x + d.x * 0.8, y: A.y + up, z: A.z + d.z * 0.8 }, 0.33, dry).then((h: any) => {
         if (air !== A || !h?.hit || (h.normal?.y ?? 0) > 0.6 || (h.distance ?? 0) > 0.45) return;
@@ -4634,19 +4775,19 @@ function airLook(A: NonNullable<typeof air>, way?: { x: number; z: number }) {
 // ahead. It is there a little past half way through the swoop, then climbs to where it was by the attack's end. With none it
 // goes straight ahead at its height, as before
 function diveAim(a: Attack) {
-  const A = air!, L = atk!.lunge as any, fw = forward();
+  const A = air!, L = atk!.lunge as any, fw = forward(), seek = FORMS[form!].float!.fly!.seek ?? 9;   // (v0.14.0: seek)
   let m: any = zlTarget ? list({ key: zlTarget, limit: 1 })[0] ?? null : null, best = 1e9;
   if (m && !isEnemy(m)) m = null;
-  if (!m) for (const e of list({ near: { position: { x: A.x, y: A.y, z: A.z }, within: 15 }, nearest: true, limit: 64 })) {
+  if (!m) for (const e of list({ near: { position: { x: A.x, y: A.y, z: A.z }, within: seek + 6 }, nearest: true, limit: 64 })) {
     if (!isEnemy(e)) continue;
     const dx = e.position.x - A.x, dz = e.position.z - A.z, d = Math.hypot(dx, dz), c = d > 0.1 ? (dx * fw.x + dz * fw.z) / d : 1;
-    if (d > 9 || (d > 1 && c < 0.5) || e.position.y - A.y < -12 || e.position.y - A.y > 8) continue;
+    if (d > seek || (d > 1 && c < 0.5) || e.position.y - A.y < -12 || e.position.y - A.y > 8) continue;
     const cost = d * (2 - c);
     if (cost < best) { best = cost; m = e; }
   }
   if (!m?.position) return;
   const dx = m.position.x - A.x, dz = m.position.z - A.z, d = Math.hypot(dx, dz), l = a.lunge!;
-  if (d > 14) return;
+  if (d > seek + 5) return;
   if (d > 0.2) { yaw = Math.atan2(dx, dz) * 180 / Math.PI; L.dir = { x: dx / d, z: dz / d }; }
   const total = a.steps.reduce((n, x) => n + x[1], 0);
   L.max = d + 1.2;
@@ -4701,7 +4842,8 @@ function waterTick(link: any, f: Form): boolean {
     } catch (e) { /* */ }
   }
   if (f.water === "own" || vault || atk?.lunge) { wetFor = 0; return false; }
-  const wet = air ? depth > 0 && air.water && air.y - (air.floor ?? -1e9) < 0.2 : f.float || f.water === "touch" ? depth > 0.12 : depth >= SWIM;
+  const hov = f.float?.fly?.hover;   // (v0.14.2: one that hovers: when it is held down onto it)
+  const wet = air && hov ? air.water && air.floor !== null && air.y - air.floor < hov + 0.2 && !!pad.state().buttons.a : air ? depth > 0 && air.water && air.y - (air.floor ?? -1e9) < 0.2 : f.float || f.water === "touch" ? depth > 0.12 : depth >= SWIM;
   wetFor = wet ? wetFor + 1 : 0;
   if (wetFor < 6) return false;   // (two answers alike)
   end(`${form} in the water${depth > 0.02 ? ` (${depth.toFixed(1)} m deep)` : ""}`);
@@ -4857,6 +4999,326 @@ function fallTick() {
   log.info(`bryblee: Link has fallen without an end: back to where he stood`);
   try { setPosition(link.actor, { x: stood.x, y: stood.y + 0.1, z: stood.z }); } catch (e) { log.warn(`bryblee: Link could not be put back: ${e}`); }
 }
+
+// ==== v0.14.0 ======================================================================================================
+// ---- a long body after its head (Volvagia) ----------------------------------------------------------------------------------
+// Her body's bend is the game's own physics (TailBone), which a stand-in has not: held as her clip has it, 24 metres of her
+// swung round stiff with every turn. So each bone of it follows the one before, as a rope pulled along: a point for each,
+// `gap` metres behind the last, drawn after it; a bone is turned from the one before by no more than `bend` degrees, over her
+// clip's own waves. Her body tilts with her climb (Skl_Root), and her neck to where she breathes.
+// The bones' axes (her model): along the body X goes to the tail, Y down, Z to her right; up her neck X goes ahead, Y down,
+// Z to her left
+let tail: { at: V3[]; climb: number; neck: number; front: number; floors: (number | null)[]; next: number } | null = null, tailLogs = 0;
+const wrap180 = (d: number) => ((d + 540) % 360) - 180;
+// (between two turns, `w` of the way: their axes mixed and squared up again)
+function turnBetween(a: number[], b: number[], w: number) {
+  const A = rot3(a[0], a[1], a[2]), B = rot3(b[0], b[1], b[2]), m = A.map((v, i) => v + (B[i] - v) * w), deg = 180 / Math.PI;
+  const z = unit3([m[2], m[5], m[8]]), y0 = [m[1], m[4], m[7]], d = y0[0] * z[0] + y0[1] * z[1] + y0[2] * z[2];
+  const y = unit3([y0[0] - z[0] * d, y0[1] - z[1] * d, y0[2] - z[2] * d]), x = [y[1] * z[2] - y[2] * z[1], y[2] * z[0] - y[0] * z[2], y[0] * z[1] - y[1] * z[0]];
+  return { yaw: Math.atan2(z[0], z[2]) * deg, pitch: Math.asin(Math.max(-1, Math.min(1, z[1]))) * deg, roll: Math.atan2(x[1], y[1]) * deg };
+}
+function unit3(v: number[]) { const l = Math.max(1e-6, Math.hypot(v[0], v[1], v[2])); return [v[0] / l, v[1] / l, v[2] / l]; }
+// (the turn from one way to another, as a turn of a tail bone in its own axes: X back, Y down, Z right)
+function tailTurn(A: number[], B: number[]) {
+  const m = (i: number, j: number) => A[i] * B[j] + A[3 + i] * B[3 + j] + A[6 + i] * B[6 + j];   // (A turned back, then B)
+  const k = [2, 1, 0], R = (i: number, j: number) => m(k[i], k[j]), deg = 180 / Math.PI;
+  return { yaw: Math.atan2(R(0, 2), R(2, 2)) * deg, pitch: Math.asin(Math.max(-1, Math.min(1, R(1, 2)))) * deg, roll: Math.atan2(R(1, 0), R(1, 1)) * deg };
+}
+function tailTick(p: any, T: NonNullable<Form["tail"]>) {
+  if (!placed) return;
+  const n = T.bones.length;
+  const vy = air?.vy ?? 0, sp = air ? Math.hypot(air.vx, air.vz) : 0;
+  let wantClimb = Math.max(-32, Math.min(32, Math.atan2(vy, Math.max(4, sp)) * 180 / Math.PI));
+  const D = (atk?.lunge as any)?.dive;
+  if (D && atk) wantClimb = Math.max(-40, Math.min(40, Math.atan2((diveDrop(D, atk.n + 1) - diveDrop(D, atk.n)) * 60, 12) * 180 / Math.PI));
+  const wantNeck = aim ? Math.max(-35, Math.min(55, aim.pitch + 21)) : 0;   // (held as she breathes, her head looks 21 degrees down)
+  if (!tail) tail = { at: [], climb: 0, neck: 0, front: 0, floors: [], next: 0 };
+  const breathing = !!(atk && !atk.ranged && atk.a.jet);
+  tail.front = Math.max(0, Math.min(1, tail.front + (breathing ? 1 / 14 : -1 / 18)));   // (v0.14.2: how far her front is held)
+  tailFloor(tail, T);
+  tail.climb += (wantClimb - tail.climb) * 0.08; tail.neck += (wantNeck - tail.neck) * 0.12;
+  const ry = drawnYaw * Math.PI / 180, rc = tail.climb * Math.PI / 180;
+  const fw = { x: Math.sin(ry) * Math.cos(rc), y: Math.sin(rc), z: Math.cos(ry) * Math.cos(rc) };
+  const first = { x: placed.x - fw.x * T.from, y: placed.y - fw.y * T.from, z: placed.z - fw.z * T.from };
+  const was = tail.at[0];
+  if (tail.at.length !== n + 1 || !was || Math.hypot(first.x - was.x, first.y - was.y, first.z - was.z) > 6) {   // (new, or put somewhere else: straight behind her)
+    tail.at = [];
+    for (let i = 0; i <= n; i++) tail.at.push({ x: first.x - fw.x * T.gap * i, y: first.y - fw.y * T.gap * i, z: first.z - fw.z * T.gap * i });
+  }
+  const at = tail.at, bones: any[] = [];
+  at[0] = first;
+  let h = drawnYaw, c = tail.climb;
+  for (let i = 1; i <= n; i++) {
+    const fl = tail.floors[i];   // (over the ground there: the clip's own sway reaches 1.3 m under each)
+    if (fl !== null && fl !== undefined) at[i].y = Math.max(at[i].y, fl + Math.min(2.6, 1.2 + i * 0.3));
+    const a = at[i - 1], b = at[i], dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z, flat = Math.hypot(dx, dz);
+    // (v0.14.2: as she breathes her body draws out behind her and a little down, out of the way of the view over her)
+    const k = breathing ? 0.045 : 0;
+    const aH = wrap180(Math.atan2(dx, dz) * 180 / Math.PI + wrap180(drawnYaw - Math.atan2(dx, dz) * 180 / Math.PI) * k);
+    const aC = Math.atan2(dy, Math.max(0.05, flat)) * 180 / Math.PI;
+    const dh = flat > 0.05 ? Math.max(-T.bend, Math.min(T.bend, wrap180(aH - h))) : 0;
+    const dc = Math.max(-T.bend, Math.min(T.bend, Math.max(-60, Math.min(60, aC + (14 - aC) * k)) - c));
+    const from = rot3(h, c, 0);
+    h = wrap180(h + dh); c += dc;
+    const r = h * Math.PI / 180, q = c * Math.PI / 180;
+    at[i] = { x: a.x - Math.sin(r) * Math.cos(q) * T.gap, y: a.y - Math.sin(q) * T.gap, z: a.z - Math.cos(r) * Math.cos(q) * T.gap };
+    const turn = tailTurn(from, rot3(h, c, 0));
+    bones.push({ bone: T.bones[i - 1], mode: "add", rotation: turn });
+  }
+  bones.push({ bone: "Skl_Root", mode: "add", rotation: { yaw: 0, pitch: tail.climb, roll: 0 } });
+  if (T.breath && tail.front > 0) {   // (v0.14.2: from where her flight has them to where her breath does, and back)
+    const w = ease01(tail.front), now = w < 1 ? pose(p.actor) : null;
+    if (w >= 1 || now?.length) for (const [name, to] of Object.entries(T.breath)) {
+      const b: any = now?.find((x: any) => x.name === name), r = b?.rotation && w < 1 ? turnBetween([b.rotation.yaw, b.rotation.pitch, b.rotation.roll], to, w) : { yaw: to[0], pitch: to[1], roll: to[2] };
+      if (name.startsWith("Neck")) r.roll -= w * tail.neck / 3;
+      bones.push({ bone: name, mode: "set", rotation: r });
+    }
+  }
+  try { const ok = setPose(p.actor, bones); if (tailLogs++ === 0) log.info(`bryblee: form ${form}: its body follows its head (${n} bones${ok ? "" : ": not taken yet"})`); }
+  catch (e) { if (tailLogs++ < 4) log.warn(`bryblee: form ${form}: its body cannot be bent: ${e}`); }
+}
+// (v0.14.1) The ground under each part of her body: one asked a frame, each answered again every 17
+function tailFloor(t: NonNullable<typeof tail>, T: NonNullable<Form["tail"]>) {
+  if (t.at.length < 2 || !placed) return;
+  t.next = t.next % T.bones.length + 1;
+  const i = t.next, q = t.at[i], top = Math.max(q.y, placed.y) + 1;
+  try {
+    void ray({ x: q.x, y: top, z: q.z }, { x: q.x, y: q.y - 5, z: q.z }, { characters: false, ignore: puppetKey ?? undefined }).then((h: any) => {
+      if (tail === t) t.floors[i] = h?.hit && !h.inside && (h.normal?.y ?? 1) > 0.4 ? h.position.y : null;
+    }).catch(() => { /* */ });
+  } catch (e) { /* */ }
+}
+// What her body passes through as she charges: hurt once, half of what her head does
+function tailHits(link: any, T: NonNullable<Form["tail"]>) {
+  if (!tail || tail.at.length < 2 || !atk?.a.hits.length) return;
+  const mid = tail.at[Math.floor(tail.at.length / 2)], reach = tail.at.length * T.gap / 2 + 3;
+  for (const e of list({ near: { position: mid, within: reach }, nearest: true, limit: 64 })) {
+    if (!isEnemy(e) || hitKeys.has(e.key)) continue;
+    const q = { x: e.position.x, y: e.position.y + 0.6, z: e.position.z };
+    if (!tail.at.some((a) => Math.hypot(a.x - q.x, a.z - q.z) < T.radius + 0.5 && Math.abs(a.y - q.y) < T.radius + 1)) continue;
+    hitKeys.add(e.key);
+    const ok = e.actor.damage(Math.max(1, Math.round(FORMS[form!].power / 2)), link.actor);
+    log.info(`bryblee: form ${form}: its body hit ${e.file || e.type}${ok ? "" : " (the game refused the hit)"}`);
+  }
+}
+
+// ==== v0.14.1 ======================================================================================================
+// ---- a stream from its mouth (Volvagia) --------------------------------------------------------------------------------------
+// Shots of fire from her mouth to where she aims, each its own actor flown there by the mod, its fire behind it. Where her
+// mouth is: one shot held on the bone of it (the game puts it there each frame, its place read back), which is also the fire
+// at her lips. Each kind of shot is made once out of sight as she is, so its effect is loaded by the first breath
+let mouth: { g: GameBall; bound: boolean; tries: number } | null = null, jetSeen = false, jetN = 0, jetLogs = 0;
+const jets: { g: GameBall; pos: V3; dir: V3; left: number; speed: number; land: boolean; t: number }[] = [];
+function mouthAt(J: NonNullable<Attack["jet"]>): V3 {
+  const q = placed ?? { x: 0, y: 0, z: 0 }, r = drawnYaw * Math.PI / 180;
+  const guess = { x: q.x + Math.sin(r) * J.at.ahead, y: q.y + J.at.up, z: q.z + Math.cos(r) * J.at.ahead };
+  const a = mouth?.bound && mouth.g.key ? list({ key: mouth.g.key, limit: 1 })[0]?.position : null;
+  return a && Math.hypot(a.x - guess.x, a.y - guess.y, a.z - guess.z) < 5 ? { x: a.x, y: a.y, z: a.z } : guess;
+}
+function jetLine(J: NonNullable<Attack["jet"]>): { from: V3; dir: V3; far: number } {
+  const from = mouthAt(J), fw = forward();
+  const to = aim ? aimPoint() : { x: from.x + fw.x * J.range, y: from.y - J.range * 0.2, z: from.z + fw.z * J.range };
+  const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z, d = Math.max(0.01, Math.hypot(dx, dy, dz));
+  if (d < 2 && aim) return { from, dir: aim.dir, far: 2 };
+  return { from, dir: { x: dx / d, y: dy / d, z: dz / d }, far: d };
+}
+function jetFace(g: GameBall, d: V3) {
+  if (g.actor) { try { setRotation(g.actor, { yaw: Math.atan2(d.x, d.z) * 180 / Math.PI, pitch: Math.asin(Math.max(-1, Math.min(1, d.y))) * 180 / Math.PI, roll: 0 }); } catch (e) { /* */ } }
+}
+function jetTick(p: any, link: any) {
+  const J = atk && !atk.ranged ? atk.a.jet : undefined, all = FORMS[form!].zrAttack?.jet?.shots ?? [], kinds = all.filter((x) => !refusedFx.has(x[0]));   // (v0.14.2: only those the game makes)
+  if (!jetSeen && placed && detected) {
+    jetSeen = true;
+    const at = { x: placed.x, y: placed.y - 25, z: placed.z };
+    for (const [type, keys] of kinds) { const g = gameBallNew(at, type, keys); if (g) fxActors.push({ g, at, until: frame + 70 }); }
+  }
+  if (mouth?.g.gone) mouth = null;
+  if (J && placed && kinds.length) {
+    if (!mouth) {
+      const g = gameBallNew({ x: placed.x, y: placed.y - 6, z: placed.z }, kinds[0][0], kinds[0][1]);
+      if (g) { g.emitAt = [12]; mouth = { g, bound: false, tries: 0 }; jetN = 0; }
+    }
+    const L = jetLine(J);
+    if (mouth?.g.actor) {
+      if (!mouth.bound && mouth.tries < 12) {
+        mouth.tries++;
+        let why = "refused";
+        try { mouth.bound = !!(actorsNs as any).attach?.(mouth.g.actor, p.actor, { bone: J.bone }); } catch (e) { why = String(e); }
+        if (mouth.bound) mouth.g.bound = true;
+        if ((mouth.bound || mouth.tries === 12) && jetLogs++ < 6) log.info(`bryblee: form ${form}: its fire ${mouth.bound ? `held at its mouth (${J.bone})` : `not held on ${J.bone} (${why}): kept there by the mod`}`);
+      }
+      gameBallMove(mouth.g, L.from);
+      if (!mouth.bound) jetFace(mouth.g, L.dir);
+    }
+    if (atk!.n >= J.from && atk!.n <= J.to && atk!.n % J.every === 0) {
+      const [type, keys] = kinds[jetN++ % kinds.length];
+      const g = gameBallNew(L.from, type, keys);
+      if (g) {
+        g.emitAt = [2];
+        jets.push({ g, pos: L.from, dir: L.dir, left: Math.min(J.range, L.far), speed: J.speed, land: L.far <= J.range, t: frame });
+        if (jetLogs++ < 12) log.info(`bryblee: form ${form}: fire from its mouth (${L.from.x.toFixed(1)}, ${L.from.y.toFixed(1)}, ${L.from.z.toFixed(1)}), ${(L.from.y - (link.position?.y ?? 0)).toFixed(1)} m over Link, ${L.far.toFixed(1)} m to go; ${breathState(p)}`);
+      }
+    }
+  } else if (mouth) { gameBallDrop(mouth.g); mouth = null; }
+  for (let i = jets.length - 1; i >= 0; i--) {
+    const v = jets[i];
+    if (v.left <= 0) {
+      if (v.land) fireLight(v.pos, 1.6, "its breath");
+      fxActors.push({ g: v.g, at: v.pos, until: frame + (v.land ? 8 : 3) }); jets.splice(i, 1);   // (its fire burns on a moment where it lands)
+      continue;
+    }
+    if (v.g.gone || (!v.g.actor && frame - v.t > 40)) { gameBallDrop(v.g); jets.splice(i, 1); continue; }   // (never made)
+    const step = Math.min(v.left, v.speed / 60);
+    if (v.g.actor) { v.pos = { x: v.pos.x + v.dir.x * step, y: v.pos.y + v.dir.y * step, z: v.pos.z + v.dir.z * step }; v.left = v.left - step < 0.01 ? 0 : v.left - step; }   // (from her mouth once the game has made it)
+    gameBallMove(v.g, v.pos); jetFace(v.g, v.dir);
+    if (i % 3 === 0 && frame % 9 === 0) fireLight(v.pos, 1.4, "its breath");
+  }
+}
+// (what her body slot plays as she breathes, for the log: does it hold still?)
+function breathState(p: any): string {
+  try { const a = animation(p.actor)?.[0]; return `${a?.name ?? "nothing"} at ${typeof a?.rate === "number" ? a.rate.toFixed(2) : "?"}x, frame ${atk?.n ?? "?"}`; } catch (e) { return "its state not read"; }
+}
+function jetsDrop() { for (const v of jets) gameBallDrop(v.g); jets.length = 0; if (mouth) gameBallDrop(mouth.g); mouth = null; jetSeen = false; }
+
+// ---- eggs, and what comes out of them (Gohma) ------------------------------------------------------------------------------
+// Three eggs thrown up off her tail come down in front of her, lie a moment, swell (Spawn 60) and burst, and a larva comes out
+// of each: it hunts the nearest enemy in sight on foot for `secs` seconds and leaps at it as Link's own larva form does (its
+// states, GohmaLarvaParam's leap); with none it keeps by her. It walks on the ground, not through walls nor off ledges
+const EGG = "Enemy_GohmaEgg_BrybleeForm", HATCHED = "Enemy_GohmaLarva_BrybleeFormP", EGG_FALL = 16;
+type Young = { egg: boolean; g: GameBall; pos: V3; vel: V3; born: number; landed: number; own: boolean; state: string; at: number; floor: number | null; ledge: boolean;
+               wall: { x: number; z: number; f: number } | null; yaw: number; mark: string | null; leap: number; dir: { x: number; z: number; step: number }; bit: boolean; next: number; until: number; i: number };
+const brood: Young[] = [];
+let broodLogs = 0;
+function broodKeys(): string[] { return brood.flatMap((b) => (b.g.key ? [b.g.key] : [])); }
+function broodThrow(link: any, B: NonNullable<Attack["brood"]>, i: number) {
+  const q = placed ?? link.position, fw = forward();
+  if (!q) return;
+  const from = { x: q.x - fw.x * 1.7, y: q.y + 5.5, z: q.z - fw.z * 1.7 }, a = (yaw + [42, -42, 0][i % 3]) * Math.PI / 180, d = i % 3 === 2 ? 6.5 : 5, t = 1.15;
+  const to = { x: q.x + Math.sin(a) * d, y: q.y, z: q.z + Math.cos(a) * d };
+  const g = gameBallNew(from, EGG);
+  if (!g) return;
+  g.state = "Wait"; g.face = a * 180 / Math.PI;
+  brood.push({ egg: true, g, pos: from, vel: { x: (to.x - from.x) / t, y: (to.y - from.y) / t + EGG_FALL * t / 2, z: (to.z - from.z) / t }, born: frame, landed: 0, own: false, state: "Wait",
+               at: frame, floor: null, ledge: false, wall: null, yaw: g.face, mark: null, leap: 0, dir: { x: 0, z: 0, step: 0 }, bit: false, next: 0, until: frame + 3600, i });
+  if (i === 0) log.info(`bryblee: form ${form}: she lays`);
+}
+function youngPlay(v: Young, state: string, rate = 1, blend = 5) {
+  if (v.state === state && frame - v.at > 1) return;
+  v.state = state; v.at = frame;
+  if (!v.g.actor) { v.g.state = state; return; }
+  try { play(v.g.actor, 0, state, { blend }); if (rate !== 1) setAnimRate(v.g.actor, 0, rate); else clearAnimRate(v.g.actor, { slot: 0 }); }
+  catch (e) { if (broodLogs++ < 10) log.warn(`bryblee: form ${form}: ${v.egg ? "an egg" : "a larva"}'s ${state}: ${e}`); }
+}
+function broodTick(link: any) {
+  const B = form ? FORMS[form].zrAttack?.brood : undefined, home = placed ?? link.position;
+  if (!B || !home) { broodDrop(); return; }
+  for (let i = brood.length - 1; i >= 0; i--) {
+    const v = brood[i];
+    if (v.g.actor && !v.own) { v.own = true; cancelOwn(); const s = v.state; v.state = ""; youngPlay(v, s, 1, 0); }
+    if (v.egg ? !eggTick(v, B) : !larvaTick(v, B, link, home)) { gameBallDrop(v.g); brood.splice(i, 1); if (!brood.length) log.info(`bryblee: form ${form}: her young are gone: she can lay again`); continue; }
+    gameBallMove(v.g, v.pos);
+    if (v.g.actor) { try { setRotation(v.g.actor, { yaw: v.yaw, pitch: v.egg && !v.landed ? wrap180((frame - v.born) * 5) : 0, roll: 0 }); } catch (e) { /* */ } }
+  }
+}
+function youngFloor(v: Young, x: number, z: number, down: number) {
+  try {
+    void ray({ x, y: v.pos.y + 0.9, z }, { x, y: v.pos.y - down, z }, { characters: false, water: false, ignore: puppetKey ?? undefined }).then((h: any) => {
+      if (h?.hit && !h.inside && (h.normal?.y ?? 1) > 0.5) { v.floor = h.position.y; v.ledge = false; } else { v.ledge = true; if (v.egg) v.floor = null; }
+    }).catch(() => { /* */ });
+  } catch (e) { /* */ }
+}
+function eggTick(v: Young, B: NonNullable<Attack["brood"]>): boolean {
+  if (!v.landed) {
+    v.vel.y -= EGG_FALL / 60;
+    v.pos = { x: v.pos.x + v.vel.x / 60, y: v.pos.y + v.vel.y / 60, z: v.pos.z + v.vel.z / 60 };
+    if (v.vel.y < 0) {
+      youngFloor(v, v.pos.x, v.pos.z, 1.2);
+      if (v.floor !== null && v.pos.y <= v.floor + 0.05) { v.pos.y = v.floor; v.landed = frame; youngPlay(v, "Bounce"); sfx("eggland", {}, v.pos); }
+    }
+    return frame - v.born < 300;   // (into a pit: gone)
+  }
+  const t = frame - v.landed;
+  if (t === 34) youngPlay(v, "Spawn", 1.5, 3);
+  if (t < 72) return true;
+  sfx("hatch", {}, v.pos);
+  const g = gameBallNew(v.pos, HATCHED);
+  if (g) {
+    g.state = "Wait"; g.face = v.yaw;
+    brood.push({ ...v, egg: false, g, vel: { x: 0, y: 0, z: 0 }, own: false, state: "Wait", at: frame, born: frame, next: frame + 24, until: frame + B.secs * 60, mark: null, leap: 0, wall: null, ledge: false });
+    if (broodLogs++ < 30) log.info(`bryblee: form ${form}: an egg hatched`);
+  }
+  return false;
+}
+function larvaTick(v: Young, B: NonNullable<Attack["brood"]>, link: any, home: V3): boolean {
+  if (frame >= v.until && !v.leap) return false;
+  let m: any = v.mark ? list({ key: v.mark, limit: 1 })[0] ?? null : null;
+  if (m && (!isEnemy(m) || Math.hypot(m.position.x - home.x, m.position.z - home.z) > B.seek + 8)) m = null;
+  if (!m && !v.leap) {
+    v.mark = null;
+    if ((frame + v.i * 5) % 15 === 0) {
+      const near = list({ near: { position: v.pos, within: B.seek }, nearest: true, limit: 48 }).filter((e: any) => isEnemy(e) && Math.abs(e.position.y - v.pos.y) < 4 && inSight(link, e) !== false);
+      m = near.find((e: any) => !brood.some((o) => o !== v && o.mark === e.key)) ?? near[0] ?? null;
+      v.mark = m?.key ?? null;
+      if (m && broodLogs++ < 30) log.info(`bryblee: form ${form}: larva ${v.i + 1} after ${m.file || m.type}`);
+    }
+  }
+  // its leap: crouched 16 frames, 24 in the air at its mark, down, up again
+  if (v.leap) {
+    const t = frame - v.leap;
+    if (t === 16) {
+      youngPlay(v, "Attack_Start", 1, 2); v.bit = false;
+      const dx = m ? m.position.x - v.pos.x : Math.sin(v.yaw * Math.PI / 180), dz = m ? m.position.z - v.pos.z : Math.cos(v.yaw * Math.PI / 180), d = Math.max(0.01, Math.hypot(dx, dz));
+      v.dir = { x: dx / d, z: dz / d, step: Math.min(3.2, m ? d + 0.2 : 2) / 24 };
+      v.yaw = Math.atan2(dx, dz) * 180 / Math.PI;
+      sfx("spawn", { volume: 0.35 }, v.pos);
+    }
+    if (t === 23) youngPlay(v, "Attack_Loop", 1, 2);
+    if (t >= 16 && t < 40) {
+      const u = (t - 15) / 24, g0 = v.floor ?? v.pos.y;
+      if (!(v.wall && frame - v.wall.f < 4) && !v.ledge) { v.pos.x += v.dir.x * v.dir.step; v.pos.z += v.dir.z * v.dir.step; }
+      v.pos.y = g0 + 0.7 * 4 * u * (1 - u);
+      if (t % 3 === 0) youngLook(v, v.dir);
+      if (m && !v.bit && Math.hypot(m.position.x - v.pos.x, m.position.z - v.pos.z) < 1.1 && Math.abs(m.position.y - v.pos.y) < 2.2) {
+        v.bit = true;
+        const ok = m.actor.damage(B.power, link.actor);
+        if (broodLogs++ < 30) log.info(`bryblee: form ${form}: larva ${v.i + 1} hit ${m.file || m.type}${ok ? "" : " (the game refused the hit)"}`);
+      }
+    }
+    if (t === 40) { v.pos.y = v.floor ?? v.pos.y; youngPlay(v, "AfterAttack", 1.3, 3); }
+    if (t >= 66) { v.leap = 0; v.next = frame + 30; }
+    return true;
+  }
+  const spot = m ? m.position : { x: home.x + Math.sin((yaw + v.i * 120 + 60) * Math.PI / 180) * 5, y: home.y, z: home.z + Math.cos((yaw + v.i * 120 + 60) * Math.PI / 180) * 5 };
+  let dx = spot.x - v.pos.x, dz = spot.z - v.pos.z;
+  const d = Math.hypot(dx, dz);
+  if (m && d < 2.6 && frame >= v.next && Math.abs(m.position.y - v.pos.y) < 2) { v.leap = frame; v.yaw = Math.atan2(dx, dz) * 180 / Math.PI; youngPlay(v, "Attack_Hit_Anticipation", 1.8, 4); return true; }
+  const go = m ? d > 1.4 : d > (v.state === "Wait" ? 1.6 : 0.7);
+  if (!go || d < 0.01) { youngPlay(v, "Wait"); return true; }
+  dx /= d; dz /= d;
+  if (v.wall && frame - v.wall.f < 8) { const into = -(dx * v.wall.x + dz * v.wall.z); if (into > 0) { dx += v.wall.x * into; dz += v.wall.z * into; } }   // (along a wall)
+  const turn = wrap180(Math.atan2(dx, dz) * 180 / Math.PI - v.yaw);
+  v.yaw = wrap180(v.yaw + Math.max(-9, Math.min(9, turn)));
+  const r = v.yaw * Math.PI / 180, way = { x: Math.sin(r), z: Math.cos(r) }, sp = (m ? B.speed : Math.min(B.speed, 1 + d)) * (Math.abs(turn) > 60 ? 0.3 : 1);
+  youngLook(v, way);
+  youngPlay(v, "Run");
+  if (!v.ledge) { v.pos.x += way.x * sp / 60; v.pos.z += way.z * sp / 60; }
+  if (v.floor !== null) v.pos.y += Math.max(-0.2, Math.min(0.2, v.floor - v.pos.y));
+  if (frame % 24 === v.i * 8) sfx("rattle", { volume: 0.15 }, v.pos);
+  return true;
+}
+function youngLook(v: Young, way: { x: number; z: number }) {
+  if ((frame + v.i) % 2 === 0) youngFloor(v, v.pos.x + way.x * 0.35, v.pos.z + way.z * 0.35, 1.6);
+  else {
+    try {
+      void ray({ x: v.pos.x, y: v.pos.y + 0.45, z: v.pos.z }, { x: v.pos.x + way.x * 0.9, y: v.pos.y + 0.45, z: v.pos.z + way.z * 0.9 }, { characters: false, water: false, ignore: puppetKey ?? undefined }).then((h: any) => {
+        if (!h?.hit || h.inside || (h.normal?.y ?? 0) > 0.5) return;
+        const l = Math.max(0.01, Math.hypot(h.normal.x, h.normal.z));
+        v.wall = { x: h.normal.x / l, z: h.normal.z / l, f: frame };
+      }).catch(() => { /* */ });
+    } catch (e) { /* */ }
+  }
+}
+function broodDrop() { for (const v of brood) gameBallDrop(v.g); brood.length = 0; }
 
 // ---- once a frame, in play ----------------------------------------------------------------------------------------
 // `maskWorn`: the Bryblee mask is on; `chosen`: the Soul chosen in Quick Select, or null.
@@ -5037,9 +5499,16 @@ export function tick(maskWorn: boolean, chosen: string | null) {
   if (sp && atk!.n >= sp.from) { const u = Math.min(1, (atk!.n - sp.from) / Math.max(1, sp.to - sp.from)); spinOff = sp.degrees * (u * u * (3 - 2 * u)); }
   spinNow = spinOff;
   whirlTick(link, FORMS[form], speed);   // (v0.13.0)
-  drawnYaw = yaw + spinOff + whirlYaw + (FORMS[form].yawOffset ?? 0);
+  const turnMax = FORMS[form].turnRate;   // (v0.14.0: a very large body turns no faster than this as it is drawn; aiming or at a mark, twice that)
+  if (turnMax && drawnFor === form) {
+    const k = aim || atk?.lunge ? turnMax * 2.5 : turnMax, dy = ((yaw + spinOff - drawnYaw + 540) % 360) - 180;
+    drawnYaw = Math.abs(dy) <= k ? yaw + spinOff : ((drawnYaw + Math.sign(dy) * k + 540) % 360) - 180;
+  } else drawnYaw = yaw + spinOff + whirlYaw + (FORMS[form].yawOffset ?? 0);
+  drawnFor = form;
   setRotation(p.actor, { yaw: drawnYaw, pitch: 0, roll: 0 });
   copyTick(p, FORMS[form], speed); mateTick(p, FORMS[form]); burnTick(link, FORMS[form]);   // (v0.13.0)
+  if (FORMS[form].tail) tailTick(p, FORMS[form].tail!);   // (v0.14.0)
+  if (jets.length || mouth || (atk && !atk.ranged && atk.a.jet) || (FORMS[form].zrAttack?.jet && !jetSeen)) jetTick(p, link);   // (v0.14.1)
   if (FORMS[form].float) naviFloatTick(link, placedLift);   // (v0.10.5: Navi up with a flier)
   invincibleTick();   // (v0.10.8: a flier high up cannot be hit)
   goneTick(p); auraTick(p, FORMS[form]);   // (v0.12.0)
@@ -5063,6 +5532,7 @@ export function tick(maskWorn: boolean, chosen: string | null) {
   guardFrames = b.zl && speed < 0.3 ? guardFrames + 1 : 0;
   flyShot(link);
   if (larvae.length) swarmTick(link);   // (v0.13.1)
+  if (brood.length) broodTick(link);   // (v0.14.0)
   lingerTick();
 
   if (xPress && f.bomb && !atk && !boom && grounded) boomStart(p, link);   // (v0.13.0)
@@ -5117,7 +5587,7 @@ export function tick(maskWorn: boolean, chosen: string | null) {
       comboStep = 1;
       beginAttack(p, list[attackIndex++], false);
     }
-    else if (zr && f.zrAttack && !(f.zrAttack.swarm && larvae.length) && !(f.zrAttack.gone && swimming()) && mpHas(f.zrAttack.mp)) {   // (v0.13.1: one swarm at a time; no digging in deep water)   // (v0.10.19: a breath; v0.10.41: its magic)
+    else if (zr && f.zrAttack && !(f.zrAttack.swarm && larvae.length) && !(f.zrAttack.brood && brood.length) && !(f.zrAttack.gone && swimming()) && mpHas(f.zrAttack.mp)) {   // (v0.13.1: one swarm at a time; no digging in deep water)   // (v0.10.19: a breath; v0.10.41: its magic)
       comboStep = 0;
       mpSpend(f.zrAttack.mp, "its breath");
       beginAttack(p, f.zrAttack, false);
@@ -5175,7 +5645,7 @@ export function tick(maskWorn: boolean, chosen: string | null) {
     if (f.guardIdle && playable(f.guardIdle)) show(p, f.guardIdle, 12);   // (its idle's weight shift, the shield up)
     else { try { setAnimRate(p.actor, 0, 0); } catch (e) { /* */ } }     // (the guard braced and held while ZL is)
   }
-  else if (want === "guard" && f.guardHold === undefined && frame % 20 === 0) showRole(p, want);
+  else if (want === "guard" && f.guardHold === undefined && !f.slotAs && frame % 20 === 0) showRole(p, want);   // (v0.14.2: not over a guard that goes round by itself: Gohma)
   else if (want === "idle" && idleCycleOn(f)) {   // (the idle cycle: the next pose when this one's time is up)
     const c = f.idleCycle!;
     if (frame - idleAt >= c[idleIndex % c.length][1]) {
@@ -5195,7 +5665,7 @@ export function tick(maskWorn: boolean, chosen: string | null) {
   pickupTick(link, f);   // (v0.10.20)   // (v0.10.1: the Moblin's charge into what it faces)
   // its footsteps, by the distance it walks (with its rattle now and then)
   const stride = STRIDE[form];
-  if (f.float?.fly?.rise) wingBeat(p);   // (v0.13.1: a beat's sound as its wings come down)
+  if (f.float?.fly?.rise) { if (!bank.fly) wingBeat(p); else if (bank.rattle && frame % 420 === 200) sfx("rattle", { volume: 0.7 }); }   // (v0.14.0: the dragon has no wings: her voice now and then)   // (v0.13.1: a beat's sound as its wings come down)
   else if (stride && grounded && (want === "walk" || want === "run" || want === "track")) {
     stepDist += Math.max(speed, want === "track" ? 1.5 : 0) / 60;
     const running = want === "run";

@@ -32,7 +32,8 @@ FORMS={'Stalfos':'Enemy_Stalfos','Lizalfos':'Enemy_Lizalfos',   # (Phantom Ganon
        # (v0.12.0, group 2: the ones whose graph has AtCollision events in their attack (tools/graph.py). The Keese, Freezard,
        # Biri, Peahat, Leever and Stinger have none: their real blow is their AI's, so here it is the script's)
        'GohmaLarva':'Enemy_Gohma_Larva','BabyDodongo':'Enemy_BabyDodongo','TorchSlug':'Enemy_TorchSlug',
-       'Floormaster':'Enemy_Floormaster','Guay':'Enemy_Guay','Poe':'Enemy_Poe'}
+       'Floormaster':'Enemy_Floormaster','Guay':'Enemy_Guay','Poe':'Enemy_Poe',
+       'Gohma':'Enemy_DungeonBoss_Gohma'}   # (v0.14.0. Volvagia's and Bongo Bongo's blows are the script's)
 ONLY=os.environ.get('BRYBLEE_ONLY','').split(',') if os.environ.get('BRYBLEE_ONLY') else None   # (v0.10.0: these Souls only)
 def chain(src,creature):   # the actor's components with its $parent chain's (the nearest wins)
     k=f'Actor/{creature}.engine__actor__ActorParam.bgyml'; out={}

@@ -165,6 +165,18 @@ PATTERNS={
  'Stinger':{'attack':('Enemy_Stinger',r'PreAttackVoice\d',3),'dash':('Enemy_Stinger',r'AttackAsaault\d',1),'swing':('Enemy_Stinger',r'AttackFlip\d',1),
    'burrow':('Enemy_Stinger',r'(^|_)Dig\d',3),'emerge':('Enemy_Stinger',r'TakeOff\d',3),'hurt':('Enemy_Stinger',r'DamageVoice\d',3),
    'appear':('Enemy_Stinger',r'NoticeVoice\d',3)},
+ # (v0.14.0: group 3)
+ 'Gohma':{'step':('Enemy_DungeonBoss_Gohma',r'Walk_[LR]_Soil\d',6),'rattle':('Enemy_DungeonBoss_Gohma',r'WalkShell\d',4),
+   'attack':('Enemy_DungeonBoss_Gohma',r'PreAttack_Voice\d',1),'charge':('Enemy_DungeonBoss_Gohma',r'(^|_)PreAttack\d',1),
+   'swingbig':('Enemy_DungeonBoss_Gohma',r'(^|_)Attack\d',1),'pull':('Enemy_DungeonBoss_Gohma',r'AttackEndPull\d',1),
+   'layvoice':('Enemy_DungeonBoss_Gohma',r'PreSpawnVoice\d',3),'lay':('Enemy_DungeonBoss_Gohma',r'(^|_)PreSpawn\d',3),
+   'spawn':('Enemy_DungeonBoss_Gohma',r'(^|_)Spawn\d',1),'eggland':('Enemy_Gohma_Egg',r'Egg_Land\d|(^|_)Land\d',3),
+   'hatch':('Enemy_Gohma_Egg',r'(^|_)Disappear\d',3),'hurt':('Enemy_DungeonBoss_Gohma',r'(^|_)DamageVoice\d',3),
+   'guard':('Enemy_DungeonBoss_Gohma',r'GuardShock\d',2),'appear':('Enemy_DungeonBoss_Gohma',r'LockOnWait_Voice\d',3)},
+ 'Volvagia':{'fly':('Enemy_DungeonBoss_Volvagia',r'AirMove\d',1),'rattle':('Enemy_DungeonBoss_Volvagia',r'FlyVoice\d',3),
+   'attack':('Enemy_DungeonBoss_Volvagia',r'PreFallAttackVoice\d',2),'dash':('Enemy_DungeonBoss_Volvagia',r'AirDive\d',1),
+   'breath':('Enemy_DungeonBoss_Volvagia',r'HoverFireAttackSt\d',1),'breathloop':('DungeonBossVolvagia_FireBreath',r'FireAttackLoop\d',1),
+   'hurt':('Enemy_DungeonBoss_Volvagia',r'(^|_)DamageVoice\d',2),'appear':('Enemy_DungeonBoss_Volvagia',r'AppearVoice\d',3)},
 }
 ONLY=os.environ.get('BRYBLEE_ONLY','').split(',') if os.environ.get('BRYBLEE_ONLY') else None
 u16=lambda b,o: struct.unpack_from('<H',b,o)[0]; u32=lambda b,o: struct.unpack_from('<I',b,o)[0]
@@ -223,7 +235,8 @@ for soul in list(SOUNDS)+list(PATTERNS):
                 if u16(w,0xc):   # (prefetch: the whole wave is streamed)
                     key=name if name in stream_by else (arc.replace('Enemy_','SE_Enemy_')+'_'+name if (arc.replace('Enemy_','SE_Enemy_')+'_'+name) in stream_by else None)
                     if key is None:
-                        cand=[k for k in stream_by if k.endswith(name)]
+                        # (v0.14.0: a name read with bytes before it that look like letters: "ASE_Enemy...")
+                        cand=[k for k in stream_by if k.endswith(name) or ('SE_' in name and k==name[name.index('SE_'):])]
                         assert len(cand)==1, (name,cand[:5])
                         key=cand[0]
                     w=open(os.path.join(STREAM,stream_by[key]),'rb').read()
