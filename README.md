@@ -69,6 +69,243 @@ the uncommitted Souls work), as changes to the game's code at its hook sites. Th
 
 `romfs-manifest.txt` lists every game file with its size and SHA-256.
 
+## v0.13.9: Souls stay
+
+- **Souls gone two seconds after a load were taken by the mod.** It kept its own list of the Souls a save has (`soulsHad`, since
+  v0.11.4) and took back any that was not in it. Longshot can write that list older than the save it lies by (a manual save):
+  one had all 30 Souls in the game's data and 13 in the list, so 17 went at each load. The list and the taking back are gone:
+  the game's own save alone says which Souls Link has, and nothing in play takes one.
+- What Longshot's queue gives again after a load (Souls found in that slot since it was last saved) is kept.
+- The log tells Link's Souls after each load, and any that come or go by another hand than the mod's.
+
+## v0.13.8: Link in the cutscene
+
+- The cutscene after a trial's core breaks was seen from the energy ball's aiming view: that view stands over every camera, and
+  the mod held it until play went on. Now, as the ball comes within 6 m of a core on its way, the creature is Link again and
+  the ball flies on by itself: he is there, and the view is the game's, before the cutscene begins.
+- Any other cutscene that begins while transformed: the aiming view, the attack and the shot are let go at once. The creature
+  stays: Longshot writes to actors in play only, so Link cannot be shown in its place once a cutscene has begun. The log says
+  whether the game showed him (`a cutscene begins`).
+
+## v0.13.7: Ganondorf's pound, and balls of light
+
+- **The glow that stayed on Ganondorf** after his ground pound was his dark wave and the sign before it: they loop until the
+  boss's own code ends them, which a stand-in has none of. They are asked on a hidden copy of him now, made as the pound
+  begins and gone with them when it is over (`fxCopy`). His other effects are his states' own and end by themselves.
+- **The pound breaks** pots, crates, small rocks, grass and signs as far as it hurts (6.5 m, the strong one 9 m). Cracked
+  walls, floors and boulders are left to bombs and the hammer.
+- **Ganondorf's and Phantom Ganon's energy balls strike as light arrows** (`light`): a hidden actor in the ball
+  (`Bryblee_LightHit`, `tools/gen_light_hit.py`) has the light arrow's own blow (type Arrow, element Light, on Link's attack
+  layer), so the game decides what it does: the cores of the trials in Ganon's castle, eye and crystal switches, enemies that
+  light stuns. A core or a pot still whole 16 frames after takes the script's hit. 40 magic, as before. The suns of the
+  Spirit Temple answer to a beam of light only (their rules read light shone on them, which no arrow in the game's files does).
+
+## v0.13.6: the Freezard's breath
+
+- Its breath stops as ZR is let go (`letGo`), its stream and sound with it, and it can move again 12 frames later; it went on
+  for its whole 240 frames before. A tap still gives one short breath, 96 frames in all with its wind-up.
+- What it froze is held for 4 seconds from the moment the breath stops (`iceFor` 240: the time the game's own enemies stay
+  frozen by an ice arrow, FrozenDurationFrame), not 3 from its last touch. The other forms' ice is as it was.
+
+## v0.13.5: no healing by turning back
+
+- What a creature has taken of its two hearts is kept for a minute after it is left (in play: menus and pauses do not count),
+  for each Soul by itself. Back in it within that minute, it goes on from there; a whole minute away, its Soul's rest or Try
+  Again clears it. Nothing on the screen shows it.
+- B pressed in the very moment of the last hit no longer spares the Soul its rest.
+
+## v0.13.4: saves
+
+- **The crash as a save loads was this mod's.** Each Soul adds entries to the game's list of what it saves. The list also says
+  how long the table of a save is, and that number was never raised. The table ran into the save's data, and its last entries
+  were not read again. Since the Souls of v0.12.0 one of them was the map the save was made in: such a save crashed when it was
+  the first one loaded (after another, that one's map was still there). In every save made with the mod, chests, hearts and
+  other things taken once were among the entries lost. The number is right now.
+- **`tools/repair_saves.py`** mends saves made before: what was not read is still in them. It copies each one first.
+
+## v0.13.3: over the gaps, for good
+
+- **Fliers over chasms.** The real cause: the game takes Link for fallen where its map of the playable space has nothing within
+  8 metres of him, level, whatever his height. Along the way of a bridge a flier got across, anywhere else it was brought
+  back. `patches/Player/long-flight.json` now switches that search off for Link. A pit's own boxes further down still bring
+  him back. v0.13.2's change of `InvalidFallTime` is taken out: it is 4 frames of grace at a ledge, not 4 seconds.
+- **ReDead, Gibdo**: their hold's damage names nobody, so v0.13.2 did not see it. It is read from them now (their state
+  Attack_Loop) and from Link's own: the form turns back at once, no rest.
+- **Torch Slug**: an enemy it touches or hits burns in its own flames, all over, until it is dead, also after the slug is
+  gone. Bosses, the Iron Knuckle, Dark Link and the Gerudo thief burn for a moment only.
+- **Gohma Larva**: it walks at every speed. Its run is a quick waddle that rolls its body; slowed to half it rocked about.
+
+## v0.13.2: over the gaps
+
+- **Keese, Guay, Peahat fly over chasms.** The game brought a flier back from most longer flights (why: v0.13.3), and the mod
+  then put it over the chasm again. The mod goes on from wherever the game puts Link now. It also sank by
+  itself for good after crossing a stone at the rim. The Peahat keeps its height over a gap; it cannot rise. They may go
+  80 m out over nothing. The Poe and the other floaters still cross small gaps only.
+- **A fall out of the world** is caught by the mod: 4.5 seconds of falling fast, or 15 of sinking as a
+  floater, and Link is back where he last stood.
+- **Gohma Larva**: its animations at half their pace; how fast it goes, and its pounce, unchanged.
+- **Biri** (and the Stinger, Poe): it keeps its facing as it sinks.
+- **Leever**: no sand while it stands. Its sand is shown as it moves, attacks and burrows.
+- **ReDead, Gibdo**: held by their gaze or seized, the form turns back to Link at once; the Soul does not rest.
+- **Peahat's larvae**: they spin, dash the last of the way and bite, about twice a second between them.
+
+## v0.13.1: group 2 after its second test
+
+- **Keese, Guay**: they fly all the time, just over the ground too. Before, they walked there as Link and an older crossing
+  of walls carried them through a stone taller than the step it had measured. Now they go over what is up to about a metre
+  high by themselves, stop at what is higher (hold X), and keep their height off a ledge. Standing still just over the
+  ground, A is Link's (doors, talking).
+- **Their swoop goes at an enemy**: the one ZL holds, else the nearest ahead within 9 m, down to it (to 12 m) and back up. It
+  used to stay at its height, over their heads. Their wings' sound is played as the wings come down, not by the metre.
+- **Hitting itself** (Torch Slug, Guay): the weapon on the creature struck its own hidden effect copy. The Gohma Larva, Baby
+  Dodongo, Torch Slug, Guay and Poe carry none now; the script hits for them.
+- **Gohma Larva**: its animations at their full pace again; it still moves a quarter slower.
+- **Baby Dodongo**: idle and walk slower. X: it flashes red and walks on, no longer on its back; the bomb's burning fuse is
+  kept under the ground until the last moment. No attacks meanwhile. About five seconds.
+- **Freezard**: its breath needs magic again, 20 as it starts and 20 each time it goes on, as the ice arrow's.
+- **Biri**: its shock lasts 100 frames (56 before) and carries it 4 m (1.5).
+- **Peahat**: ZR lets go three larvae at once, no aiming. They chase enemies for 10 seconds; the next three once they are gone.
+- **Leever**: its sand only as it moves.
+- **Stinger**: all its animations a quarter faster, its attacks with them.
+- **Water**: the Stinger and the Biri may go in. A flier or a fire form (Torch Slug, both Dodongos, Koume) turns back to
+  Link as it touches any; every other form where Link would swim. Fliers may cross over it.
+
+## v0.13.0: group 2 after its first test
+
+- **Keese, Guay: free flight.** Hold **X** to rise, **A** to come down, let go to stay at that height; the stick flies, Y
+  swoops from where it is. **B** turns back right there: over a ledge Link drops onto it, unhurt from any height. Walls,
+  ceilings and the ground stop it; it goes no higher than 40 m over where it took off, and no more than 12 m out over
+  nothing at all. Their effect shows only in the swoop.
+- **Gohma Larva**: a quarter slower, walk, pounce and all.
+- **Baby Dodongo**: nothing shows while it is under the ground. **X: it blows itself up**: about four seconds of red
+  flashing, then a real bomb of the game's goes off in front of it (rocks and whatever a bomb breaks). Link is unhurt, turned
+  back, and the Soul rests 30 seconds. B before it goes off calls it off.
+- **Torch Slug**: it cannot block (ZL still holds it on an enemy, the shield never comes up). What it walks into burns: an
+  enemy is hurt three times over a second and a half; torches, webs and the like catch from a flame it carries ahead of it.
+- **Freezard**: its cold shows only in its breath. The breath goes where it aims, 9 m, and freezes for 3 seconds; it costs
+  nothing until Link has a magic meter (as a child without one it was refused: "0 of 20"), as all of group 2's magic.
+- **Floormaster**: with ZL held it walks ahead only.
+- **Poe**: its lantern, in its hand. Lantern, light and glow go as it vanishes (ZR) and are back when it is.
+- **Biri**: its sparks end with its attack. An enemy that hits it with metal (Stalfos, Lizalfos, Dinolfos, Iron Knuckle,
+  Moblin, the Gerudo, Phantom Ganon, Ganon) is shocked: hurt, and held for a second.
+- **Stinger**: its fins beat as fast as it goes; its effect shows only in its attacks.
+- **Peahat, Leever**: they spin as they move and hurt whatever they touch, all round. **30 seconds** of use (the time left is
+  on the HUD, a red flash in each of the last three), then the Soul rests **2 minutes**. Turned back early, what was left waits;
+  it is whole again after two minutes unused.
+
+How the effects end: Longshot can start a creature's effect but not stop it, so an attack's effects are now shown on a hidden
+copy of the creature, removed when they should end (docs/adding-souls.md, section 14).
+
+## v0.12.0: group 2, the twelve smaller enemies
+
+All twelve are Souls now: each drops its own when beaten, or **Every group 2 Soul at once (test)** gives them. They were
+built from the game's files and run through a simulation of the mod's own code; **none has been seen in the game yet**. Each
+attack's states, lengths and hit frames are its graph's own (`tools/graph.py`), its heights its clips' (`tools/poses.py`).
+
+| Soul | Y | ZR |
+|---|---|---|
+| Keese (flies) | its swoop | |
+| Gohma Larva | its pounce, at what is ahead | |
+| Baby Dodongo | its jumping bite | burrows and comes up under its mark (to 8 m) |
+| Torch Slug | its burning rush and jump; it lights what it passes | |
+| Freezard | its sliding rush | its ice breath, aimed, kept up while ZR is held: freezes for 4 s from when it stops (20 magic) |
+| Floormaster | its flying fist (its grab left out) | |
+| Guay (flies) | its swoop, then its chase | |
+| Poe (floats) | its lantern | vanishes and comes back behind its mark (to 10 m) |
+| Biri (floats, slow) | its shock, all round | |
+| Peahat (flies, large) | drives ahead, blades cutting all round | throws a larva, aimed as Link's bow |
+| Leever | its spinning drive | burrows and comes up under its mark (to 10 m) |
+| Stinger (flies low) | its dart, then its flip | digs in and leaps out under its mark (to 10 m) |
+
+- **Under the ground, or vanished**, the creature is not drawn and Link cannot be hurt (`gone` on an attack).
+- The Leever burrows on any ground, not only sand. The Stinger is a land form: in deep water Link swims as ever.
+- **Blows**: the six whose graph turns a weapon on (Gohma Larva, Baby Dodongo, Torch Slug, Floormaster, Guay, Poe) carry it.
+  Should the game's blow not hurt an enemy it reached within six frames, the script's does (`scriptBackup`): the Tektite's
+  body hit nothing by itself. The others hit by script.
+- **Ganondorf's ground pound as adult Link**: the game refused every shockwave it asked for (28 of 28 in the last run): each
+  asks for 390 kB, and a pound makes seven at once. When one is refused, a light one with the same effect is made in its
+  place (`Bryblee_GanondorfShockwaveFx`, 54 kB, `tools/gen_light_fx.py`). The memory is the likely cause, not a proven one.
+- A flier's lunge no longer jumps up by its float's height for its first two frames; an attack chained from a swoop starts
+  from the right height.
+- **Take the usable Souls away** clears six a frame: all at once was more than a frame takes, and some writes were refused.
+- For the tile icons of resting Souls, run `python D:\LongShot4.0\mods\Bryblee\tools\grey_souls.py` once; until then a
+  resting one shows a bottle.
+
+## v0.11.5: the game's own "You got the ... Soul!"
+
+- The game plays its scene (Link holds the item up, the message box: the event flow `GetPouchContent`) once an item, and
+  keeps that in a flag of its own, `HavePlayedGetEvent.<item>`, apart from the "got" flag: a Soul picked up once before was
+  silent for good. (The 3.0 Souls work met that flag's table as 0x41f3e410 and named the Souls' entries `Struct684.<item>`.)
+- Items whose `PouchContentParam` says `PlayGetEventManyTimes` play it each time: the shields, masks, heart pieces. Every
+  Soul's pickup and item says so now, with the shields' `GetType` Large (`tools/soul_get_event.py`).
+- **A boss's Soul, and the Great Fairy's two, come with the scene too**: the bottle is made on Link, who has it at once.
+  Not taken in three seconds of play, it is given straight, as before. Koume's pickup is made for this.
+- The mod's own notice shows only if the game showed nothing (the log says which).
+- Two creatures beaten at once left two bottles: one now, and any left over goes when the Soul is Link's.
+
+## v0.11.4: whose Soul it is
+
+From the run of 2026-12-25 08:17: Koume was Link's after every Soul was taken away, and a Stalchild's Soul picked up gave
+no form and no prompt, and kept dropping.
+
+- **A Soul is Link's by its item's "got" flag** (`IsGet.<item>`), not by its count (`PouchData.<item>.StockNum`, what
+  `items.held` reads). The take-away set both to 0; a save made and loaded brought every count back to 1, the flags stayed
+  0. By the count, all 18 Souls were Link's: Koume was put on ZR, and the Stalchild's was "Link's already", so nothing
+  unlocked. The game's own Quick Select lists by the flag (18 of 18 in three runs). `hasSoul` reads it, and the mask's
+  choice for ZR (`selectSoul`) asks `hasSoul`. Counts left over are set to 0, so the pouch has room for the next.
+- **One drop a creature**: 21 creatures' packs still had the 3.0 Souls work's own drop (always, whether Link had the Soul
+  or not), beside the mod's. They are the game's own packs again (the old ones in `romfs-backup/v0.11.3`).
+- **Every Soul comes through one function** (`giveSoul`), whose grant is checked; one not come in three seconds of play is
+  given by its flags. The Souls a save has are kept with it (`soulsHad`): Longshot gives a grant again after a load, and
+  such a Soul, not that save's, is taken back.
+- The game showed no message for the pickup though its "had" flag was clear, so v0.11.3's reason was wrong: the notice is
+  the mod's own.
+- The two test settings act as they are turned on in play, not again at each start.
+
+## v0.11.3: the pickup's message, and Link's own Quick Select
+
+- **A picked-up Soul was listed in Link's own Quick Select** (mask off), beside his items: the pickup gives an item of its
+  own (`Item_Soul_<id>`), which the mod turned into the usable Soul but could not take back (the game's remove takes none).
+  It is now cleared by its two flags a second after the Soul unlocks, one left over in a save too, and Quick Select never
+  lists those items, mask on or off (`setSelectorShown`).
+- **No "You got the ... Soul!"** when that item had been had before (an earlier pickup, then the take-away test): the game
+  gives its message for a new item only. Its "had" flag is cleared as the bottle drops; and if the game still shows none
+  (it leaves play for its message, so the mod can tell), the mod's own notice shows. The log says which.
+
+## v0.11.2: how each Soul is found
+
+- **Creatures drop a pickup**: the bottled Soul, now made for all 12 of group 2 (`tools/soul_pickups.py`: a copy of a
+  group 1 pickup that works, renamed: packs, RSDB rows, ownership, texts in 16 languages, icons). Each drops once its
+  Soul is ready (`ready: true`). One bottle at a time lies in the world: Keese and Guay come in groups.
+- **Bosses give theirs straight to Link**, once he is back in play after the defeat: Phantom Ganon, King Dodongo, Kotake,
+  Koume, Twinrova. No boss leaves a pickup before him any more. Twinrova gives the sisters' too, if they were not given.
+- **Ganondorf's and Ganon's** are the Great Fairy's by Ganon's castle, with her halved damage
+  (`IsGet.Item_FairyBless_DefenseDouble`), and no longer theirs to give. A save that has her gift already gets them.
+- A Soul given shows a notice, top middle: "You got the ... Soul!" (`src/giftHud.tsx`).
+- **Take the usable Souls away (test)** also clears the picked-up item: what was left of it unlocked the Soul again. The
+  Great Fairy's two are held back while it is on.
+
+## v0.11.1: group 2 cut to 12
+
+- Taken out of the list, the user's choice (none had been built): Armos, Bubble, Anubis, Shabom, Tailpasaran, Shell
+  Blade, Skullwalltula, Spike, and anything that stays still, which takes the Bari too (no walk of its own: it holds its
+  place and moves only through its spin). Left: Keese, Gohma Larva, Baby Dodongo, Torch Slug, Freezard, Floormaster,
+  Guay, Poe, Biri, Peahat, Leever, Stinger. The study setting lists the same 12.
+- The Baby Dodongo is a Soul of its own: group 1's Dodongo (the small one already made) keeps its id, files and form.
+- `tools/survey.py` gave the Guay the Keese's speeds (its pack carries both): the creature's own file comes first now.
+
+## v0.11.0: group 2 listed
+
+- **Group 2**, the smaller enemies: 21 creatures listed in `GROUP2_SOULS` (src/souls.ts), in the order proposed to build
+  them. None is built yet: each is `ready: false`, and nothing of it is made until that is `true`, so the 18 Souls of
+  group 1 work as before. docs/adding-souls.md section 13 has the list, what the game files say of each, and why five
+  creatures are left out.
+- New setting **Every group 2 Soul at once (test)**: gives Link every group 2 Soul that is ready; the log says how many
+  are. **Every usable Soul at once (test)** gives them too, with group 1's.
+- The **study** setting lists the 21, to watch a real one before its form is written.
+- `tools/survey.py`: prints a creature's states, clip lengths, speeds, size and weapon from the game files (the scratch
+  scripts that did this were lost with the shell they lived in).
+
 ## v0.10.44: Koume's head
 
 - Koume's beam attack showed Kotake's ice head over her fire hair: the shared model's head stones (Ph_Head_Stone_0/1 and

@@ -1,5 +1,22 @@
 #:schema https://longshot.magicbean.dev/schemas/mod.schema.json
 # Bryblee for Longshot 4.x: a standalone mod (no Longshot source changes).
+# v0.13.9: Souls no longer go missing after a load: the mod took back those its own list did not have; that list is gone.
+# v0.13.8: a trial's core about to break: Link is back before its cutscene; any cutscene: the aiming view let go.
+# v0.13.7: Ganondorf's pound: its glow ends, pots, crates and small rocks break; his and Phantom Ganon's balls strike as light arrows.
+# v0.13.6: the Freezard's breath stops as ZR is let go, and its ice holds for 4 seconds from then.
+# v0.13.5: turning back and into a creature again no longer heals it: what its Soul has taken is kept for a minute.
+# v0.13.4: saves: the size of the game's save table put right (the Souls added to it had pushed the map's name out of what is read: a save made since v0.12.0 crashed as it loaded). tools/repair_saves.py mends those made before.
+# v0.13.3: chasms for good (the game took Link for fallen 8 m from its playable space); a ReDead's or Gibdo's hold turns Link back; the Torch Slug sets enemies alight; the larva walks at every speed.
+# v0.13.2: Keese, Guay and Peahat fly over chasms; the Leever's sand only as it moves; the Peahat's larvae spin and bite; a ReDead's or Gibdo's hold turns Link back, no rest.
+# v0.13.1: Keese and Guay fly all the time (no more passing through walls) and swoop down at enemies; the Baby Dodongo walks on as it flashes; the Peahat's three larvae chase enemies; every form but the Stinger and Biri turns back in water.
+# v0.13.0: group 2 after its first test: the Keese and Guay fly free (X up, A down); effects end with their attacks; the Baby Dodongo blows itself up (X); the Torch Slug burns what it touches and cannot block; the Poe's lantern; the Biri shocks metal; the Peahat and Leever spin, 30 seconds at a time.
+# v0.12.0: group 2: the Keese, Gohma Larva, Baby Dodongo, Torch Slug, Freezard, Floormaster, Guay, Poe, Biri, Peahat, Leever and Stinger. Ganondorf's ground pound shows its shockwave as adult Link too.
+# v0.11.5: the game's own "You got the ... Soul!" scene for every Soul found or given.
+# v0.11.4: a Soul is Link's by its "got" flag, not its count (a loaded save brought the counts back); one drop a creature, the mod's.
+# v0.11.3: a picked-up Soul always says "You got the ... Soul!" and is no longer listed among Link's own items.
+# v0.11.2: pickups made for group 2; bosses give their Souls straight to Link, Ganondorf's and Ganon's by the Great Fairy of Ganon's castle.
+# v0.11.1: group 2 cut to 12, the user's choice: nothing that stays still.
+# v0.11.0: group 2 (the smaller enemies) listed, none built yet; setting "Every group 2 Soul at once"; the study setting takes them.
 # v0.10.44: Koume's throw no longer shows Kotake's ice head.
 # v0.10.43: Koume, Kotake's sister, her fire (her beam's fire ball, aimed; given at her defeat); held balls (Ganondorf's, Phantom Ganon's) kept in the hand and alight while aiming.
 # v0.10.42: magic costs on the game's scale (240 to the meter's 8 blocks): fire and ice 20, light 40; Ganondorf's ground pounds hurt further (6.5 m and 9 m) for as long as their wave spreads.
@@ -77,7 +94,7 @@
 id = "spyderweeb/bryblee"
 name = "Bryblee"
 author = "SpyderWeeb"
-version = "0.10.44"
+version = "0.13.9"
 api = "0.1"
 runtime = "js"
 entry = "src/main.ts"
@@ -105,14 +122,21 @@ id = "allSouls"
 type = "toggle"
 label = "Every usable Soul at once (test)"
 default = false
-help = "Turned on: gives Link every usable Soul he does not have. Off, the Souls are found: each creature drops its own Soul until Link has it (Phantom Ganon's appears before Link after his defeat)."
+help = "Turned on: gives Link every usable Soul he does not have. Off, the Souls are found: each creature drops its own Soul until Link has it; a boss's is given to Link after its defeat, and Ganondorf's and Ganon's by the Great Fairy near Ganon's castle."
+
+[[settings]]
+id = "group2Souls"
+type = "toggle"
+label = "Every group 2 Soul at once (test)"
+default = false
+help = "Turned on: gives Link every group 2 Soul (the smaller enemies: Keese, Gohma Larva, Baby Dodongo, Torch Slug, Freezard, Floormaster, Guay, Poe, Biri, Peahat, Leever, Stinger) that he does not have. Off, each drops its own Soul when beaten."
 
 [[settings]]
 id = "resetSouls"
 type = "toggle"
 label = "Take the usable Souls away (test)"
 default = false
-help = "Turned on: takes every usable Soul from Link, so they can be found again. Turn it off afterwards."
+help = "Turned on in play: takes every usable Soul from Link, so they can be found again. Save afterwards to keep it so: loading an older save brings back the Souls that save has."
 
 [[settings]]
 id = "showHitbox"
@@ -125,6 +149,6 @@ help = "Draws where each form's swing can hit: gold, red on its hit frames, and 
 id = "study"
 type = "choice"
 label = "Study a real enemy's animations"
-options = ["Off", "Stalfos", "Lizalfos", "Phantom Ganon", "Phantom Ganon's energy ball (the game's)", "Phantom Ganon's energy ball (the mod's copy)", "Moblin", "Great Moblin", "Dinolfos", "Skull Kid", "Wolfos", "Dark Link", "Gerudo Thief", "Iron Knuckle", "Kotake", "Koume", "Twinrova", "Ganondorf", "Ganon", "Stalchild", "King Dodongo", "Dodongo", "Tektite"]
+options = ["Off", "Stalfos", "Lizalfos", "Phantom Ganon", "Phantom Ganon's energy ball (the game's)", "Phantom Ganon's energy ball (the mod's copy)", "Moblin", "Great Moblin", "Dinolfos", "Skull Kid", "Wolfos", "Dark Link", "Gerudo Thief", "Iron Knuckle", "Kotake", "Koume", "Twinrova", "Ganondorf", "Ganon", "Stalchild", "King Dodongo", "Dodongo", "Tektite", "Keese", "Gohma Larva", "Baby Dodongo", "Torch Slug", "Freezard", "Floormaster", "Guay", "Poe", "Biri", "Peahat", "Leever", "Stinger"]
 default = 0
 help = "Logs the animations that enemy's own behaviour plays, its height, moves and hits: one already near Link is watched (Phantom Ganon in his room, 3 minutes), else one is made in front of Link for a minute. It fights: be ready. The two energy balls are made 6 m in front of Link, 1.5 m up, for a minute: does it glow? (the game's own may fly at Link)."

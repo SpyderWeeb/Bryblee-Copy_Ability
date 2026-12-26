@@ -8,12 +8,12 @@
 
 import { has } from "longshot";
 import { flags, state, update } from "longshot/game";
-import { held, isSelected, registerUsable, setUsableCount } from "longshot/items";
+import { isSelected, registerUsable, setUsableCount } from "longshot/items";
 import * as itemsNs from "longshot/items";
-import { USABLE_SOULS, usableRef } from "./souls";
+import { GROUP2_SOULS, PICKUP_ONLY, RETIRED_SOULS, USABLE_SOULS, usableRef } from "./souls";
 import { restHudStart } from "./restHud";
-import { dropsTick } from "./drops";
-import { aliveAgain, end as endForm, linkFell, maskHeldByForm, noteDeath, restTick, setInPlay, studyTick, tick as formTick, transformed } from "./transform";
+import { dropsTick, hasSoul } from "./drops";
+import { aliveAgain, cutsceneStarts, end as endForm, linkFell, looseDrop, maskHeldByForm, noteDeath, restTick, setInPlay, studyTick, tick as formTick, transformed } from "./transform";
 import { mapLoading } from "longshot/game";
 import log from "longshot/log";
 import settings from "longshot/settings";
@@ -66,13 +66,22 @@ let wornNow = false;
 
 // Quick Select by the mask (v0.9.31, Longshot patch 0005): worn, only the Souls are listed; off, every item but the Souls.
 // The list is made as Quick Select opens, so a change shows the next time it does
-let selectorWorn: boolean | null = null, selectorWarned = false;
+let selectorWorn: boolean | null = null, selectorWarned = false, pickupsHidden = false;
 function watchSelector(worn: boolean) {
   if (!usableReady || worn === selectorWorn) return;
   const only = (itemsNs as any).setSelectorOnly, shown = (itemsNs as any).setSelectorShown;
   if (typeof only !== "function" || typeof shown !== "function") {
     if (!selectorWarned) { selectorWarned = true; log.warn("bryblee: this Longshot has no items.setSelectorOnly (longshot-patches/0005): Quick Select lists every item"); }
     return;
+  }
+  // (v0.11.3: the items the pickups give (Item_Soul_<id>) never listed, mask on or off: only the usable Souls are)
+  if (!pickupsHidden) {
+    pickupsHidden = true;
+    let n = 0;
+    for (const id of new Set([...USABLE_SOULS.map((s) => s.id), ...GROUP2_SOULS.map((s) => s.id), ...RETIRED_SOULS, ...PICKUP_ONLY])) {
+      try { shown(`Item_Soul_${id}`, false); n++; } catch (e) { log.warn(`bryblee: Item_Soul_${id} cannot be left out of Quick Select: ${e}`); }
+    }
+    log.info(`bryblee: Quick Select: ${n} pickup items never listed`);
   }
   try {
     only(worn);
@@ -97,7 +106,7 @@ function selectSoul(worn: boolean) {
       return;
     }
     if (chosenNow) return;
-    const has = (id: string) => (held(usableRef(id)) ?? 0) > 0;
+    const has = (id: string) => hasSoul(id) === true;   // (v0.11.4: its count alone put on ZR a Soul Link did not have)
     const pick = lastSoul && has(lastSoul) ? lastSoul : USABLE_SOULS.find((x) => has(x.id))?.id ?? null;
     if (!pick) return;
     sel(usableRef(pick));
@@ -108,6 +117,12 @@ function watchChosen() {
   if (!usableReady) return;
   const picked = USABLE_SOULS.filter((s) => isSelected(usableRef(s.id))).map((s) => s.id);
   chosenNow = picked[0] ?? null;
+  if (chosenNow && hasSoul(chosenNow) === false) {   // (v0.11.4: taken away while on ZR, or never Link's)
+    log.info(`bryblee: ${chosenNow}'s Soul is not Link's: taken off ZR`);
+    try { (itemsNs as any).selectUsable?.(""); } catch (e) { /* */ }
+    chosenNow = null;
+    if (lastSoul && hasSoul(lastSoul) === false) lastSoul = null;
+  }
   if (chosenNow) lastSoul = chosenNow;
   const chosen = picked.join(",");
   if (chosen !== lastChosen) {
@@ -116,10 +131,10 @@ function watchChosen() {
   }
 }
 
-mapLoading.on(() => endForm("a map change"));
+mapLoading.on(() => { looseDrop(); endForm("a map change"); });
 let lastStudy = 0, studyAsked = false;
 
-log.info("bryblee: v0.10.44 loaded");
+log.info("bryblee: v0.13.9 loaded");
 
 let modeWas = "", aliveSeen = false, frameNo = 0;
 try { restHudStart(); } catch (e) { log.warn(`bryblee: the resting Souls' HUD: ${e}`); }
@@ -128,6 +143,7 @@ update.on(() => {
   restTick();   // (v0.9.18: a resting Soul's time left on its tile, menus included)
   const mode = state().mode;
   setInPlay(mode === "play");
+  if (mode === "movie" && modeWas !== "movie") cutsceneStarts();   // (v0.13.8)
   if (transformed()) {
     if (mode !== modeWas) log.info(`bryblee: the game's mode ${mode} while transformed`);
     if (linkFell()) endForm("Link fell");   // (v0.9.19: in any mode: the game's death is not play)
@@ -154,6 +170,7 @@ update.on(() => {
     "Enemy_Moblin", "Enemy_Moblin_Club", "Enemy_Dinolfos", "Enemy_SkullKid", "Enemy_Wolfos", "Enemy_MiddleBoss_DarkLink",
     "Enemy_MiddleBoss_GerudoThief", "Enemy_IronKnuckle_Silver", "Enemy_DungeonBoss_Kotake", "Enemy_DungeonBoss_Koume", "Enemy_DungeonBoss_Twinrova",
     "Enemy_DungeonBoss_Ganondorf", "Enemy_DungeonBoss_Ganon", "Enemy_Stalchild", "Enemy_DungeonBoss_Dodongo", "Enemy_Dodongo",
-    "Enemy_Tektite_Red"][st] || null); }
+    "Enemy_Tektite_Red",
+    ...GROUP2_SOULS.map((s) => s.actor)][st] || null); }
   else void studyTick(null);
 });

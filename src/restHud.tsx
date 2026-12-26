@@ -16,17 +16,17 @@ const s = styles({
 
 function Resting() {
   // (once a frame; drawn again only when a Soul's whole seconds change)
-  const list: string = useGame(() => restingSouls().map((r) => `${r.item}|${Math.ceil(r.left / 1000)}`).join(","));
+  const list: string = useGame(() => restingSouls().map((r) => `${r.item}|${Math.ceil(r.left / 1000)}|${r.on ? 1 : 0}`).join(","));
   if (!list) return null;
   return (
     <Row style={s.row}>
       {list.split(",").map((e: string) => {
-        const [item, secs] = e.split("|");
+        const [item, secs, on] = e.split("|");   // (v0.13.0: `on`: the Soul in use, in its own colours, and the time left of it)
         const n = Number(secs);
         const time = `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`;
         return (
           <Stack key={item} style={s.cell}>
-            <Icon item={item} tint="#6a6a6a" style={s.icon} />
+            <Icon item={item} tint={on === "1" ? "#ffffff" : "#6a6a6a"} style={s.icon} />
             <Box style={s.across}><Box style={s.band}><Text style={s.time}>{time}</Text></Box></Box>
           </Stack>
         );

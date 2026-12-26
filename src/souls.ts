@@ -1,3 +1,23 @@
+// (v0.11.0) Group 2, the smaller enemies, in the order proposed to build them. `actor`: the real enemy (the study setting
+// and tools/gen_forms.py). `ready`: false until its stand-in, item, icons and FORMS entry are all in place; then true, and
+// it is a usable Soul like any other. While false nothing of it is made: main.ts stops using every Soul when one of the
+// items it registers does not exist. mod.toml's study options name these in this same order.
+// (v0.11.1: BabyDodongo (Enemy_BabyDodongo) is a Soul of its own beside group 1's Dodongo (Enemy_Dodongo), the small one
+// already made: that one's id, files, sounds and FORMS entry are never reused for it.)
+export const GROUP2_SOULS = [
+  { id: "Keese", name: "Keese", article: "a", actor: "Enemy_Keese", ready: true },
+  { id: "GohmaLarva", name: "Gohma Larva", article: "a", actor: "Enemy_Gohma_Larva", ready: true },
+  { id: "BabyDodongo", name: "Baby Dodongo", article: "a", actor: "Enemy_BabyDodongo", ready: true },
+  { id: "TorchSlug", name: "Torch Slug", article: "a", actor: "Enemy_TorchSlug", ready: true },
+  { id: "Freezard", name: "Freezard", article: "a", actor: "Enemy_Freezard", ready: true },
+  { id: "Floormaster", name: "Floormaster", article: "a", actor: "Enemy_Floormaster", ready: true },
+  { id: "Guay", name: "Guay", article: "a", actor: "Enemy_Guay", ready: true },
+  { id: "Poe", name: "Poe", article: "a", actor: "Enemy_Poe", ready: true },
+  { id: "Biri", name: "Biri", article: "a", actor: "Enemy_Biri", ready: true },
+  { id: "Peahat", name: "Peahat", article: "a", actor: "Enemy_Peahat", ready: true },
+  { id: "Leever", name: "Leever", article: "a", actor: "Enemy_Leever", ready: true },
+  { id: "Stinger", name: "Stinger", article: "a", actor: "Enemy_Stinger", ready: true },
+];
 // The Souls route 1 tries first (content items registered as usable). Shared by content.ts and main.ts.
 export const USABLE_SOULS = [
   { id: "Stalfos", name: "Stalfos", article: "a" },
@@ -23,7 +43,10 @@ export const USABLE_SOULS = [
   { id: "KingDodongo", name: "King Dodongo", article: "" },
   { id: "Dodongo", name: "Dodongo", article: "a" },
   { id: "Tektite", name: "Tektite", article: "a" },
+  ...GROUP2_SOULS.filter((s) => s.ready),   // (v0.11.0)
 ].map((s) => ({ ...s, article: s.article ? s.article : "the" }));
 export const usableRef = (id: string) => `:Soul${id}`;  // (a content id: letters and digits, at most 24)
 // (v0.10.3) Souls that had a form and no longer do: Link's copy taken away (drops.ts), their content item no longer made
 export const RETIRED_SOULS = ["GreatMoblin", "DarkLink"];
+// (v0.11.3) creatures with a 3.0 pickup item and no form
+export const PICKUP_ONLY = ["Gibdo", "ReDead", "BusinessScrub", "DekuScrub", "DeadHand"];

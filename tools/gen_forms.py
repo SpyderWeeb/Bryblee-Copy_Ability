@@ -5,7 +5,7 @@ effect/sound links in place of the Dinolfos's. Its rows in ActorInfo and GameAct
 creature's model fields. usage: gen_forms.py <tree romfs (game files, dictionaries)> <mod romfs (its RSDB tables)> <out romfs>"""
 import os,sys,copy
 T,MOD,OUT=sys.argv[1:4]
-CS=os.path.expanduser('~/mnt/reference/OoT-Character-Select/tools')   # (bfres.py, npcrig.py: OoT Character Select, MIT)
+CS=next((p for p in map(os.path.expanduser,('~/mnt/reference/OoT-Character-Select/tools','~/mnt/LongShot3.0/New_Ivan_Build/reference/OoT-Character-Select/tools')) if os.path.isdir(p)),'')   # (bfres.py, npcrig.py: OoT Character Select, MIT)
 sys.path[:0]=[os.path.expanduser('~/mnt/LongShot3.0/New_Ivan_Build/work/Souls-staging/tools'),CS]
 import gamefs,byml2,subprocess
 from make_body import swap_hands   # (the 3.0 Soul bodies' weapon swap: a rigid weapon bone moved to the other hand, mirrored)
@@ -35,10 +35,25 @@ FORMS={   # Soul -> (the creature's actor, its ASRef)
   'Tektite':('Enemy_Tektite_Red',None),
   # (v0.10.1: Skull Kid's nut, the shot of his ranged attack: a stand-in with the Deku Nut's model, moved by the mod)
   'SkullKidNut':('Item_DekuNut',None),
+  # (v0.12.0: group 2, src/souls.ts GROUP2_SOULS; BabyDodongo is Enemy_BabyDodongo, never the Dodongo above)
+  'Keese':('Enemy_Keese',None),
+  'GohmaLarva':('Enemy_Gohma_Larva',None),
+  'BabyDodongo':('Enemy_BabyDodongo',None),
+  'TorchSlug':('Enemy_TorchSlug',None),
+  'Freezard':('Enemy_Freezard',None),
+  'Floormaster':('Enemy_Floormaster',None),
+  'Guay':('Enemy_Guay',None),
+  'Poe':('Enemy_Poe',None),
+  'Biri':('Enemy_Biri',None),
+  'Peahat':('Enemy_Peahat',None),
+  'Leever':('Enemy_Leever',None),
+  'Stinger':('Enemy_Stinger',None),
+  # (the Peahat's shot: a larva, flown by the mod)
+  'PeahatLarva':('Enemy_Peahat_Larva',None),
 }
 # (v0.10.1) A plain twin with no weapon (Enemy_<Soul>_BrybleeFormP), the stand-in the form falls back to when the game
 # gives the armed one up (form_weapons.py arms only Enemy_<Soul>_BrybleeForm)
-PLAIN={'GreatMoblin','Stalchild','Tektite'}
+PLAIN={'GreatMoblin','Stalchild','Tektite','GohmaLarva','BabyDodongo','TorchSlug','Floormaster','Guay','Poe'}
 ONLY=[a for a in sys.argv[4:]]   # (v0.10.0: soul ids to make; none: all)
 SWAP=('ASRef','AnimationRef','ModelInfoRef','ELinkRef','SLinkRef','AnimeDrivenMoveRef')
 # A creature holding its weapon in its right hand also gets a variant with its weapons swapped (Enemy_<Soul>_BrybleeFormL):

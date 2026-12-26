@@ -5,7 +5,7 @@ quantity). Icons: the Soul's own icon files with their one texture renamed to th
 usage: usable_souls.py <tree romfs (for the zstd dictionaries)> <Souls overlay romfs (out-souls24b: the GameDataList and the Soul icons)> <out romfs> <id>[,<id>...]"""
 import os,sys,copy
 T,MOD,OUT,IDS=sys.argv[1],sys.argv[2],sys.argv[3],sys.argv[4].split(',')
-sys.path[:0]=[os.path.expanduser('~/mnt/LongShot3.0/New_Ivan_Build/work/Souls-staging/tools'),os.path.expanduser('~/mnt/reference/OoT-Character-Select/tools')]
+sys.path[:0]=[os.path.expanduser('~/mnt/LongShot3.0/New_Ivan_Build/work/Souls-staging/tools'),next((p for p in map(os.path.expanduser,('~/mnt/reference/OoT-Character-Select/tools','~/mnt/LongShot3.0/New_Ivan_Build/reference/OoT-Character-Select/tools')) if os.path.isdir(p)),'')]
 import gamefs,byml2,subprocess,bntxwrite
 fs=gamefs.RomFS(T)
 WORD='M034d9bfb'   # FNV-1a 32 of "spyderweeb/bryblee"
@@ -40,6 +40,7 @@ for i in IDS:
     add_member(IG,'IsGet.'+it,bool_by[int(member(IG,'Item_Boomerang')['Value'])])
     add_member(U,'Struct684.'+it,bool_by[int(member(U,'Item_Boomerang')['Value'])])
     print('ownership:',it)
+sys.path.append(os.path.dirname(os.path.abspath(__file__))); import save_table; print('save table:',save_table.fix(g))   # (v0.13.4)
 fs.compress(byml2.dump(g,ge,gv),GDL,os.path.join(OUT,GDL),like=GDL)
 # check: read back
 g2,_,_=byml2.load(subprocess.run(['zstd','-dqc','-D',fs.dict_for(GDL),os.path.join(OUT,GDL)],capture_output=True,check=True).stdout)
@@ -52,8 +53,9 @@ def icon_renamed(data,new):
     out=bntxwrite.build(p); q=bntxwrite.Parsed(out)
     assert q.file_name==new and [t['name'] for t in q.textures]==[new] and q.textures[0]['data']==p.textures[0]['data'],new
     return out
+GAME_ICON={'Icon':'UI/Tex/Icon/Item_Bottle.bntx.zs','IconSh':'UI/Tex/IconSh/Item_Bottle_Milk_Sh.bntx.zs'}
 for i in IDS:
     for sub,suf in (('Icon',''),('IconSh','_Sh')):
         src=f'UI/Tex/{sub}/Item_Soul_{i}{suf}.bntx.zs'; new=name(i)+suf
-        fs.compress(icon_renamed(read_mod(src),new),src,os.path.join(OUT,f'UI/Tex/{sub}/{new}.bntx.zs'),like=src)
+        fs.compress(icon_renamed(read_mod(src),new),src,os.path.join(OUT,f'UI/Tex/{sub}/{new}.bntx.zs'),like=src if fs.exists(*src.split('/')) else GAME_ICON[sub])   # (v0.12.0: a Soul not in the game tree)
         print('icon:',new)

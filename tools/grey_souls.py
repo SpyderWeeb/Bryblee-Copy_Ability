@@ -16,7 +16,9 @@ PROFILE = r"D:\LongShot4.0\profile\mods\bryblee"
 REF = r"D:\LongShot3.0\New_Ivan_Build\reference\OoT-Character-Select\tools"
 SOULS = ["Stalfos", "PhantomGanon", "Lizalfos",   # (v0.10.0: and the new forms)
          "Moblin", "GreatMoblin", "Dinolfos", "SkullKid", "Wolfos", "DarkLink", "GerudoThief", "IronKnuckle", "Kotake", "Koume",
-         "Twinrova", "Ganondorf", "Ganon", "Stalchild", "KingDodongo", "Dodongo", "Tektite"]
+         "Twinrova", "Ganondorf", "Ganon", "Stalchild", "KingDodongo", "Dodongo", "Tektite",
+         # (v0.12.0: group 2)
+         "Keese", "GohmaLarva", "BabyDodongo", "TorchSlug", "Freezard", "Floormaster", "Guay", "Poe", "Biri", "Peahat", "Leever", "Stinger"]
 WORK = os.path.join(MOD, "work", "grey")
 sys.path.insert(0, REF)
 

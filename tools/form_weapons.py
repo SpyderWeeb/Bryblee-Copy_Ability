@@ -28,7 +28,11 @@ FORMS={'Stalfos':'Enemy_Stalfos','Lizalfos':'Enemy_Lizalfos',   # (Phantom Ganon
        'Wolfos':'Enemy_Wolfos','DarkLink':'Enemy_MiddleBoss_DarkLink','GerudoThief':'Enemy_MiddleBoss_GerudoThief',
        'IronKnuckle':'Enemy_IronKnuckle_Silver','Kotake':'Enemy_DungeonBoss_Kotake','Twinrova':'Enemy_DungeonBoss_Twinrova',
        'Ganondorf':'Enemy_DungeonBoss_Ganondorf','Ganon':'Enemy_DungeonBoss_Ganon','Stalchild':'Enemy_Stalchild',
-       'KingDodongo':'Enemy_DungeonBoss_Dodongo','Dodongo':'Enemy_Dodongo','Tektite':'Enemy_Tektite_Red'}
+       'KingDodongo':'Enemy_DungeonBoss_Dodongo','Dodongo':'Enemy_Dodongo','Tektite':'Enemy_Tektite_Red',
+       # (v0.12.0, group 2: the ones whose graph has AtCollision events in their attack (tools/graph.py). The Keese, Freezard,
+       # Biri, Peahat, Leever and Stinger have none: their real blow is their AI's, so here it is the script's)
+       'GohmaLarva':'Enemy_Gohma_Larva','BabyDodongo':'Enemy_BabyDodongo','TorchSlug':'Enemy_TorchSlug',
+       'Floormaster':'Enemy_Floormaster','Guay':'Enemy_Guay','Poe':'Enemy_Poe'}
 ONLY=os.environ.get('BRYBLEE_ONLY','').split(',') if os.environ.get('BRYBLEE_ONLY') else None   # (v0.10.0: these Souls only)
 def chain(src,creature):   # the actor's components with its $parent chain's (the nearest wins)
     k=f'Actor/{creature}.engine__actor__ActorParam.bgyml'; out={}
@@ -107,7 +111,8 @@ def make(soul,creature):
     phys=copy.deepcopy(phys); phys['ControllerSetPath']=wk(csp)
     pp=f'Component/Physics/{name}.engine__component__PhysicsParam.bgyml'; files[pp]=byml2.dump(phys,pe,pv)
     # its attack data, on the player's side
-    apk=next((k for k in src if k.startswith('GameBalance/AttackParam/')),None)
+    # (v0.12.0: its own file first: the Guay's pack holds the Keese's too)
+    apk=next(iter(sorted((k for k in src if k.startswith('GameBalance/AttackParam/')),key=lambda k:os.path.basename(k).split('.')[0]!=creature)),None)
     if not apk: raise LookupError('no AttackParam in its pack')
     atk,te,tv=byml2.load(src[apk]); atk=copy.deepcopy(atk)
     for a in atk['AttackParams']: a['ForceOverwriteAffiliation']=PLAYER_AFFILIATION

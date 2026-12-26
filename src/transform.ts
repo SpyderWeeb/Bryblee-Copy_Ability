@@ -1,4 +1,4 @@
-// Bryblee v0.10.44: the ZR transform as a puppet, its moves taken from the real creatures.
+// Bryblee v0.13.8: the ZR transform as a puppet, its moves taken from the real creatures.
 //
 // The 3.0 build swapped Link's own model for the Soul's body as the game built him (native hooks). A 4.x script mod
 // cannot rewrite the model the game loads, so Link (and his gear) is hidden and a stand-in of the creature follows him:
@@ -31,13 +31,13 @@ import { flags } from "longshot/game";
 import { world } from "longshot/gfx";
 import { pad } from "longshot/input";
 import log from "longshot/log";
-import { ray } from "longshot/world";
+import { ray, sphereCast } from "longshot/world";
 import { clearSpeedRate, kill, resetAirPeak, setSpeedRate } from "longshot/player";
 import * as playerNs from "longshot/player";
 import { setUsableCount } from "longshot/items";
 import * as itemsNs from "longshot/items";
 import { save } from "longshot/storage";
-import { USABLE_SOULS, usableRef } from "./souls";
+import { GROUP2_SOULS, USABLE_SOULS, usableRef } from "./souls";
 import settings from "longshot/settings";
 import rules from "longshot/rules";
 import { showActionPrompt } from "longshot/ui";
@@ -70,7 +70,8 @@ type Hop = { air: Step[]; land?: Step; angle: number; whole?: boolean; rate?: nu
 // hearts) in place of the form's reach in front: a ground pound. `fx`: effect-link keys asked on the stand-in at a frame
 // (actors.emitEffect); `spawn`: an effect actor made at the creature's feet at a frame, its keys asked, kept `linger`
 // frames (Ganondorf's thunder shockwave)
-type FxAt = { at: number; keys: string[] };
+// (v0.13.0) `until`: the frame it is ended at (else it ends with the attack: see "the effect copy")
+type FxAt = { at: number; keys: string[]; until?: number };
 // (v0.10.10) `ring`: more of the same actor in a circle round the first, `count` of them `radius` metres out, so the
 // effect covers the ground the attack's `area` hurts
 // (v0.10.19) `hidden`: a hidden copy of the creature holding `state`, where the creature is and turned with it each frame
@@ -81,6 +82,10 @@ type SpawnAt = { at: number; actor: string; keys: string[]; linger: number; ring
                  keyTimes?: [number, string[]][];   // (each entry: frames after it is made, the keys asked then)
                  ahead?: number; up?: number };     // (v0.10.21: made this far ahead of the creature and up from its feet)
 type Attack = { steps: Step[]; hits: [number, number][]; segments?: boolean;
+                // (v0.13.6) `letGo`: ZR let go, a breath stops: from frame `min` on (a tap still breathes until then) it goes
+                // to frame `to`, its effects, sound and stream off; what it froze is held its whole time from there
+                letGo?: { min: number; to: number };
+                iceFor?: number;   // (v0.13.6: frames its ice holds an enemy, in place of ICE_FRAMES)
                 aimLoop?: { from: number; to: number };   // (v0.10.35: while ZR is held and it aims, frame `to` goes back to `from`)
                 mp?: number;   // (v0.10.41: magic it takes as it begins, and again each time `aimLoop` goes round)
                 // (v0.10.19) its hits' reach in place of the form's (a breath: further ahead, wider, weaker); the creature
@@ -102,10 +107,24 @@ type Attack = { steps: Step[]; hits: [number, number][]; segments?: boolean;
                 sinkBone?: { bone: string; to: number; w: [number, number][] };
                 // (v0.10.20) area `behind`: only what is within 60 degrees of the way its back faces now (a tail's sweep
                 // turning with its spin), not all round at once
-                area?: { radius: number; power: number; behind?: boolean; low?: number }; fx?: FxAt[]; spawn?: SpawnAt[];   // (v0.10.42 `low`: how far below it, 1.5 m if left out)
+                // (v0.13.0) `beam`: its hits along the way it aims, `length` metres from its mouth, `radius` round that (a breath)
+                // (v0.13.1) `swarm`: at frame `at`, `count` small creatures let go that chase enemies for `secs` seconds
+                swarm?: { at: number; actor: string; state: string; count: number; secs: number; speed: number; power: number; every: number; seek: number };
+                beam?: { length: number; radius: number; power: number; up: number };
+                area?: { radius: number; power: number; behind?: boolean; low?: number; breaks?: boolean }; fx?: FxAt[]; spawn?: SpawnAt[];   // (v0.10.42 `low`: how far below it, 1.5 m if left out)
                 // (v0.10.10) the creature held still at frame `at` for `frames` frames (its fist in the ground while its
                 // effects play), the attack's own clock stopped with it
                 freeze?: { at: number; frames: number; rate?: number };   // (v0.10.12: `rate`: slowed, not stopped)
+                // (v0.12.0) `gone`: from its first frame to its second the creature is out of the world, under the ground
+                // (the Leever, the Baby Dodongo, the Stinger) or vanished (the Poe): not drawn, and Link untouchable
+                gone?: [number, number];
+                // (v0.12.0) `element`: ice holds each enemy its script hits still for three seconds (the Freezard's breath);
+                // fire lights what it passes through its hits (the Torch Slug's burning body)
+                element?: "fire" | "ice";
+                // (v0.12.0) on a stand-in with its own weapon: an enemy within its reach that the game's blow has not hurt in
+                // six frames takes the script's instead (a weapon that is the body's own sphere hit nothing on the Tektite)
+                scriptBackup?: boolean;
+                sounds?: [number, string][];   // (v0.12.0: groups of its sounds at these frames)
                 // (v0.10.13) the clip's pace from a frame on (until the next step's state): a landing played slower,
                 // smoothly, with the step's length made to match (no hold, no snap)
                 rates?: { at: number; rate: number }[];
@@ -117,7 +136,9 @@ type Attack = { steps: Step[]; hits: [number, number][]; segments?: boolean;
 // target it flies level ahead its whole range (a slingshot's), not down to the ground ahead
 // (v0.10.4) `keys`: the shot actor's effect-link keys asked as it flies (actors.emitEffect), `impact` where it lands;
 // `hold.side`: metres to the creature's right (negative: its left), the hand it leaves
-type Ranged = { steps: Step[]; fireAt: number; range: number; power: number; speed: number; shot?: string; straight?: boolean;
+type Ranged = { light?: boolean;   // (v0.13.7: a light arrow's blow flies in its shot: Bryblee_LightHit)
+                shotState?: string;   // (v0.12.0: the state its shot plays as it flies: a creature thrown, the Peahat's larva)
+                steps: Step[]; fireAt: number; range: number; power: number; speed: number; shot?: string; straight?: boolean;
                 keys?: string[]; impact?: string[]; fx?: FxAt[]; spawn?: SpawnAt[];   // (v0.10.20: spawn as an attack's)
                 // (v0.10.11) looks to try, one a throw in turn, each its actor and keys (logged as "look N"): to find the
                 // one that shows (Ganondorf's ball)
@@ -186,6 +207,7 @@ type Form = {
   forwardOnly?: boolean;                             // (v0.10.21) the stick ahead only: no walking back or sideways; it turns with the camera
   noZL?: boolean;                                    // (v0.10.22) ZL kept from the game and the form: no lock-on, no guard; it always walks the way it faces
   noBackZL?: boolean;                                // (v0.10.22) with ZL held, the stick's back part kept from the game (no walk back in its graph)
+  paceMax?: number;                                  // (v0.13.3) ... and no faster than this (2.5 without it)
   paceScale?: number;                                // (v0.10.26) its walk's pace times this (slower legs at the same speed)
   yawOffset?: number;                                // (v0.10.26) degrees its model is turned from the way it goes (a model drawn askew)
   hitFx?: { actor: string; keys: string[] };
@@ -219,7 +241,9 @@ type Form = {
   walkSpeed?: number;                                // its own walk speed, m/s (BSA/MovementParam WalkSpeed): its walk played at Link's speed over it
   // A flier: drawn `lift` metres up, and over a gap Link is held at the height he left the ground from for up to `gap`
   // metres across (he lands on what he reaches; past that he falls); its lunges go on over gaps
-  float?: { lift: number; gap: number };
+  // (v0.13.0) `fly`: it flies free: X held rises, A held comes down, else it keeps its height; `speed` metres a second,
+  // `rise` up and down, no more than `top` metres over the ground it took off from
+  float?: { lift: number; gap: number; fly?: { speed: number; rise: number; top: number } };
   // (v0.10.1) Hits from the front do nothing (its armour: the block always up); a hit from behind turns Link back
   frontArmor?: boolean;
   // (v0.10.1) Walking or running into an enemy it faces hurts it: `power` quarter hearts, `reach` metres ahead of its
@@ -228,6 +252,37 @@ type Form = {
   // (v0.10.1) Link himself in the creature's body: the stand-in plays nothing and takes Link's pose each frame; Link's
   // own buttons stay his (Dark Link)
   mimicLink?: boolean;
+  // (v0.12.0) effect-link keys it always shows (the Torch Slug's flames, the Freezard's cold), asked again every `every` frames
+  aura?: { keys: string[]; every: number };
+  // (v0.13.0) `auraCopy`: its aura asked on the effect copy, so it goes when the creature vanishes (the Poe's glow);
+  // `animRate`: every state's pace that has none of its own (the larva: a quarter slower); `flap`: its walk paced by its
+  // speed, `per` times the metres a second, from `min` to `max` (the Stinger's fins)
+  auraCopy?: boolean;
+  // (v0.13.2) `fxActor`: its effect copy is this actor instead, its effect link and nothing else, held on its Root: no state
+  // starts an effect of its own; `trail`: its keys while it moves, ended as it stops
+  fxActor?: string;
+  fxCopy?: boolean;   // (v0.13.7: its attacks' effects on a copy made as one begins, gone with it: a large creature's)
+  trail?: string[];
+  animRate?: number;
+  flap?: { per: number; min: number; max: number };
+  // (v0.13.0) no block at all: ZL is kept from the game (Link never raises his shield), the creature's own hold on its
+  // mark stays, and the stick's ahead goes to it
+  noGuard?: boolean;
+  // (v0.13.0) actors held on its bones (the Poe's lantern, the Torch Slug's flame); `hideAt`: gone from this frame of an
+  // attack that takes it out of the world, there again as it comes back
+  mates?: { actor: string; bone: string; offset?: V3; keys?: string[]; hideAt?: number }[];
+  // (v0.13.0) what it walks into catches fire: `power` as it touches it and twice more as it burns, once in `every` frames
+  burns?: { radius: number; power: number; every: number };
+  // (v0.13.0) it spins as it moves, `speed` degrees a frame, and what it touches all round it is hurt
+  whirl?: { speed: number; radius: number; power: number; every: number; low: number; high: number };
+  // (v0.13.0) usable for `secs` seconds at a time, then its Soul rests `rest` seconds
+  use?: { secs: number; rest: number };
+  // (v0.13.0) an enemy whose metal weapon hits it is shocked: hurt, and held still
+  shock?: { power: number; frames: number; keys: string[] };
+  // (v0.13.0) X: it blows itself up, a real bomb (`state` played while it flashes); its Soul then rests `rest` seconds
+  bomb?: { rest: number };
+  idleRate?: number;        // (v0.13.1) its idle's pace
+  water?: "own" | "touch";  // (v0.13.1) "own": at home in water; "touch": any water turns it back (fire); others: deep water
   // (v0.10.1) More slots that play the body's state too (a graph whose legs are a slot of their own: Ganon's Lower),
   // and states played once on slots of their own as the form begins
   bodySlots?: number[];
@@ -395,11 +450,11 @@ export const FORMS: Record<string, Form> = {
     // its loop (frame 80) while he aims and moves at his float; let go, the throw at the reticle. No rise to 4.6 m now:
     // he could not be moved while carried up there)
     fullRanged: { steps: [["BasicAttack_Start", 30], ["BasicAttack_Loop", 60], ["BasicAttack_Shoot", 105]],
-                  chargeFrom: 30, fireAt: 104, aimHold: { holdAt: 80 }, hold: { up: 2.9, ahead: 0.4 }, range: 15, power: 6, speed: 22, mp: MP_LIGHT },
+                  chargeFrom: 30, fireAt: 104, aimHold: { holdAt: 80 }, hold: { up: 2.9, ahead: 0.4 }, range: 15, power: 6, speed: 22, mp: MP_LIGHT, light: true },
     aim: { back: 4.0, up: 1.2, side: 1.5, draw: true },
     float: { lift: 0.8, gap: 8 },   // (he cannot jump: he floats; the real one flies 4.2 to 4.7 m up)
     view: 1.8,    // (R17: a flier. v0.9.3's 1.35 left his head and shoulders above the picture; 1.8 since v0.9.17)
-    ranged: { steps: [["BasicAttack_Start", 18], ["BasicAttack", 52]], fireAt: 24, range: 15, power: 6, speed: 18, mp: MP_LIGHT },
+    ranged: { steps: [["BasicAttack_Start", 18], ["BasicAttack", 52]], fireAt: 24, range: 15, power: 6, speed: 18, mp: MP_LIGHT, light: true },
     reach: 2.2, radius: 2.0, power: 8, jumps: false,
   },
   // ---- v0.10.0: the rest of the 3.0 list (docs/adding-souls.md section 11). Built while the user was away, from the
@@ -666,6 +721,7 @@ export const FORMS: Record<string, Form> = {
     reach: 2.0, radius: 2.0, power: 4, jumps: false,
   },
   Koume: {
+    water: "touch",   // (v0.13.1: fire)
     // (v0.10.43, the user's choice: Kotake's sister, her fire. Kotake's form whole (the same graph's commands, the same
     // model in Koume's colour, Enemy_Koume_BrybleeForm by tools/gen_forms.py): her beam attack throwing a fire ball
     // (Twinrova's fire look), fire's element (it lights what it lands by), aimed as Link's bow; no melee)
@@ -757,7 +813,7 @@ export const FORMS: Record<string, Form> = {
     extra: ["Wait", "Fly"],
     roles: { idle: ["Wait"], walk: ["Fly", "Wait"], run: ["Fly", "Wait"], turn: ["Turn", "Wait"], air: ["Wait"], jump: [],
              guard: ["Parry_Ready", "Parry"] },
-    guardHold: 14, guardIdle: "Wait",
+    guardHold: 14, guardIdle: "Wait", fxCopy: true,
     attacks: [
       // (SpecialAttack_Start 40 up, _Loop 20 the dive, _End 55 the landing: down at 66, the pound at 67)
       // (v0.10.11: its landing is SpecialAttack_Land (Attack_Ground_Ed 55, the fist into the ground, ObjThrow at 7); v0.10.10
@@ -769,17 +825,19 @@ export const FORMS: Record<string, Form> = {
       { steps: [["SpecialAttack_Start", 40], ["SpecialAttack_Loop", 20], ["SpecialAttack_Land", 87], ["SpecialAttack_End", 50]],
         // (v0.10.42: the wave hurts out to 6.5 m (4.5 missed an enemy inside its effect) for as long as it spreads (66-110))
         hits: [[66, 110]], rates: [{ at: 67, rate: 0.6 }],
-        alt: [[0, 0.8], [30, 3.0], [50, 3.0], [66, 0], [147, 0], [190, 0.8]], area: { radius: 6.5, power: 8, low: 2.5 },
-        fx: [{ at: 20, keys: ["\u5730\u9762\u30d1\u30f3\u30c1_\u62f3\u306e\u767a\u5149"] }, { at: 52, keys: ["\u95c7\u306e\u6ce2\u52d5_\u4e88\u5146"] }, { at: 67, keys: ["\u95c7\u306e\u6ce2\u52d5"] }],
+        alt: [[0, 0.8], [30, 3.0], [50, 3.0], [66, 0], [147, 0], [190, 0.8]], area: { radius: 6.5, power: 8, low: 2.5, breaks: true },
+        // (v0.13.7: the dark wave and its sign loop: the game's own fight ends them, the stand-in kept them until Link was
+        // back. Now on a copy (`fxCopy`) that goes with them at 150. His fist's glow and the strong one's charge, fall and
+        // impact are his states' own (his effect link's AS[0] and Skl[0] actions) and end by themselves: not asked twice)
+        fx: [{ at: 52, keys: ["\u95c7\u306e\u6ce2\u52d5_\u4e88\u5146"], until: 150 }, { at: 67, keys: ["\u95c7\u306e\u6ce2\u52d5"], until: 150 }],
         spawn: [{ at: 67, actor: "Bryblee_GanondorfShockwave", keys: ["ThunderShockWave_Shoot_Effect", "ThunderShockWave_Shoot"],
                   linger: 80, ring: { count: 6, radius: 2.8 } }] },
       // (the strong one: SpecialAttackStrong_Start 154 his charge, _Loop 20 the dive, _Land 80 at 0.6x from the pound, 181)
       { steps: [["SpecialAttackStrong_Start", 154], ["SpecialAttackStrong_Loop", 20], ["SpecialAttackStrong_Land", 129], ["SpecialAttackStrong_End", 50]],
         // (v0.10.42: out to 9 m (6.5 before), through its spread (180-230))
         hits: [[180, 230]], rates: [{ at: 181, rate: 0.6 }],
-        alt: [[0, 0.8], [140, 3.5], [166, 3.5], [180, 0], [303, 0], [345, 0.8]], area: { radius: 9.0, power: 12, low: 2.5 },
-        fx: [{ at: 10, keys: ["\u6e9c\u3081\u30d1\u30f3\u30c1_\u30c1\u30e3\u30fc\u30b8"] }, { at: 166, keys: ["SpecialAttackStrong_Fall"] },
-             { at: 181, keys: ["SpecialAttackStrong_Impact", "\u95c7\u306e\u6ce2\u52d5"] }, { at: 182, keys: ["SpecialAttackStrong_Land"] }],
+        alt: [[0, 0.8], [140, 3.5], [166, 3.5], [180, 0], [303, 0], [345, 0.8]], area: { radius: 9.0, power: 12, low: 2.5, breaks: true },
+        fx: [{ at: 181, keys: ["\u95c7\u306e\u6ce2\u52d5"], until: 285 }],
         spawn: [{ at: 181, actor: "Bryblee_GanondorfShockwave", keys: ["ThunderShockWave_Shoot_Effect", "ThunderShockWave_Shoot"],
                   linger: 100, ring: { count: 8, radius: 4.2 } }] },
     ],
@@ -793,7 +851,7 @@ export const FORMS: Record<string, Form> = {
     // moves; let go, the throw at the reticle)
     aim: { back: 4.5, up: 1.2, side: 1.6, draw: true },
     ranged: { steps: [["BasicAttack_Start", 30], ["BasicAttack_Loop", 60], ["BasicAttack_Shoot", 80]],
-              chargeFrom: 20, fireAt: 97, aimHold: { holdAt: 80 }, hold: { up: 3.5, ahead: 0.3, side: 0.35 }, range: 15, power: 6, speed: 22, mp: MP_LIGHT,
+              chargeFrom: 20, fireAt: 97, aimHold: { holdAt: 80 }, hold: { up: 3.5, ahead: 0.3, side: 0.35 }, range: 15, power: 6, speed: 22, mp: MP_LIGHT, light: true,
               // (his own hand's charge glow no longer asked on him: the carrier's, at the same hand, is the glow, and it
               // leaves with the throw; if no red shows in his hand while he charges, the carrier's effect is not drawn)
               carrier: { actor: "Enemy_Ganondorf_BrybleeForm", state: "BasicAttack_Loop", keys: ["\u5149\u7403\u30c1\u30e3\u30fc\u30b8"], impact: ["\u5149\u7403\u30d2\u30c3\u30c8"] } },                                  // (光球チャージ; 光球ヒット)
@@ -859,6 +917,7 @@ export const FORMS: Record<string, Form> = {
     reach: 1.0, radius: 1.0, power: 2, jumps: false,
   },
   KingDodongo: {
+    water: "touch",   // (v0.13.1: fire)
     // (his roll (Rolling_St 155, AtCollision 138-146, then Rolling looped and its end); no jump, no block. v0.10.1: no
     // fire breath (the user's choice))
     puppets: ["Enemy_KingDodongo_BrybleeForm"],
@@ -900,6 +959,7 @@ export const FORMS: Record<string, Form> = {
     reach: 3.0, radius: 2.5, power: 6, jumps: false,
   },
   Dodongo: {
+    water: "touch",   // (v0.13.1: fire)
     // (its tail spin (SpinSign 62, AtCollision 57-62, then Spin 72, AtCollision 0-30). v0.10.1: no fire (the user's
     // choice); v0.10.19: its fire again (the user's choice), on ZR. Enemy_Dodongo is the grown Dodongo (the baby is
     // Enemy_BabyDodongo), drawn at the game's own size)
@@ -971,6 +1031,299 @@ export const FORMS: Record<string, Form> = {
     gameWeapon: true, // (sensors Body, Punch_L, Punch_R)
     reach: 0.8, radius: 0.7, power: 2, jumps: true,   // (v0.10.29: tighter: it hit beyond its reach)
   },
+  // ---- v0.12.0: group 2, the smaller enemies (docs/adding-souls.md section 13). Built from the game files while the user
+  // was away; none seen in play yet. Each attack's states, their lengths and the frames its blow is on are read from its
+  // own graph (tools/graph.py: the clip each state plays, its AtCollision frames), its heights from its clips
+  // (tools/poses.py), its speeds from its MovementParam and its own parameters. A guess is marked "(guess)".
+  Keese: {
+    // (it hovers (Walk: Hovering 52), glides when it goes fast (Glide), and swoops: Attack_St 28, Attack_Lp 24 looped,
+    // Attack_Ed 30, where it pulls up and back. Its graph has no AtCollision in the attack: its blow is its body's, so the
+    // script's here, through the swoop. Its body flies 0.25 m over its root)
+    puppets: ["Enemy_Keese_BrybleeForm"],
+    accepted: [],
+    extra: ["Walk", "Glide", "Attack_Start"],
+    roles: { idle: ["Walk"], walk: ["Walk"], run: ["Glide", "Walk"], turn: ["Walk"], air: ["Walk"], jump: [], guard: ["Walk"] },
+    attacks: [
+      { steps: [["Attack_Start", 28], ["Attack_Loop", 48], ["Attack_End", 30]], hits: [[28, 76]],
+        lunge: { from: 28, to: 76, distance: 5 }, alt: [[0, 1.3], [27, 0.6], [40, 0.4], [76, 0.4], [106, 1.3]],
+        fx: [{ at: 28, keys: ["Attack"], until: 80 }] },
+    ],
+    hurt: ["Stun_Start", 10],
+    track: { state: "Walk", angle: 90 },
+    float: { lift: 1.3, gap: 8, fly: { speed: 6.5, rise: 4.5, top: 40 } },   // (v0.13.0: free flight)
+    view: 1, dolly: { scale: 0.6, lift: 0.3, fov: 1 },   // (0.4 m across: the camera close)
+    reach: 0.3, radius: 0.9, power: 2, jumps: false,
+  },
+  GohmaLarva: {
+    // (its pounce: Attack_Hit_Anticipation 30, its crouch; Attack_Hit_St 7 and Attack_Hit_Lp looped in the air, down with
+    // AfterAttack (Attack_End_St 50, AtCollision to 12), then AfterAttack_End 15. GohmaLarvaParam: InitSpeed 12 m/s,
+    // JumpHeight 0.6. The pounce is its only jump: X does nothing)
+    puppets: ["Enemy_GohmaLarva_BrybleeFormP"],   // (v0.13.1: with no weapon of its own: its blow struck its own effect copy)
+    accepted: [],
+    extra: ["Wait", "Walk", "Run", "Attack_Start"],
+    // (v0.13.3: Walk at every speed. Its Run is a waddle of 13 frames that rolls its body 9 degrees each way, made to be quick:
+    // at half its pace it rocked about, and it began anew at each change between the two)
+    roles: { idle: ["Wait"], walk: ["Walk"], run: ["Walk"], turn: ["Turn", "Walk"], air: ["Wait"], jump: [], guard: ["Wait"] },
+    attacks: [
+      // (v0.13.0: a quarter slower; v0.13.1: its clips at their own pace again, it still flies as slowly)
+      { steps: [["Attack_Hit_Anticipation", 30], ["Attack_Start", 7], ["Attack_Loop", 26], ["AfterAttack", 40], ["AfterAttack_End", 15]],
+        hits: [[30, 77]], fx: [{ at: 30, keys: ["Attack_Start"] }, { at: 63, keys: ["AfterAttack"] }],
+        leap: { from: 30, to: 63, height: 0.6, gap: 0.2, min: 1, max: 6, none: 4 } },
+    ],
+    hurt: ["Damage", 30],
+    track: { state: "Turn", angle: 90 },
+    walkSpeed: 3.0, moveRate: 0.75, paceScale: 0.85, paceMax: 1, idleRate: 0.5,   // (v0.13.0; v0.13.2: its legs at half of v0.13.1's pace, not itself)
+    view: 1, dolly: { scale: 0.85, lift: -0.2, fov: 1 },
+    reach: 0.4, radius: 0.6, power: 2, jumps: false,
+  },
+  BabyDodongo: {
+    // (Enemy_BabyDodongo: not the Dodongo above. Its bite: AttackSign, its mouth opening (Move_AttackSign 24, AtCollision
+    // from 8), then Attack, its jump (Jump 36, AtCollision 0-20: the clip lifts it half a metre itself).
+    // ZR: it burrows, as the real one does: Dive 40, under the ground to its mark (to 8 m), up under it with Appear 40)
+    puppets: ["Enemy_BabyDodongo_BrybleeFormP"],   // (v0.13.1: with no weapon of its own: its blow struck its own effect copy)
+    accepted: [],
+    extra: ["Wait", "Walk", "Attack"],
+    roles: { idle: ["Wait"], walk: ["Walk"], run: ["Walk"], turn: ["Walk"], air: ["Wait"], jump: [], guard: ["Wait"] },
+    attacks: [
+      { steps: [["AttackSign", 24], ["Attack", 36]], hits: [[20, 46]], scriptBackup: true, fx: [{ at: 24, keys: ["AttackStart", "Attack"] }],
+        leap: { from: 24, to: 46, height: 0.3, gap: 0.3, min: 0.5, max: 3, none: 2.5 } },
+    ],
+    zrAttack: { steps: [["Dive", 40], ["WaitUnderGround", 60], ["Appear", 40]], hits: [[104, 124]], scriptHits: true,
+                leap: { from: 40, to: 98, height: 0, gap: 0.2, min: 1, max: 8, none: 5 }, gone: [38, 100],
+                area: { radius: 1.0, power: 2 }, sounds: [[4, "burrow"], [98, "emerge"]],
+                fx: [{ at: 4, keys: ["Dive"], until: 38 }, { at: 98, keys: ["Appear"], until: 136 }] },   // (v0.13.0: nothing shows while it is under)
+    bomb: { rest: 30 },   // (v0.13.0; v0.13.1: it walks on, flashing)
+    hurt: ["Miss", 35],
+    track: { state: "Walk", angle: 90 },
+    // (its MovementParam says 3 and 8.4, the game's defaults, not its own: slower here, its wriggle paced (guess))
+    walkSpeed: 2.2, moveRate: 0.55, paceScale: 0.6, idleRate: 0.6,   // (v0.13.1: slower legs and idle; they ran at 1.75x)
+    zlAheadOnly: true,
+    view: 1, dolly: { scale: 0.7, lift: -0.3, fov: 1 },
+    reach: 0.6, radius: 0.5, power: 2, jumps: false,
+  },
+  TorchSlug: {
+    // (its rush: Attack_Rush_St 50, here at 2x; its jump Attack_Rush_Jump_St 19 (AtCollision from 5), _Lp 10 looped
+    // (AtCollision throughout), _Ed 55. TorchSlugParam: AttackJumpSpeed 4 m/s, AttackRange 2.25; it runs away at 4.5 m/s
+    // (Run_Away). Burning always: its body's look on slot 1, its eyes' on slot 2 (its graph's Main, Material and
+    // MaterialEye), its flames asked again as they run out; its blow is fire, and it lights what it passes through)
+    layers: [[1, "MtBodyIgnitedHigh"], [2, "MtEyesBattle"]],
+    aura: { keys: ["Fire"], every: 150 },
+    puppets: ["Enemy_TorchSlug_BrybleeFormP"],   // (v0.13.1: with no weapon of its own: its blow struck its own effect copy)
+    accepted: [],
+    extra: ["Wait", "Walk", "Run_Away"],
+    roles: { idle: ["Wait"], walk: ["Walk"], run: ["Run_Away", "Run"], turn: ["Walk"], air: ["Wait"], jump: [], guard: ["Wait"] },
+    attacks: [
+      { steps: [["AttackRushSt", 25], ["AttackRushJumpSt", 19], ["AttackRushJumpLp", 12], ["AttackRushJumpEd", 40]], rates: [{ at: 0, rate: 2 }],
+        hits: [[30, 60]], scriptBackup: true, element: "fire", fx: [{ at: 25, keys: ["Lash_Jump"] }],
+        leap: { from: 27, to: 56, height: 0.4, gap: 0.2, min: 0.5, max: 3, none: 2.25 } },
+    ],
+    hurt: ["Damage", 30],
+    track: { state: "Walk", angle: 90 },
+    walkSpeed: 1.5, runSpeed: 4.5, moveRate: 0.6,
+    water: "touch", noGuard: true, zlAheadOnly: true,   // (v0.13.0: it cannot block)
+    burns: { radius: 0.75, power: 1, every: 150 },
+    mates: [{ actor: "Bryblee_SlugFlame", bone: "Root", offset: { x: 0, y: 0, z: 1.0 } }],   // (a real flame ahead of it: torches, webs, bushes)
+    view: 1, dolly: { scale: 0.7, lift: -0.3, fov: 1 },
+    reach: 0.3, radius: 0.6, power: 2, jumps: false,
+  },
+  Freezard: {
+    // (it slides upright: no walk of its own, Run and Turn. Y: its rush, PreRun (Partial_Body_Rush 66) at 2x and Run,
+    // at its own 6 m/s for its MoveTime of 80 frames less the wind-up. ZR: its ice breath, Attack (350 frames, breathing
+    // from its PreAttackTime 60): a stream of ice from its mouth, straight ahead, for as long as ZR is held; what it
+    // reaches is frozen three seconds. FreezardParam: BreathMaxLength 12, BreathAtkRadius 0.6)
+    // (v0.13.0: its cold, 常時冷気, no longer shown as it moves: only its breath shows)
+    puppets: ["Enemy_Freezard_BrybleeForm"],
+    accepted: [],
+    extra: ["Wait", "Run", "Attack"],
+    roles: { idle: ["Wait"], walk: ["Run"], run: ["Run"], turn: ["Turn", "Wait"], air: ["Wait"], jump: [], guard: ["Wait"] },
+    attacks: [
+      { steps: [["PreRun", 33], ["Run", 60]], rates: [{ at: 0, rate: 2 }], hits: [[33, 83]], lunge: { from: 33, to: 83, distance: 6 },
+        fx: [{ at: 1, keys: ["PreLaunch"], until: 86 }, { at: 33, keys: ["Run_Attack"], until: 86 }] },
+    ],
+    // (v0.13.6: it breathed on for its whole 240 frames whatever ZR did, and froze for 3 s from its last touch: little was
+    // left of it once the creature could move. Now let go it stops, and its ice holds for 240 frames from then: the
+    // game's own time for an ice arrow, FrozenDurationFrame of the Stalfos, Lizalfos, Wolfos, ReDead, Like Like, Dodongo)
+    zrAttack: { steps: [["Attack", 226]], letGo: { min: 84, to: 215 }, iceFor: 240,
+                hits: [[62, 76], [77, 91], [92, 106], [107, 121], [122, 136], [137, 151], [152, 166], [167, 181], [182, 196], [197, 211]],
+                beam: { length: 9, radius: 1.0, power: 1, up: 0.8 }, element: "ice",   // (v0.13.0: along the aim, to 9 m)
+                sounds: [[20, "breath"], [62, "breathloop"]],
+                fx: [{ at: 60, keys: ["Attack", "\u30d6\u30ec\u30b9"], until: 214 }, { at: 130, keys: ["\u30d6\u30ec\u30b9"], until: 214 }],   // (ブレス, the breath)
+                spawn: flameJet(60, 210, 4, 1.0, 9.0, 0.8, "Bryblee_TwinrovaIce"),
+                aimLoop: { from: 92, to: 200 }, mp: MP_FIRE_ICE },
+    aim: { back: 4.0, up: 1.4, side: 1.2, draw: true, still: true },
+    track: { state: "Turn", angle: 90 },
+    // (no flinch: its hurt clips are drawn over its body on a slot of their own)
+    moveRate: 0.8,
+    reach: 0.6, radius: 0.8, power: 2, jumps: false,
+  },
+  Floormaster: {
+    // (it walks on its fingers: Walk 80 (1 m/s), and in a fight Battle_Walk 96 (3.5 m/s). Its rush: Attack_Start 65 and
+    // Attack_End 95, both at 1.5x here, between them Attack_Loop 70, the fist flying at its mark with its blow on
+    // (AtCollision from 5; a sphere 0.9 m round). Its grab is left out, as Link has nothing to be held by)
+    puppets: ["Enemy_Floormaster_BrybleeForm", "Enemy_Floormaster_BrybleeFormP"],
+    accepted: [],
+    extra: ["Battle_Wait", "Battle_Walk", "Attack_Loop"],
+    roles: { idle: ["Battle_Wait"], walk: ["Walk", "Battle_Walk"], run: ["Battle_Walk"], turn: ["Battle_Turn", "Battle_Wait"], air: ["Fall_Loop"], jump: [],
+             guard: ["Battle_Wait"] },
+    attacks: [
+      { steps: [["Attack_Start", 43], ["Attack_Loop", 60], ["Attack_End", 63]], rates: [{ at: 0, rate: 1.5 }, { at: 104, rate: 1.5 }],
+        hits: [[46, 103]], scriptBackup: true, lunge: { from: 43, to: 103, distance: 8 } },
+    ],
+    hurt: ["SmallDamage_Start", 30],
+    track: { state: "Battle_Walk", angle: 90 },
+    walkSpeed: 1.6, runSpeed: 3.5, moveRate: 0.7, zlAheadOnly: true,   // (v0.13.0: its walk clips go ahead only)
+    gameWeapon: true,   // (sensor Body)
+    reach: 0.4, radius: 0.9, power: 3, jumps: false,
+  },
+  Guay: {
+    // (it flies: Wait, Walk and Run are its flight (Fly 135 and its kinds), 4.5 m/s. Y: its swoop (Attack_St 28,
+    // Attack_Lp 40 looped, Attack_Ed 70, cut at 50), its blow on from the start (AtCollision throughout); then its chase, claws first
+    // (Attack_Chase: Chase_St 38, Chase 40 looped, AtCollision through Chase). FlyingEnemyCommonParam: 5 m/s in its attack)
+    puppets: ["Enemy_Guay_BrybleeFormP"],   // (v0.13.1: with no weapon of its own: its blow struck its own effect copy)
+    accepted: [],
+    extra: ["Wait", "Walk", "Run", "Attack_Loop"],
+    roles: { idle: ["Wait"], walk: ["Walk"], run: ["Run"], turn: ["Turn", "Wait"], air: ["Wait"], jump: [], guard: ["Wait"] },
+    attacks: [
+      { steps: [["Attack_Start", 28], ["Attack_Loop", 60], ["Attack_End", 50]], hits: [[24, 88]], scriptBackup: true,
+        lunge: { from: 28, to: 88, distance: 6 }, alt: [[0, 1.6], [26, 0.9], [40, 0.6], [84, 0.6], [138, 1.6]], fx: [{ at: 28, keys: ["Attack"], until: 92 }] },
+      { steps: [["Attack_Chase", 88], ["Attack_Hit", 30]], hits: [[38, 88]], scriptBackup: true,
+        lunge: { from: 38, to: 88, distance: 6 }, alt: [[0, 1.6], [18, 1.9], [37, 0.9], [50, 0.6], [88, 0.6], [118, 1.6]], fx: [{ at: 38, keys: ["Attack"], until: 92 }] },
+    ],
+    hurt: ["Attack_Guard", 30],
+    track: { state: "Turn", angle: 90 },
+    float: { lift: 1.6, gap: 8, fly: { speed: 7.5, rise: 4.5, top: 40 } },   // (v0.13.0: free flight)
+    view: 1, dolly: { scale: 0.75, lift: 0.5, fov: 1 },
+    reach: 0.4, radius: 0.95, power: 2, jumps: false,
+  },
+  Poe: {
+    // (it drifts, 0.3 m over its root already: Wait 84, Walk 90; backwards BackWalk (Run_Back). Its lantern: Attack
+    // (Attack_St 50, then Attack_Lp 115 at 1.1x, AtCollision 16-115 of it), AttackEnd 55. PoeParam: ChargeAttackMoveSpeed
+    // 4 m/s for ChargeAttackTime 90. ZR: it vanishes, as the real one does (Disappear, 72 frames), and comes back (Appear
+    // 40) behind what ZL holds or what is ahead: not to be hit while it is gone)
+    aura: { keys: ["Wait"], every: 180 }, auraCopy: true,   // (v0.13.0: gone with it as it vanishes)
+    mates: [{ actor: "Bryblee_PoeLantern", bone: "Weapon_R", keys: ["LoopLight"], hideAt: 18 }],   // (v0.13.0: its lantern)
+    puppets: ["Enemy_Poe_BrybleeFormP"],   // (v0.13.1: with no weapon of its own: its blow struck its own effect copy)
+    accepted: [],
+    extra: ["Wait", "Walk", "Attack"],
+    roles: { idle: ["Wait"], walk: ["Walk"], run: ["Walk"], turn: ["Turn", "Wait"], air: ["Wait"], jump: [], guard: ["Wait"] },
+    dirWalk: { B: ["BackWalk", 0] },
+    attacks: [
+      { steps: [["Attack", 150], ["AttackEnd", 55]], hits: [[65, 106], [107, 148]], lunge: { from: 60, to: 150, distance: 6, even: true },
+        alt: [[0, 0.2], [205, 0.2]], scriptBackup: true, sounds: [[20, "rattle"]] },
+    ],
+    zrAttack: { steps: [["Disappear", 96], ["Appear", 42]], hits: [], gone: [56, 96],
+                leap: { from: 58, to: 96, height: 0, gap: 1, min: 1, max: 10, none: 6, behind: 1.6 }, alt: [[0, 0.2], [138, 0.2]],
+                sounds: [[2, "vanish"], [96, "return"]] },
+    hurt: ["SmallDamage", 26],
+    track: { state: "Walk", angle: 90 },
+    float: { lift: 0.2, gap: 8 },
+    moveRate: 0.65,
+    reach: 0.9, radius: 0.8, power: 2, jumps: false,
+  },
+  Biri: {
+    // (a jellyfish adrift: Walk the way it goes (Walk_F 72 and its eight ways); it has no idle of its own, its Walk is.
+    // Its shock: Attack (AtMove_F 56 and its ways), moving, all round it: the script's, with its own sparks. HoverEnemyParam:
+    // FloatHeight 0.5 (its cables hang 0.5 m under its root). Very slow in the wild, 0.25 m/s and 1 in its attack: here
+    // about as slow as the Stalchild)
+    puppets: ["Enemy_Biri_BrybleeForm"],
+    accepted: [],
+    extra: ["Walk", "Attack"],
+    roles: { idle: ["Walk"], walk: ["Walk"], run: ["Walk"], turn: ["Walk"], air: ["Walk"], jump: [], guard: ["Walk"] },
+    attacks: [
+      // (v0.13.1: longer and further: 100 frames and 4 m, from 56 and 1.5; its clip loops)
+      { steps: [["Attack", 100], ["AfterAttack", 12]], hits: [[6, 30], [31, 55], [56, 78], [79, 98]], lunge: { from: 6, to: 98, distance: 4, even: true },
+        alt: [[0, 1.0], [112, 1.0]], area: { radius: 1.7, power: 2 },
+        fx: [{ at: 3, keys: ["Attack"], until: 104 }, { at: 30, keys: ["Attack"], until: 104 }, { at: 60, keys: ["Attack"], until: 104 }], sounds: [[6, "swing"], [31, "swing"], [56, "swing"], [79, "swing"]] },
+    ],
+    hurt: ["Reaction", 25],
+    track: { state: "Walk", angle: 0 },
+    shock: { power: 2, frames: 60, keys: ["Counter_Attack"] },   // (v0.13.0)
+    water: "own",   // (v0.13.1)
+    float: { lift: 1.0, gap: 8 },
+    moveRate: 0.45,
+    view: 1, dolly: { scale: 0.7, lift: 0, fov: 1 },
+    reach: 0.4, radius: 1.0, power: 2, jumps: false,
+  },
+  Peahat: {
+    // (large: 4.8 m across, 4 m tall over its root as it flies. In the air all the time: Fly 120, its blades' and roots'
+    // drill (RootsRotate) turning on slot 2 (its graph's Body, Leaf and Tail). Y: it drives at what is ahead, its blades
+    // cutting all round it (a disc 4 m round in its files; 3.6 here), then its recoil (Hit, cut at 40). ZR: it throws a
+    // larva (SpawnAir 160, away at its ObjThrow, 36), aimed as Link's bow; the larva flies (Fly) and bursts on what it hits.
+    // PeahatParam: FollowSpeed 4 m/s, MoveHight 1.5)
+    layers: [[2, "RootsRotate"]],
+    puppets: ["Enemy_Peahat_BrybleeForm"],
+    accepted: [],
+    extra: ["Fly", "SpawnAir"],
+    roles: { idle: ["Fly"], walk: ["Fly"], run: ["Fly"], turn: ["Fly"], air: ["Fly"], jump: [], guard: ["Fly"] },
+    attacks: [
+      { steps: [["Fly", 64], ["Hit", 40]], hits: [[12, 36], [37, 62]], lunge: { from: 10, to: 60, distance: 6 }, alt: [[0, 1.4], [14, 0.8], [62, 0.8], [104, 1.4]],
+        area: { radius: 3.6, power: 4, low: 3 }, fx: [{ at: 4, keys: ["TakeOff_Blade", "Fly_Blur_Rotation"] }], sounds: [[2, "attack"], [12, "swing"]] },
+    ],
+    // (v0.13.1: ZR: three larvae at once, no aiming; they chase enemies for ten seconds while it flies on; the next three
+    // once those are gone. SpawnAir cut at 50: they are away at its ObjThrow, 36)
+    zrAttack: { steps: [["SpawnAir", 50]], hits: [], sounds: [[30, "throwvoice"]],
+                swarm: { at: 36, actor: "Enemy_PeahatLarva_BrybleeForm", state: "Fly", count: 3, secs: 10, speed: 6.5, power: 2, every: 45, seek: 16 } },
+    hurt: ["AnyDamageEd", 36],
+    track: { state: "Fly", angle: 90 },
+    whirl: { speed: 9, radius: 2.6, power: 2, every: 45, low: 3, high: 4 }, use: { secs: 30, rest: 120 },   // (v0.13.0)
+    float: { lift: 1.4, gap: 8, fly: { speed: 5, rise: 0, top: 0 } },   // (v0.13.2: it flies over gaps; it cannot rise)
+    moveRate: 0.7, pickup: 3.0,
+    view: 2.4, dolly: { scale: 2.4, lift: 2.0, fov: 1.2 },
+    reach: 2.5, radius: 3.0, power: 4, jumps: false,
+  },
+  Leever: {
+    // (above the ground it never stops: Run 60, spinning, is its idle too. Y: Attack (Attack_St 20, Attack 20 looped), a
+    // short drive; its graph has no AtCollision: the script's blow. ZR: it burrows, as the real one does: Disappear 44,
+    // under the ground to its mark (to 10 m), up under it with Appear 60. On any ground, not only sand)
+    // (v0.13.2: the stand-in without its effect link: its graph starts at Wait, whose sand (Appearance_Sign) went on for good.
+    // Its sand is asked on an actor of its own: as it moves, attacks and burrows)
+    puppets: ["Enemy_Leever_BrybleeFormQ", "Enemy_Leever_BrybleeForm"],
+    fxActor: "Bryblee_LeeverSand", trail: ["Run_Trail"],
+    accepted: [],
+    extra: ["Run", "Attack", "Disappear"],
+    // (v0.13.1: its effect link starts the sand itself with the state Run (Run_Trail), and ends it with it; of its states over
+    // the ground only Stun_Ed starts nothing: 40 frames, it ends upright. So it stands in that, and runs only as it moves)
+    roles: { idle: ["Stun_Ed"], walk: ["Run"], run: ["Run"], turn: ["Stun_Ed"], air: ["Stun_Ed"], jump: [], guard: ["Stun_Ed"] },
+    attacks: [
+      { steps: [["Attack", 60]], hits: [[18, 56]], lunge: { from: 18, to: 50, distance: 4 }, fx: [{ at: 18, keys: ["Attack_Sand"], until: 56 }] },
+    ],
+    zrAttack: { steps: [["Disappear", 44], ["PreAppear", 50], ["Appear", 60]], hits: [[98, 122]],
+                leap: { from: 44, to: 92, height: 0, gap: 0, min: 1, max: 10, none: 5 }, gone: [42, 94],
+                area: { radius: 1.3, power: 3 }, sounds: [[4, "burrow"], [92, "emerge"]],
+                fx: [{ at: 6, keys: ["Disappear_SandSmoke"], until: 42 }, { at: 60, keys: ["Upheave"], until: 150 }, { at: 92, keys: ["Appear_SandSmoke"], until: 150 }] },
+    hurt: ["SmallDamage", 30],
+    whirl: { speed: 14, radius: 1.0, power: 2, every: 45, low: 1.5, high: 2 }, use: { secs: 30, rest: 120 },   // (v0.13.0)
+    walkSpeed: 5.0,   // (its MovementParam: 3 and 6.5)
+    reach: 0.5, radius: 0.8, power: 2, jumps: false,
+  },
+  Stinger: {
+    // (a ray that flies low over the ground: Walk (Swim 421). Y: its dart (Attack_Assault: its wind-up 44, then 11 looped;
+    // StingerParam AttackMoveSpeed 16 m/s, AttackRange 15), round again with Attack_Skate_Turn 40; then its flip
+    // (Attack_Flip 60) at what is close. No AtCollision in either: the script's blows. ZR: it digs in, as the real one does:
+    // Dig 67 (drawn down into the ground as it goes: its AI lowers the real one), along under it to its mark (to 10 m), out
+    // with JumpOut (Takeoff 134, up by its 33rd frame; cut at 80). On land only: in deep water Link swims as ever)
+    puppets: ["Enemy_Stinger_BrybleeForm"],
+    accepted: [],
+    extra: ["Walk", "Attack_Assault", "Attack_Flip"],
+    roles: { idle: ["Walk"], walk: ["Walk"], run: ["Walk"], turn: ["Walk"], air: ["Walk"], jump: [], guard: ["Walk"] },
+    attacks: [
+      // (v0.13.1: all of it a quarter faster: each length over 1.25)
+      { steps: [["Attack_Assault", 64], ["Attack_Skate_Turn", 32]], hits: [[35, 66]], lunge: { from: 35, to: 64, distance: 9 },
+        alt: [[0, 1.1], [35, 0.8], [64, 0.8], [96, 1.1]], fx: [{ at: 35, keys: ["BasicAttack"], until: 67 }] },
+      { steps: [["Attack_Flip", 48]], hits: [[11, 34]], area: { radius: 1.5, power: 2 }, alt: [[0, 1.1], [16, 0.8], [48, 1.1]], fx: [{ at: 11, keys: ["BasicAttack"], until: 37 }] },   // (its frames a guess)
+    ],
+    zrAttack: { steps: [["Dig", 54], ["WaitUnderGround", 40], ["JumpOut", 64]], hits: [[96, 117]],
+                leap: { from: 50, to: 92, height: 0, gap: 0, min: 1, max: 10, none: 6 }, gone: [48, 94],
+                alt: [[0, 1.1], [28, 0.4], [48, 0], [94, 0], [120, 1.1], [158, 1.1]], sink: [[0, 0], [30, 0], [50, 1.6], [92, 1.6], [93, 0]],
+                area: { radius: 1.5, power: 2 }, sounds: [[16, "burrow"], [93, "emerge"]],
+                fx: [{ at: 32, keys: ["Dig"], until: 48 }, { at: 93, keys: ["JumpOut"], until: 136 }] },   // (v0.13.0: no trail under the ground)
+    hurt: ["Damage", 24],
+    track: { state: "Walk", angle: 90 },
+    float: { lift: 1.1, gap: 8 },
+    moveRate: 1.1, water: "own", animRate: 1.25, flap: { per: 1.125, min: 1.25, max: 10 },   // (v0.13.0: Swim beats its fins twice in 421 frames: at a run, twice a second)
+    view: 1, dolly: { scale: 0.9, lift: 0.2, fov: 1 },
+    reach: 0.4, radius: 0.8, power: 2, jumps: false,
+  },
 };
 
 let puppetKey: string | null = null;   // the stand-in, once made
@@ -1024,7 +1377,7 @@ let detected = false;                  // whether that was asked yet for this st
 let idleIndex = 0, idleAt = 0;         // the idle cycle's step and when it started
 let moveIndex = 0, moveAt = 0;         // (v0.10.4) the move cycle's step and when it started
 const hitKeys = new Set<string>();
-type Shot = { ball: any; fx: BallFx | null; game: GameBall | null; hum?: any; target: any; from: any; to: any; travelled: number; length: number; frames: number; aimed?: boolean; element?: "fire" | "ice" };
+type Shot = { hit?: GameBall | null; ball: any; fx: BallFx | null; game: GameBall | null; hum?: any; target: any; from: any; to: any; travelled: number; length: number; frames: number; aimed?: boolean; element?: "fire" | "ice" };
 let shot: Shot | null = null;
 let charge: { ball: any; fx: BallFx | null; size: number; game: GameBall | null; mid?: V3 } | null = null;   // the ball held while it grows
 let rangedIdx = 0;   // (v0.10.4: the next of a rangedCycle)
@@ -1122,16 +1475,31 @@ const gameOnly = () => ballMode() === 3 && emitFx !== null && gameBallOk;
 let gameBallOk = true;   // (false once the game made none: the picture from then on)
 type GameBall = { key: string | null; actor: any; gone: boolean; born: number; emits: number; type: string; keys?: string[];
                   carry?: { state: string; off: V3; yaw: number }; emitAt?: number[]; keyTimes?: [number, string[]][];
-                  bound?: boolean };   // (v0.10.32: held on a bone by the game: not moved by the mod)
+                  bound?: boolean;   // (v0.10.32: held on a bone by the game: not moved by the mod)
+                  hide?: boolean; state?: string; face?: number };   // (v0.13.7 `hide`: not seen) (v0.12.0: a state it plays once made, and the way it faces)
 // (v0.9.8: the setting's choices: 0 the ball drawn, 1 the old picture (v0.9.4), 2 the ball drawn and the game's ball
 // actor with it (a test: in v0.9.5 to v0.9.7 it showed nothing, moving or standing still))
 const ballMode = () => 3;   // (v0.9.37: the game's own ball, the setting "Phantom Ganon's energy ball" removed: its default since v0.9.13)
 // (v0.10.1: `type` another shot's actor, Skull Kid's nut: made the same way, with no effects asked of it)
+// (v0.12.0) An effect actor the game will not make, and the light one made in its place (tools/gen_light_fx.py: an effect
+// and nothing else, a seventh of the memory). Ganondorf's ground pound asks for seven shockwaves at once, 390 kB each: as
+// adult Link, in Ganon's castle's grounds, the game gave up all 28 asked for (run of 2026-12-25), and the pound showed
+// nothing. Once one is refused the light one is asked for at once, until the next transformation
+const SPARE: Record<string, string> = { Bryblee_GanondorfShockwave: "Bryblee_GanondorfShockwaveFx" };
+const refusedFx = new Set<string>();
 function gameBallNew(at: V3, type = BALL_TYPE, keys?: string[]): GameBall | null {
+  if (refusedFx.has(type) && SPARE[type]) type = SPARE[type];
   if (type === BALL_TYPE && (!gameBallOk || (ballMode() !== 2 && ballMode() !== 3))) return null;
   const g: GameBall = { key: null, actor: null, gone: false, born: 0, emits: 0, type, keys };
-  try {
-    void spawn({ type, position: at }).then((key: any) => {
+  if (Object.values(SPARE).includes(type)) g.bound = true;   // (it has no body: the game cannot move it)
+  const made = (key: any) => {
+      if (!key && SPARE[type] && !g.gone) {
+        const light = SPARE[type];
+        if (!refusedFx.has(type)) { refusedFx.add(type); log.info(`bryblee: form ${form}: the game made no ${type}: ${light} in its place`); }
+        type = light; g.type = light; g.bound = true;
+        void spawn({ type: light, position: at }).then(made).catch((e: any) => log.warn(`bryblee: ${light}: ${e}`));
+        return;
+      }
       if (!key) {
         if (type === BALL_TYPE) { gameBallOk = false; log.warn(`bryblee: the game made no ${BALL_TYPE}: the mod's picture of the ball from now on`); }
         else log.warn(`bryblee: form ${form}: the game made no ${type}: the shot flies unseen`);
@@ -1146,8 +1514,13 @@ function gameBallNew(at: V3, type = BALL_TYPE, keys?: string[]): GameBall | null
         try { setRotation(a.actor, { yaw: g.carry.yaw, pitch: 0, roll: 0 }); } catch (e) { /* */ }
         try { play(a.actor, 0, g.carry.state, { blend: 0 }); setAnimRate(a.actor, 0, 0.05); } catch (e) { log.warn(`bryblee: ${type}: ${g.carry.state}: ${e}`); }
       }
+      if (g.hide) { try { setVisible(a.actor, false); } catch (e) { /* */ } }   // (v0.13.7)
+      if (g.state) { try { play(a.actor, 0, g.state, { blend: 0 }); } catch (e) { log.warn(`bryblee: ${type}: ${g.state}: ${e}`); } }   // (v0.12.0)
+      if (g.face !== undefined) { try { setRotation(a.actor, { yaw: g.face, pitch: 0, roll: 0 }); } catch (e) { /* */ } }
       if (ballLogs++ < 10) log.info(`bryblee: form ${form}: ${type === BALL_TYPE ? "the game's own energy ball" : type} (key ${key})`);
-    }).catch((e: any) => { if (type === BALL_TYPE) gameBallOk = false; log.warn(`bryblee: ${type}: ${e}`); });
+  };
+  try {
+    void spawn({ type, position: at }).then(made).catch((e: any) => { if (type === BALL_TYPE) gameBallOk = false; log.warn(`bryblee: ${type}: ${e}`); });
   } catch (e) { if (type === BALL_TYPE) gameBallOk = false; log.warn(`bryblee: ${type}: ${e}`); return null; }
   return g;
 }
@@ -1285,7 +1658,7 @@ function fireLight(at: V3, radius: number, what: string) {
   try { near = list({ near: { position: at, within: radius }, limit: 16 }); } catch (e) { return; }
   for (const a of near) {
     const name = a.file || a.type || "";
-    if (!a.key || a.key === puppetKey || a.type === "Player" || /^Player|^Bryblee_|_BrybleeForm$|^Npc_Navi/.test(name)) continue;
+    if (!a.key || a.key === puppetKey || a.type === "Player" || /^Player|^Bryblee_|_BrybleeForm|^Npc_Navi/.test(name)) continue;
     if (frame - (litAt.get(a.key) ?? -999) < 60) continue;
     litAt.set(a.key, frame);
     let ok = false;
@@ -1295,13 +1668,13 @@ function fireLight(at: V3, radius: number, what: string) {
   }
   if (litAt.size > 400) litAt.clear();
 }
-const frozen: { key: string; actor: any; at: number; until: number; on: boolean; look: GameBall | null; name: string }[] = [];
+const frozen: { key: string; actor: any; at: number; until: number; on: boolean; look: GameBall | null; name: string; plain?: boolean }[] = [];
 const ICE_FRAMES = 180;
-function iceHold(t: any) {
+function iceHold(t: any, frames = ICE_FRAMES, plain = false) {   // (v0.13.0: `plain`: held with no ice on it, a shock)
   if (!t?.key || !(actorsNs as any).freeze) return;
   const had = frozen.find((z) => z.key === t.key);
-  if (had) { had.until = frame + 2 + ICE_FRAMES; return; }
-  frozen.push({ key: t.key, actor: t.actor, at: frame + 2, until: frame + 2 + ICE_FRAMES, on: false, look: null, name: t.file || t.type || "?" });
+  if (had) { had.until = Math.max(had.until, frame + 2 + frames); return; }
+  frozen.push({ key: t.key, actor: t.actor, at: frame + 2, until: frame + 2 + frames, on: false, look: null, name: t.file || t.type || "?", plain });
 }
 function iceTick() {
   for (let i = frozen.length - 1; i >= 0; i--) {
@@ -1312,8 +1685,8 @@ function iceTick() {
       if (!alive) { frozen.splice(i, 1); continue; }   // (the hit killed it)
       try { z.on = !!(actorsNs as any).freeze(z.actor, true); } catch (e) { z.on = false; }
       const a = list({ key: z.key, limit: 1 })[0];
-      if (a?.position) z.look = gameBallNew({ x: a.position.x, y: a.position.y + 0.8, z: a.position.z }, "Bryblee_TwinrovaIce", ["\u9b54\u6cd5\u5f3e"]);
-      log.info(`bryblee: form ${form}: ${z.name} ${z.on ? "frozen for 3 seconds" : "could not be frozen"}`);
+      if (a?.position && !z.plain) z.look = gameBallNew({ x: a.position.x, y: a.position.y + 0.8, z: a.position.z }, "Bryblee_TwinrovaIce", ["\u9b54\u6cd5\u5f3e"]);
+      log.info(`bryblee: form ${form}: ${z.name} ${z.on ? (z.plain ? "held by the shock" : `frozen for ${((z.until - z.at) / 60).toFixed(0)} seconds`) : "could not be frozen"}`);
       if (!z.on) { gameBallDrop(z.look); frozen.splice(i, 1); continue; }
     }
     if (z.on && z.look) {   // (the ice look kept on it)
@@ -1322,6 +1695,14 @@ function iceTick() {
     }
     if (frame >= z.until || (z.on && !alive)) { iceThaw(z); frozen.splice(i, 1); }
   }
+}
+// (v0.13.6) A breath over (ZR let go, or its magic gone): its stream and sound off, what it froze held its whole time from now
+let breathVoice: any = null;
+function breathHush() { try { breathVoice?.stop(); } catch (e) { /* */ } breathVoice = null; }
+function breathOff(a: Attack) {
+  breathHush();
+  for (const e of fxActors) e.until = Math.min(e.until, frame + 8);
+  if (a.iceFor) for (const z of frozen) if (!z.plain) z.until = Math.max(z.until, frame + a.iceFor);
 }
 function iceThaw(z: (typeof frozen)[number]) {
   if (z.on) { try { (actorsNs as any).freeze(z.actor, false); } catch (e) { /* */ } }
@@ -1369,6 +1750,7 @@ function fxDropAll() {
 function lingerTick() {
   fxTick();
   iceTick();   // (v0.10.39)
+  if (lightLate.length) { const li = linkInfo(); if (li) lightTick(li); }   // (v0.13.7)
   for (let i = lingering.length - 1; i >= 0; i--) {
     if (frame < lingering[i].until) continue;
     try { remove(lingering[i].key); } catch (e) { /* */ }
@@ -1530,6 +1912,7 @@ function vaultBody(): V3 {
   return { x: V.from.x + (V.to.x - V.from.x) * e, y, z: V.from.z + (V.to.z - V.from.z) * e };
 }
 function vaultTick(link: any): boolean {
+  if (air) { vault = null; return false; }   // (v0.13.0: it flies over)
   if (!vault) {
     // (pushed into a wall it found: the stick's way into it)
     const fl = form ? FORMS[form].float : undefined;
@@ -1554,6 +1937,7 @@ function vaultTick(link: any): boolean {
 }
 function floatTick(link: any) {
   floatHeld = false;
+  if (air) { airTick(link); return; }   // (v0.13.0)
   if (vault) { glide = null; lastAt = null; floatHeld = true; return; }   // (v0.10.32: carried over a wall)
   const fl = form ? FORMS[form].float : undefined;
   if (!fl || !link.position) { glide = null; lastAt = null; return; }
@@ -1570,7 +1954,7 @@ function floatTick(link: any) {
              { characters: false, ignore: puppetKey ?? undefined }).then((h: any) => { floorBelow = h?.hit ? h.position.y : null; }).catch(() => { /* */ });
   } catch (e) { /* */ }
   if (!glide) {
-    const grounded = link.onGround !== false;
+    const grounded = link.onGround !== false || swimming();   // (v0.13.1: a swimmer does not float off)
     if (grounded) {
       wasCarried = false;
       if (lastAt) lastStep = { x: at.x - lastAt.x, z: at.z - lastAt.z };
@@ -1585,6 +1969,11 @@ function floatTick(link: any) {
     if (frame - landedAt < 20 && floorBelow !== null && at.y - floorBelow < 1.2) { wasCarried = false; return; }
     // just off the ground (or a carried attack ended off it): the glide begins at the level he left
     const level = lastLevel ?? at.y;
+    if (fl.fly) {   // (v0.13.0: off a ledge it flies on, at its height)
+      airStart({ x: at.x, y: level, z: at.z }, wasCarried ? { x: 0, z: 0 } : { x: lastStep.x * 60, z: lastStep.z * 60 }, "off the ground");
+      wasCarried = false; floatHeld = true;
+      return;
+    }
     glide = { x: at.x, y: level, z: at.z, vx: wasCarried ? 0 : lastStep.x, vz: wasCarried ? 0 : lastStep.z, run: 0, still: 0, afterAttack: wasCarried };
     wasCarried = false; wallAhead = false;
     if (floatLogs++ < 20) log.info(`bryblee: form ${form}: floating off the ground at ${level.toFixed(1)} m`);
@@ -1633,7 +2022,7 @@ let climbHold: { x: number; y: number; z: number } | null = null, climbHoldUntil
 // later), and while a wall is within 1 m that way the controller filter takes from the stick the part that pushes into
 // the wall: he stops short of it, turns and slides along it freely, and no climb, ledge grab or prompt begins.
 // (v0.7.5/0.7.6 cast along his movement and kept the whole stick: stopped, he cast nothing, crept on and climbed.)
-let camYaw = 0, stickSign = 1, signErr = [0, 0];
+let camYaw = 0, stickSign = -1, signErr = [0, 0];   // (v0.13.1: -1 until it is learned: a flier flies from the start)
 let wall: { nx: number; nz: number; dist: number; f: number } | null = null;
 let wallLogs = 0;
 const rad = (d: number) => d * Math.PI / 180;
@@ -1651,16 +2040,16 @@ function wallWatch(link: any) {
   const s = pad.state(), sx = s.left?.x ?? 0, sy = s.left?.y ?? 0, mag = Math.hypot(sx, sy);
   const v = link.velocity, sp = v ? Math.hypot(v.x, v.z) : 0, at = link.position;
   // learning the stick's sign while Link moves freely where it points
-  if (mag > 0.5 && sp > 1 && !wall && !glide && !carried() && link.onGround !== false) {
+  if (mag > 0.5 && sp > 1 && !wall && !glide && !air && !carried() && link.onGround !== false) {
     const vy = Math.atan2(v.x, v.z) * 180 / Math.PI;
     for (const [i, sign] of [[0, 1], [1, -1]] as const) {
       const w = stickWorld(sx, sy, sign);
       signErr[i] = signErr[i] * 0.95 + angDiff(Math.atan2(w.x, w.z) * 180 / Math.PI, vy) * 0.05;
     }
-    stickSign = signErr[0] <= signErr[1] ? 1 : -1;
+    stickSign = signErr[0] < signErr[1] ? 1 : -1;
   }
   if (wall && frame - wall.f > 3) wall = null;
-  if (!at || mag < 0.2 || glide || carried()) return;
+  if (!at || mag < 0.2 || glide || air || carried()) return;
   const w = stickWorld(sx, sy);
   try {
     void ray({ x: at.x, y: at.y + 0.6, z: at.z }, { x: at.x + w.x * 1.2, y: at.y + 0.6, z: at.z + w.z * 1.2 },
@@ -1693,6 +2082,7 @@ function bodyAt(link: any) {
     const g = atk!.lunge && atk!.a.lunge && atk!.n >= atk!.a.lunge.from ? atk!.lunge.pos : atk!.base;
     if (g) return { x: g.x, y: g.y + hover(), z: g.z };
   }
+  if (air) return { x: air.x, y: air.y, z: air.z };   // (v0.13.0)
   if (vault) return vaultBody();   // (v0.10.33)
   if (glide) return { x: glide.x, y: glide.y, z: glide.z };
   if (climbHold && frame <= climbHoldUntil) return { ...climbHold };
@@ -1785,6 +2175,12 @@ function padHold(on: boolean) {
         d.buttons.b = !!form && frame - letGoAt <= 8;
         stickOffWall(d);   // (a wall ahead: no stick into it)
         if (vault && d.left) { d.left.x = 0; d.left.y = 0; }   // (v0.10.32: carried over a wall)
+        if (form && air) {   // (v0.13.0: in free flight: moved by the mod; v0.13.1: just over the ground, the stick let go, A is Link's: doors, talking)
+          const at0 = air.low && Math.hypot(d.left?.x ?? 0, d.left?.y ?? 0) < 0.2;
+          if (d.left) { d.left.x = 0; d.left.y = 0; }
+          if (!at0) d.buttons.a = false;
+          d.buttons.x = false;
+        }
         // (v0.10.15: through a melee attack (and a flinch) the stick is kept from the game: v0.10.14 and before only
         // slowed Link to a quarter (the least his speed rate goes), so he slid along under the swing. A lunge or a leap
         // moves him by the script, not the stick)
@@ -1806,6 +2202,13 @@ function padHold(on: boolean) {
         // flip all leave the ground), unless the form's own leap or hops take it)
         if (form && !FORMS[form].jumps && d.buttons.zl && !FORMS[form].hops) d.buttons.a = false;
         if (form && aHold) d.buttons.a = false;   // (ZL + A: the form's leap, not Link's jump attack, roll or hop)
+        if (form && FORMS[form].noGuard && d.buttons.zl) {   // (v0.13.0: no shield; ahead is its mark's way)
+          d.buttons.zl = false;
+          if (zlTarget && d.left && !atk) {
+            const m = Math.hypot(d.left.x, d.left.y), fw = forward(), a = Math.atan2(fw.x, fw.z) * 180 / Math.PI - camYaw;
+            d.left.x = stickSign * Math.sin(rad(a)) * m; d.left.y = Math.cos(rad(a)) * m;
+          }
+        }
         if (form && grabNear) d.buttons.a = false;   // (v0.9.31: a pot, a box or a chest by Link: not lifted, not opened)
       });
     } catch (e) { log.warn(`bryblee: Link's buttons cannot be kept from the game while transformed: ${e}`); }
@@ -1834,7 +2237,9 @@ function playable(n: string) {
 const attacksOf = (f: Form) => (f.noMelee ? [] : fullPlay && f.fullAttacks ? f.fullAttacks : f.attacks);
 const idleCycleOn = (f: Form) => !!f.idleCycle?.length && (!!f.idleCycleAlways || !playable(f.roles.idle[0]));
 // The stand-in's own plays of its body slot are kept out (should it ask for any)
-function cancelOwn() { if (puppetKey) setAnimationRules([{ key: puppetKey, slot: 0, cancel: true }]); }
+function cancelOwn() {
+  if (puppetKey) setAnimationRules([puppetKey, ...(copy?.key && !(form && FORMS[form].fxActor) ? [copy.key] : [])].map((key) => ({ key, slot: 0, cancel: true })));   // (v0.13.0: and the effect copy's)
+}
 // `restart`: when the slot already plays `n`, the game's play does nothing (v0.5.1: a Lizalfos slash, JumpWeaponAttack,
 // right after its leap, which ends in it, was lost), so the slot is emptied now and `n` played next frame
 function show(p: any, n: string, blend = 6, rate?: number, restart = false) {
@@ -1847,7 +2252,9 @@ function show(p: any, n: string, blend = 6, rate?: number, restart = false) {
     if (!warned.has(`${form}:${n}`)) { warned.add(`${form}:${n}`); log.warn(`bryblee: form ${form}: ${n} is not a state Longshot plays on the stand-in: skipped`); }
     return;
   }
+  rate = rate ?? FORMS[form!].animRate;   // (v0.13.0)
   try { play(p.actor, 0, n, { blend }); } catch (e) { log.warn(`bryblee: form ${form}: ${n}: ${e}`); }
+  copyPlay(n, blend, rate);   // (v0.13.0: the effect copy does what it does)
   if (rate) setAnimRate(p.actor, 0, rate); else clearAnimRate(p.actor, { slot: 0 });
   // (v0.10.1: the same state on the form's other body slots: Ganon's legs)
   for (const sl of FORMS[form!].bodySlots ?? []) {
@@ -1880,7 +2287,7 @@ function showRole(p: any, r: Role) {
   }
   const n = f.roles[r].find((x) => playable(x));
   const blend = r === "jump" ? 2 : frame - lastAttackEnd <= 1 ? (f.endBlend ?? 6) : frame - lastHopEnd <= 1 ? 12 : 6;   // (v0.10.14: out of an attack, eased; v0.10.15: out of a hop)
-  if (n) show(p, n, blend, n !== f.roles[r][0] ? f.rates?.[r] : undefined);   // (a borrowed state's speed)
+  if (n) show(p, n, blend, n !== f.roles[r][0] ? f.rates?.[r] : r === "idle" || r === "turn" ? f.idleRate : undefined);   // (v0.13.1: idleRate)   // (a borrowed state's speed)
   role = r;
 }
 // A state that does not loop ends, and the stand-in's own behaviour plays nothing after it (it would hold its last
@@ -1915,6 +2322,25 @@ function setLinkShown(link: any, shown: boolean) {
 const FORM_LIFE = 8;                  // (quarter hearts: two hearts)
 const REST_MS = 5 * 60 * 1000;
 let taken = 0, wornOut = false;
+// (v0.13.5) Turning back and into the creature again does not heal it: what each Soul has taken is kept for a minute after
+// it is left, in play (menus and pauses do not count), and goes on from there. Nothing shows it. A whole minute as Link or
+// another creature, its rest, or Try Again clears it
+const HURT_KEEP = 60 * 60;   // (frames)
+const hurtKept = new Map<string, { taken: number; at: number }>();
+function hurtStart(soul: string): number {
+  const had = hurtKept.get(soul);
+  hurtKept.delete(soul);
+  if (!had || frame - had.at >= HURT_KEEP) return 0;
+  log.info(`bryblee: form ${soul}: hurt still, ${had.taken} of ${FORM_LIFE} (left ${((frame - had.at) / 60).toFixed(0)} s ago)`);
+  return had.taken;
+}
+function hurtEnd(soul: string, why: string) {
+  if (why === "Link fell") return;
+  // (the last hit and B at once: its rest all the same)
+  if (wornOut && restLeft(soul) <= 0) { restUntil.set(soul, Date.now() + REST_MS); restShown.delete(soul); restIcon(soul, true); restSave(true); log.info(`bryblee: two hearts taken: ${soul} rests five minutes`); }
+  if (restLeft(soul) > 0) hurtKept.delete(soul);
+  else if (taken > 0) hurtKept.set(soul, { taken, at: frame });
+}
 const restUntil = new Map<string, number>();
 const restShown = new Map<string, number>();
 let restLogs = 0;
@@ -1973,8 +2399,11 @@ function flashTick(p: any) {
 }
 function restLeft(soul: string): number { return Math.max(0, (restUntil.get(soul) ?? 0) - Date.now()); }
 // The resting Souls and their time left, for the HUD (restHud.tsx): each by its item's name, as the game draws its icon
-export function restingSouls(): { id: string; item: string; left: number }[] {
-  const out: { id: string; item: string; left: number }[] = [];
+// (v0.13.0) `on`: the Soul in use and the time left of it, for a form only usable a while
+export function restingSouls(): { id: string; item: string; left: number; on?: boolean }[] {
+  const out: { id: string; item: string; left: number; on?: boolean }[] = [];
+  const u = form ? useLeft.get(form) : undefined;
+  if (form && u && FORMS[form].use) out.push({ id: form, item: `Item_M034d9bfb_Soul${form}`, left: Math.max(1, u.left) * 1000 / 60, on: true });
   for (const s of USABLE_SOULS) { const left = restLeft(s.id); if (left > 0) out.push({ id: s.id, item: `Item_M034d9bfb_Soul${s.id}`, left }); }
   return out;
 }
@@ -2003,7 +2432,7 @@ function restClearAll(why: string) {
     try { setUsableCount(usableRef(s.id), -1); } catch (e) { /* */ }
     restIcon(s.id, false);
   }
-  restSave(true);
+  restSave(true); useLeft.clear(); hurtKept.clear();   // (v0.13.0)
   if (n) log.info(`bryblee: every Soul ready again (${why})`);
 }
 export function noteDeath() { if (!diedPending) { diedPending = true; log.info("bryblee: Link fell: the rests end with Try Again"); } }
@@ -2049,6 +2478,7 @@ async function start(soul: string) {
   const f = FORMS[soul];
   const link = linkInfo();
   if (!f || !link || !link.position || busy) return;
+  if (SEIZED.test(linkState(link)) || holder(link, /^Attack_Loop$/)) return;   // (v0.13.2: not while a ReDead holds him)
   const resting = restLeft(soul);
   if (resting > 0) {
     if (restLogs++ < 20) log.info(`bryblee: Soul ${soul} is resting: ${Math.ceil(resting / 1000)} s left`);
@@ -2064,9 +2494,12 @@ async function start(soul: string) {
       const p = list({ key, limit: 1 })[0];
       const now = linkInfo();
       if (!p || !now) { remove(key); continue; }
-      taken = 0; wornOut = false; flashAt = -1;
+      taken = hurtStart(soul); wornOut = false; flashAt = -1;
       plainPuppet = /FormP$/.test(type); mimicBones = null; mimicFailed = false; mimicLogs = 0; ramAt.clear();
       puppetKey = key; form = soul; playsLogged = 0; role = null; atk = null; queued = false; comboStep = 0; hop = null; hopArmed = 0;
+      goneOn = false; auraAt = frame + 20; refusedFx.clear(); touched.clear();   // (v0.12.0)
+      copy = null; copyUsed = false; copyAt = frame + 8; copyAura = 0; copyAsked.length = 0; showing = "";   // (v0.13.0)
+      mates.length = 0; mateAt = frame + 6; burning.clear(); whirlYaw = 0; air = null; boom = null; bound = false; useStart(soul); larvae.length = 0; depth = 0; wetFor = 0; beat = null;
       cancelOwn();
       setLinkShown(now, false);
       fullPlay = false; detected = false;   // (asked once its animation controller is up: tick)
@@ -2139,6 +2572,19 @@ const SFX: Record<string, Record<string, number>> = {   // group -> its variants
   KingDodongo: { step: 4, attack: 1, swing: 1, charge: 1, dash: 1, dashend: 2, hurt: 2, appear: 1 },
   Dodongo: { step: 4, rattle: 3, swing: 1, attack: 3, hurt: 3, appear: 2 },
   Tektite: { step: 3, attack: 3, swing: 1, jump: 3, hop: 2, land: 3, hurt: 3, appear: 3 },
+  // (v0.12.0: group 2)
+  Keese: { step: 3, attack: 3, dash: 1, hurt: 2, appear: 3 },
+  GohmaLarva: { step: 4, run: 4, attack: 3, jump: 1, land: 3, hurt: 3, appear: 3 },
+  BabyDodongo: { step: 4, attack: 3, jump: 3, land: 3, hurt: 2, burrow: 2, emerge: 2, appear: 1 },
+  TorchSlug: { step: 3, run: 3, attack: 2, jump: 1, land: 3, hurt: 2, appear: 1 },
+  Freezard: { step: 3, attack: 1, dash: 1, breath: 1, breathloop: 1, hurt: 3, appear: 1 },
+  Floormaster: { step: 4, attack: 1, dash: 1, hurt: 1, appear: 1 },
+  Guay: { step: 4, attack: 1, dash: 1, hurt: 2, appear: 3 },
+  Poe: { step: 3, rattle: 3, attack: 1, charge: 1, dash: 1, vanish: 2, return: 1, hurt: 3, appear: 2 },
+  Biri: { step: 4, attack: 1, swing: 1, hurt: 3, appear: 2 },
+  Peahat: { fly: 1, attack: 1, swing: 1, throwvoice: 3, hurt: 1, appear: 2 },
+  Leever: { fly: 1, attack: 1, burrow: 2, emerge: 3, hurt: 3, appear: 1 },
+  Stinger: { attack: 3, dash: 1, swing: 1, burrow: 3, emerge: 3, hurt: 3, appear: 3 },
 };
 // a footstep each this many metres, walking and running (the creature's own stride, by eye from its clips)
 const STRIDE: Record<string, { walk: number; run: number }> = { Stalfos: { walk: 1.0, run: 1.7 }, Lizalfos: { walk: 0.9, run: 1.5 },
@@ -2147,7 +2593,11 @@ const STRIDE: Record<string, { walk: number; run: number }> = { Stalfos: { walk:
   SkullKid: { walk: 0.6, run: 1.0 }, Wolfos: { walk: 0.9, run: 1.6 }, DarkLink: { walk: 0.8, run: 1.4 },
   GerudoThief: { walk: 0.8, run: 1.4 }, IronKnuckle: { walk: 1.4, run: 2.0 }, Ganon: { walk: 3.0, run: 4.0 },
   Stalchild: { walk: 0.6, run: 0.9 }, KingDodongo: { walk: 2.5, run: 3.5 }, Dodongo: { walk: 1.2, run: 1.8 },
-  Tektite: { walk: 0.8, run: 1.2 } };
+  Tektite: { walk: 0.8, run: 1.2 },
+  // (v0.12.0: group 2; a flier's are its wing beats)
+  Keese: { walk: 0.8, run: 2.4 }, GohmaLarva: { walk: 0.8, run: 1.1 }, BabyDodongo: { walk: 0.9, run: 1.2 }, TorchSlug: { walk: 0.8, run: 1.1 },
+  Freezard: { walk: 2.0, run: 3.0 }, Floormaster: { walk: 0.6, run: 0.9 }, Guay: { walk: 1.4, run: 2.6 }, Poe: { walk: 2.2, run: 3.0 },
+  Biri: { walk: 1.6, run: 2.0 } };
 let bank: Record<string, any[]> = {};
 let flyVoice: any = null, sfxLogs = 0, stepDist = 0;
 function sfxLoad(soul: string) {
@@ -2221,10 +2671,14 @@ export function end(why: string) {
   grabNear = false; grabPrompt(false);
   raiseMask(why !== "the mask came off" && why !== "D-pad up");
   if (puppetKey) remove(puppetKey);
-  if (shot) { try { shot.ball?.release(); } catch (e) { /* */ } try { shot.hum?.stop(); } catch (e) { /* */ } ballFxDrop(shot.fx); gameBallDrop(shot.game); shot = null; }
+  if (shot) { try { shot.ball?.release(); } catch (e) { /* */ } try { shot.hum?.stop(); } catch (e) { /* */ } ballFxDrop(shot.fx); gameBallDrop(shot.game); gameBallDrop(shot.hit ?? null); shot = null; }
+  lightLate.length = 0;
   dropCharge();
   aimEnd();
   vault = null; vaultBusy = false;
+  copyDrop(); matesDrop(); burnEnd(); boomDrop(); useEnd(form); hurtEnd(form, why); swarmDrop();   // (v0.13.0)
+  if (air) { softFall = true; softAt = frame; }   // (v0.13.0: Link is where it was, and falls from there unhurt)
+  air = null;
   fxDropAll();   // (v0.10.38: its flames and landed shots gone with it: a breath cut short left one burning)
   damageRulesOff();   // (v0.10.40: Link's own blows at their full strength again)
   iceThawAll();  // (v0.10.39: nothing left frozen)
@@ -2285,7 +2739,7 @@ function leapAt(p: any, a: Attack, l: Leap): Attack {
   if (alt[alt.length - 1][0] !== l.to) alt.push([l.to, 0]);
   if (leapLogs++ < 20)
     log.info(`bryblee: form ${form}: leap ${mark ? `at ${mark.file || mark.type}` : "with no mark"}: ${distance.toFixed(1)} m, ${l.height} m up`);
-  return { ...a, lunge: { from: l.from, to: l.to, distance, even: true }, alt };
+  return { ...a, lunge: { from: l.from, to: l.to, distance, even: true }, alt: a.alt ?? alt };   // (v0.12.0: a flier's own heights kept)
 }
 // The leap aimed again as it leaves the ground (v0.8.2): its mark (a Wolfos hops back during the Stalfos's 24-frame
 // crouch: v0.8.1 landed where it had been, and missed), the way and the distance from where it stands, short of a wall
@@ -2586,6 +3040,9 @@ damaged.on((e: any) => {
   // taken at that much, v0.9.17)
   if (e.type === "Player" && (e.amount ?? 0) > 0) hitOnLink.set(e.ownerType || e.sourceType || "?", e.amount);
   if (!form) return;
+  if (boom && /Bomb/.test(e.sourceType || "")) boom.heard = true;   // (v0.13.0: something took its blast)
+  if (e.type === "Player" && FORMS[form].shock && (e.amount ?? 0) > 0) shockBack(e);   // (v0.13.0)
+  if (e.type === "Player" && (BINDERS.test(`${e.ownerType || ""} ${e.sourceType || ""}`) || (!e.ownerType && !e.sourceType && holder(linkInfo(), /^Attack_/)))) { bound = true; return; }   // (v0.13.2: their only blow is their hold)
   if (e.type === "Player") {
     // (v0.10.7: a flier high above what hit it: a blow from the ground could not reach it (Link's own body, which the
     // game hits, stays on the ground under it): undone. A shot (its maker not the one that hit) still lands)
@@ -2649,7 +3106,7 @@ guarded.on((e: any) => {
   if (form && e.type === "Player") {
     if (outOfReach(e)) { /* (v0.10.7: a blow from below a flier: no block to undo, no harm) */ }
     else if (FORMS[form].blocks || e.nayrusLove) { sfx("guard"); if (FORMS[form].blocks && role === "guard") braceNow = true; }   // (v0.9.7: Link blocked: the creature's guard voice; v0.9.34: and its brace)
-    else unblock(e);
+    else { if (FORMS[form].shock) shockBack(e); unblock(e); }   // (v0.13.0)
   }
   if (!form || !puppetKey || blockLogs >= 40) return;
   if (e.sourceKey !== puppetKey && e.ownerKey !== puppetKey) return;
@@ -2698,13 +3155,38 @@ function armorClear(): boolean {
   }
   return !armorBehind;
 }
+// (v0.12.0) out of the world for a part of its attack (`gone`): not drawn, Link untouchable
+let goneOn = false, goneLogs = 0;
+function goneNow(): boolean {
+  const g = atk && !atk.ranged ? atk.a.gone : undefined;
+  return !!g && atk!.n >= g[0] && atk!.n < g[1];
+}
+function goneTick(p: any) {
+  const g = goneNow();
+  if (g === goneOn) return;
+  goneOn = g;
+  if (g && copyUsed) copyDrop();   // (v0.13.0: nothing of it shows while it is gone)
+  try { setVisible(p.actor, !g); } catch (e) { log.warn(`bryblee: form ${form}: ${g ? "not hidden" : "not shown again"}: ${e}`); }
+  if (goneLogs++ < 20) log.info(`bryblee: form ${form}: ${g ? "gone from sight" : "there again"}`);
+}
+// (v0.12.0) its lasting effects (`aura`): asked a moment after it is made (its effects are still loading) and again as
+// they run out
+let auraAt = 0, auraLogs = 0;
+function auraTick(p: any, f: Form) {
+  if (!f.aura || f.auraCopy || !emitFx || goneNow() || frame < auraAt) return;
+  auraAt = frame + f.aura.every;
+  for (const k of f.aura.keys) {
+    try { const ok = emitFx(p.actor, k); if (auraLogs++ < 6) log.info(`bryblee: form ${form}: its ${k} ${ok ? "asked" : "refused"}`); }
+    catch (e) { if (auraLogs++ < 6) log.warn(`bryblee: form ${form}: ${k}: ${e}`); }
+  }
+}
 function invincibleTick() {
   if (!setInvincible) return;
   const f = form ? FORMS[form] : undefined;
   const h = f?.float ? flierHeight() : 0;
   const high = invOn ? h >= INV_DOWN : h >= INV_UP;
   const armor = !!f?.frontArmor && armorClear();
-  const want = high || armor;
+  const want = high || armor || goneNow() || !!boom?.up;   // (v0.12.0: under the ground, or vanished; v0.13.0: about to blow up)
   if (want === invOn) return;
   try {
     const ok = setInvincible(want);
@@ -2714,6 +3196,7 @@ function invincibleTick() {
   } catch (e) { log.warn(`bryblee: Link cannot be held invincible: ${e}`); }
 }
 function invincibleEnd() {
+  if (invOn && frame < invAfter) return;   // (v0.13.0: its own blast still going: let go by tick)
   if (!invOn || !setInvincible) return;
   try { setInvincible(false); } catch (e) { /* */ }
   invOn = false;
@@ -2823,20 +3306,146 @@ function mimicTick(p: any, link: any) {
   if (mimicLogs++ === 120) log.info(`bryblee: form ${form}: Link's pose set on its body for 120 frames`);
 }
 // Through a sweep's frames, each enemy whose body is within the weapon's reach in front of the creature takes one hit
+// ---- (v0.13.7) what is there to break -----------------------------------------------------------------------------
+// The game's pots, crates, small rocks, grass and signs, by their files: they have a life of their own (pots, grass and
+// small rocks 1, crates 5), and one at 0 breaks and drops what it holds as from any blow. The cracked walls, floors and
+// boulders (WallCrack: a bomb's or the hammer's) are left whole
+const BREAKS = /^(Obj_(Pot|BrokenBox|LiftRock|Plant_|Gerudo_HorsebackArcheryPot|SignBoard|GuidePost|Kokiri_Signboard|Zora_(GuidePost|SignBoard))|Land_Kokiri_(Plant_G|Zenmai)|Land_kokiri_Plant)/;
+let breakLogs = 0;
+function breakRound(link: any, at: V3, radius: number, low: number, high: number, by: string) {
+  let n = 0;
+  for (const a of list({ near: { position: at, within: radius }, nearest: true, limit: 96 })) {
+    if (n >= 24) break;   // (the rest next frame: a mod writes to 64 actors a frame at most)
+    if (!a.position || hitKeys.has(a.key) || !BREAKS.test(a.file || "") || (a.life ?? 0) <= 0) continue;
+    if (a.lift && a.lift !== "free") continue;
+    const dy = a.position.y - at.y;
+    if (dy < -low || dy > high) continue;
+    hitKeys.add(a.key); n++;
+    const ok = a.actor.damage(40, link.actor);
+    if (breakLogs++ < 60) log.info(`bryblee: form ${form}: ${by} ${ok ? "broke" : "did not break (the game refused the hit)"} ${a.file}, ${Math.hypot(a.position.x - at.x, a.position.z - at.z).toFixed(1)} m off`);
+  }
+}
+// ---- (v0.13.7) the light arrow's blow ------------------------------------------------------------------------------
+// Bryblee_LightHit (tools/gen_light_hit.py): hidden in Ganondorf's and Phantom Ganon's energy balls as they fly and for
+// LIGHT_STAYS frames where they burst, its blow a light arrow's (type Arrow, element Light), so the game's own rules say
+// what it does: the cores in Ganon's castle, eye and crystal switches, enemies light stuns. A core or a pot still whole
+// LIGHT_LATE frames after the burst takes the script's hit (a core has a life of 1, and its room goes by that)
+const LIGHT_STAYS = 24, LIGHT_LATE = 16;
+const CORE = /^Obj_InsideGanonCastle_Core_/;
+const lightLate: { at: V3; when: number }[] = [];
+let lightLogs = 0;
+function lightNear(at: V3): any {
+  for (const a of list({ near: { position: at, within: 1.4 }, nearest: true, limit: 24 })) if (CORE.test(a.file || "") && (a.life ?? 0) > 0) return a;
+  return null;
+}
+function lightTick(link: any) {
+  for (let i = lightLate.length - 1; i >= 0; i--) {
+    const l = lightLate[i];
+    if (frame < l.when) continue;
+    lightLate.splice(i, 1);
+    const core = lightNear(l.at);
+    if (core) { const ok = core.actor.damage(4, link.actor); log.info(`bryblee: form ${form}: ${core.file} still whole after its light: the script's hit ${ok ? "made" : "refused by the game"}`); }
+    breakRound(link, l.at, 1.6, 1.6, 1.6, "its light");
+  }
+}
+function lightBurst(s: Shot) {
+  if (!s.hit) return;
+  fxActors.push({ g: s.hit, at: s.to, until: frame + LIGHT_STAYS });
+  s.hit = null;
+  lightLate.push({ at: { ...s.to }, when: frame + LIGHT_LATE });
+  if (lightLogs++ < 30) {
+    const near = list({ near: { position: s.to, within: 3 }, nearest: true, limit: 6 }).filter((a: any) => a.key !== puppetKey && a.type !== "Player" && !/^(Bryblee_|Armor_|Weapon_|Npc_Navi)|_BrybleeForm/.test(a.file || ""));
+    log.info(`bryblee: form ${form}: its light bursts; near: ${near.map((a: any) => `${a.file || a.type} life ${a.life ?? "-"}`).join(", ") || "nothing"}`);
+  }
+}
+
+// ---- (v0.13.8) a core's cutscene finds Link -------------------------------------------------------------------------
+// A trial's core broken starts a cutscene. The aim's view stands over every camera, a cutscene's too, and was still held
+// (the form's tick stops with play), and in a cutscene the game's Link cannot be shown again (Longshot writes to actors in
+// play only). So as the ball comes within CORE_AHEAD metres of a core on its way, the creature is Link again, and the ball
+// flies its last metres by itself (`loose`), at least eight frames, its light and the script's late hit as before
+const CORE_AHEAD = 6;
+let loose: { s: Shot; core: string; name: string; step: number; type: string; impact?: string[]; at: number; done: boolean } | null = null;
+function shotAt(s: Shot): V3 {
+  const t = Math.min(1, s.travelled / Math.max(0.1, s.length));
+  return { x: s.from.x + (s.to.x - s.from.x) * t, y: s.from.y + (s.to.y - s.from.y) * t, z: s.from.z + (s.to.z - s.from.z) * t };
+}
+function coreAhead(s: Shot): any {
+  const at = shotAt(s), left = s.length - s.travelled, L = Math.max(0.1, s.length);
+  const d = { x: (s.to.x - s.from.x) / L, y: (s.to.y - s.from.y) / L, z: (s.to.z - s.from.z) / L };
+  for (const a of list({ near: { position: at, within: CORE_AHEAD }, nearest: true, limit: 48 })) {
+    if (!CORE.test(a.file || "") || (a.life ?? 0) <= 0) continue;
+    const q = { x: a.position.x - at.x, y: a.position.y - at.y, z: a.position.z - at.z };
+    const t = Math.max(0, Math.min(left, q.x * d.x + q.y * d.y + q.z * d.z));
+    if (Math.hypot(q.x - d.x * t, q.y - d.y * t, q.z - d.z * t) < 1.4) return a;
+  }
+  return null;
+}
+function looseStart(core: any) {
+  const s = shot!, r = rangedOf(FORMS[form!])!, at = shotAt(s);
+  shot = null;   // (kept from the form's end)
+  try { s.hum?.stop(); } catch (e) { /* */ }
+  s.from = at; s.to = { x: core.position.x, y: core.position.y, z: core.position.z }; s.travelled = 0;
+  s.length = Math.hypot(s.to.x - at.x, s.to.y - at.y, s.to.z - at.z);
+  end(`its light nears ${core.file}: a cutscene follows`);
+  loose = { s, core: core.key, name: core.file, step: Math.min(r.speed / 60, s.length / 8), type: s.game?.type ?? "", impact: r.carrier?.impact ?? r.impact, at: 0, done: false };
+}
+function looseTick() {
+  const l = loose; if (!l) return;
+  const s = l.s;
+  s.travelled += l.step;
+  const at = shotAt(s);
+  gameBallMove(s.game, s.game?.type === BALL_TYPE ? { x: at.x, y: at.y + 0.8, z: at.z } : at);
+  ballFxSet(s.fx, { x: at.x, y: at.y + 0.8, z: at.z }, 1);
+  if (s.hit) gameBallMove(s.hit, at);
+  try { s.ball?.moveTo(at); } catch (e) { s.ball = null; }
+  if (s.travelled < s.length) return;
+  if (!l.at) { l.at = frame; if (s.game?.actor && l.impact?.length) emitKeys(s.game.actor, l.impact, `${l.type} landed`); }
+  if (!l.done && frame >= l.at + LIGHT_LATE) {
+    l.done = true;
+    const core = list({ key: l.core, limit: 1 })[0], link = linkInfo();
+    if (core && link && (core.life ?? 0) > 0) log.info(`bryblee: ${l.name} still whole after its light: the script's hit ${core.actor.damage(4, link.actor) ? "made" : "refused by the game"}`);
+  }
+  if (frame >= l.at + LIGHT_STAYS) looseDrop();
+}
+export function looseDrop() {
+  const l = loose; if (!l) return;
+  loose = null;
+  try { l.s.ball?.release(); } catch (e) { /* */ }
+  ballFxDrop(l.s.fx); gameBallDrop(l.s.game); gameBallDrop(l.s.hit ?? null);
+}
+// Any other cutscene that begins while transformed: the aim's view let go, the attack and the shot with it, so the
+// cutscene's own camera is seen (the creature stays: Link could not be shown in his place until play goes on)
+export function cutsceneStarts() {
+  looseDrop();
+  if (!form) return;
+  const link = linkInfo();
+  log.info(`bryblee: form ${form}: a cutscene begins: ${aim ? "its aiming view let go, " : ""}Link ${link?.visible ? "shown" : "hidden"} by the game`);
+  try {
+    if (shot) { try { shot.ball?.release(); } catch (e) { /* */ } try { shot.hum?.stop(); } catch (e) { /* */ } ballFxDrop(shot.fx); gameBallDrop(shot.game); gameBallDrop(shot.hit ?? null); shot = null; }
+    lightLate.length = 0;
+    if (atk) stopAttack(false);
+  } catch (e) { log.warn(`bryblee: form ${form}: its attack at a cutscene: ${e}`); }
+  dropCharge(); aimEnd(); breathHush();
+}
+
 function swingHits(p: any, link: any) {
   const f = FORMS[form!];
   // (v0.9.0: its stand-in's own weapon hits through the game; the script's hit is the test setting's, to compare)
-  if (f.gameWeapon && !plainPuppet && !atk?.a.scriptHits) return;   // (v0.10.1: the plain stand-in has no weapon: the script hits)
+  const backup = !!f.gameWeapon && !plainPuppet && !atk?.a.scriptHits;   // (v0.12.0: the game's blow first)
+  if (backup && !atk?.a.scriptBackup) return;   // (v0.10.1: the plain stand-in has no weapon: the script hits)
   if (bladeNow && f.blade) { bladeHits(f, link); return; }
   // (v0.9.14: from where its body is this frame, not the stand-in's point, a frame behind and lagging a lunge; 0.6 m
   // past the reach's circle, not 1.2: the spear charge killed a Wolfos he was far from)
   const at = bodyAt(link) ?? p.position ?? link.position, fw = forward();
   if (!at) return;
+  if (atk?.a.beam) { beamHits(at, link, atk.a.beam); return; }   // (v0.13.0)
   const area = atk?.a.area;   // (v0.10.9: a ground pound's sweep all round it)
   const ro = atk?.a.reachOver;   // (v0.10.19: a breath's reach)
   const reach = area ? 0 : ro ? ro.reach : f.reach, radius = area ? area.radius : ro ? ro.radius : f.radius,
         power = area ? area.power : ro ? ro.power : f.power;
   const c = { x: at.x + fw.x * reach, y: at.y, z: at.z + fw.z * reach };
+  if (area?.breaks) breakRound(link, c, radius, area.low ?? 1.5, 3, "its pound");   // (v0.13.7)
   for (const a of list({ near: { position: c, within: radius + (area ? 0.2 : 0.6) }, nearest: true, limit: 64 })) {
     if (!isEnemy(a) || hitKeys.has(a.key)) continue;
     const dy = a.position.y - at.y;
@@ -2846,8 +3455,11 @@ function swingHits(p: any, link: any) {
       if (ed > 0.3 && (ex * Math.sin(t) + ez * Math.cos(t)) / ed < 0.5) continue;
     }
     hitKeys.add(a.key);
+    if (backup) { touched.set(a.key, { life: a.life ?? 0, at: frame, power, element: atk?.a.element }); continue; }   // (v0.12.0)
     const d = Math.hypot(a.position.x - at.x, a.position.z - at.z);
     if (a.actor.damage(power, link.actor)) {
+      if (atk?.a.element === "ice") iceHold(a);   // (v0.12.0)
+      if (atk?.a.element === "fire") burnHold(a, 1);   // (v0.13.0)
       log.info(`bryblee: form ${form}: the swing hit ${a.file || a.type} ${d.toFixed(1)} m from it (attack frame ${atk?.n ?? "?"})`);
       if (f.hitFx) {   // (v0.10.27: the blow seen where it lands)
         const q = { x: a.position.x, y: a.position.y, z: a.position.z };
@@ -2856,6 +3468,29 @@ function swingHits(p: any, link: any) {
       }
     }
     else log.info(`bryblee: form ${form}: the swing reached ${a.file || a.type}, but the game refused the hit`);
+  }
+}
+
+// (v0.12.0) The enemies its attack has reached, waiting for the game's own blow: one whose life has gone down since was hit
+// by it; one untouched after six frames takes the script's hit
+const GROUP2 = new Set<string>(GROUP2_SOULS.map((g) => g.id));
+const touched = new Map<string, { life: number; at: number; power: number; element?: "fire" | "ice" }>();
+let touchedLogs = 0;
+function touchedTick(link: any) {
+  for (const [key, t] of touched) {
+    const a = list({ key, limit: 1 })[0], life = a?.life ?? 0;
+    if (!a || life <= 0 || life < t.life) {
+      touched.delete(key);
+      if (a && life > 0 && t.element === "fire") burnHold(a, 1);   // (v0.13.0)
+      if (touchedLogs++ < 40) log.info(`bryblee: form ${form}: its own blow hit ${a?.file || a?.type || "an enemy"}${life <= 0 ? ", beaten" : ` (${t.life} to ${life})`}`);
+      continue;
+    }
+    if (frame - t.at < 6) continue;
+    touched.delete(key);
+    const ok = a.actor.damage(t.power, link.actor);
+    if (ok && t.element === "ice") iceHold(a);
+    if (ok && t.element === "fire") burnHold(a, 1);   // (v0.13.0)
+    if (touchedLogs++ < 40) log.info(`bryblee: form ${form}: its own blow missed ${a.file || a.type}: the script's ${ok ? "hit it" : "was refused by the game"}`);
   }
 }
 
@@ -3169,6 +3804,7 @@ function fire(p: any, link: any) {
   const game = inHand?.g ?? charge?.game ?? (look ? gameBallNew(from, look.actor, look.keys) : r.shot ? gameBallNew(from, r.shot, r.keys) : null);
   if (charge) charge.game = null;
   dropCharge();
+  if (game && r.shotState) { game.state = r.shotState; game.face = Math.atan2(to.x - from.x, to.z - from.z) * 180 / Math.PI; }   // (v0.12.0)
   let ball: any = null, fx: BallFx | null = null;
   if (r.shot || look) { /* (its own actor: no ball drawn) */ }
   else if (ballMode() === 1) {
@@ -3177,6 +3813,11 @@ function fire(p: any, link: any) {
   } else if (!(gameOnly() && game)) fx = ballFxNew({ x: from.x, y: from.y + 0.8, z: from.z });
   mpSpend(r.mp, "its shot");   // (v0.10.41)
   shot = { ball, fx, game, target, from, to, travelled: 0, length: Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z), frames: 0, aimed: !!aim, element: r.element };
+  if (r.light) {   // (v0.13.7)
+    const h = gameBallNew(from, "Bryblee_LightHit");
+    if (h) { h.hide = true; h.state = "Attack_Loop"; }
+    shot.hit = h;
+  }
   if (aim) { aim.fired = true; log.info(`bryblee: form ${form}: aimed shot to (${to.x.toFixed(1)}, ${to.y.toFixed(1)}, ${to.z.toFixed(1)}), ${shot.length.toFixed(1)} m${target ? ` at ${target.file || target.type}` : ""}`); }
   sfx("throwvoice"); sfx(bank.shoot ? "shoot" : "attack");   // (v0.10.4: a form with no shot sound: its attack's)
   shot.hum = sfx("ballloop", { loop: true }, from);   // (its flight's hum, moved with it)
@@ -3191,6 +3832,7 @@ function flyShot(link: any) {
   const at = { x: s.from.x + (s.to.x - s.from.x) * t, y: s.from.y + (s.to.y - s.from.y) * t, z: s.from.z + (s.to.z - s.from.z) * t };
   gameBallMove(s.game, s.game?.type === BALL_TYPE ? { x: at.x, y: at.y + 0.8, z: at.z } : at);
   ballFxSet(s.fx, { x: at.x, y: at.y + 0.8, z: at.z }, 1);
+  if (s.hit) gameBallMove(s.hit, at);   // (v0.13.7)
   try { s.hum?.moveTo(at); } catch (e) { /* */ }
   try { s.ball?.moveTo(at); } catch (e) { s.ball = null; }
   // (v0.10.31) an aimed shot bursts on the first enemy it passes within 1.5 m of
@@ -3199,6 +3841,10 @@ function flyShot(link: any) {
       if (!isEnemy(a)) continue;
       s.target = a; s.to = { ...at }; s.travelled = s.length; break;
     }
+  }
+  if (r?.light && t < 1 && s.travelled < s.length && s.frames % 2 === 0) {   // (v0.13.7: a core on its way: it bursts there)
+    const core = lightNear(at);
+    if (core) { s.to = { x: core.position.x, y: core.position.y, z: core.position.z }; s.travelled = s.length; if (!s.aimed) s.target = null; s.aimed = true; }
   }
   if ((s.aimed && s.travelled >= s.length) || t >= 1 || s.frames > 180) {
     if (s.target && s.target.actor.alive() && r && s.target.actor.damage(r.power, link.actor)) {
@@ -3214,6 +3860,7 @@ function flyShot(link: any) {
       }
     }
     if (s.element === "fire") fireLight(s.to, 2.5, "its fireball");   // (v0.10.39)
+    lightBurst(s);   // (v0.13.7)
     try { s.ball?.release(); } catch (e) { /* */ }
     ballFxDrop(s.fx);
     shotLand(s.game, r?.carrier?.impact ?? r?.impact);   // (v0.10.4: its impact shown where it lands)
@@ -3227,17 +3874,23 @@ function flyShot(link: any) {
 function beginAttack(p: any, a: Attack, ranged: boolean) {
   if (a.leap && p.position && !ranged) a = leapAt(p, a, a.leap);
   atkLogEnd();
+  // (v0.12.0: how far over the ground it is as this one begins: through an attack that carries it `placedLift` is 0, so one
+  // chained from a swoop began at the swoop's height and flew that much too high: the Guay's chase, the Stinger's flip)
+  const over = flierHeight();
+  if (copyUsed) copyDrop();   // (v0.13.0: the last attack's effects end as this one begins)
+  breathHush();   // (v0.13.6: a flinch cuts its breath)
   atk = { a, n: 0, step: 0, stepAt: 0, ranged }; hitKeys.clear(); role = null;
   if (!ranged && a.hits.length) atkLog = { name: a.steps.map((st) => st[0]).join(">"), top: 0, gap: Infinity, at: -1, hurt: false, who: "" };
   // (the ground it began on: the stand-in's point less the float it was drawn with. v0.9.13 took the point itself, 0.8 m
   // up for Phantom Ganon: his attacks were carried 0.8 m high and ended with Link in the air, floating and landing by
   // turns, a hop)
-  if (p.position) atk.base = { x: p.position.x, y: p.position.y - placedLift, z: p.position.z };
+  if (p.position) atk.base = { x: p.position.x, y: p.position.y - over, z: p.position.z };
   if (a.lunge && p.position) {
     // the way it goes, fixed now; a ray at 1.2 m along it (walls and objects, not creatures, not a floor or slope it
     // meets: v0.6.4 stopped short on rising ground) shortens it
     const dir = forward(), mine = atk, from = { x: p.position.x, y: p.position.y + 1.2, z: p.position.z };
-    mine.lunge = { dir, max: a.lunge.distance, done: 0, pos: { x: p.position.x, y: p.position.y, z: p.position.z },
+    // (v0.12.0: from the ground under it, as `base`: a flier's lunge began a float's height too high for two frames)
+    mine.lunge = { dir, max: a.lunge.distance, done: 0, pos: { x: p.position.x, y: p.position.y - over, z: p.position.z },
                    ground: null, noGround: false, stopped: null };
     const to = { x: from.x + dir.x * a.lunge.distance, y: from.y, z: from.z + dir.z * a.lunge.distance };
     try {
@@ -3247,9 +3900,10 @@ function beginAttack(p: any, a: Attack, ranged: boolean) {
       }).catch(() => { /* */ });
     } catch (e) { /* (no ray: the whole distance) */ }
   }
+  if (air && FORMS[form!].float?.fly?.rise && a.lunge && atk.lunge && !ranged) diveAim(a);   // (v0.13.1)
   if (a.hits.length || ranged) scan(p.position);
   // its voice as it starts: the leap's, the charge's, or its attack's (a flinch has no hits: its hurt voice is played)
-  if (!ranged && a.hits.length) {
+  if (!ranged && a.hits.length && !a.gone) {
     if (a.leap) sfx(bank.leapvoice ? "leapvoice" : "attack");
     else if (a.lunge) { sfx("charge"); sfx("chargevoice"); }
     else sfx("attack");
@@ -3271,6 +3925,10 @@ function attackTick(p: any, link: any): boolean {
   }
   if (atk.ranged && aimHoldTick(p, a)) return true;   // (v0.10.31: drawn while ZR is held)
   if (aim && a.aimLoop && zrDown && atk.n === a.aimLoop.to && mpHas(a.mp)) { atk.n = a.aimLoop.from; mpSpend(a.mp, "its breath, going on"); }   // (v0.10.35: kept going while held; v0.10.41: while there is magic)
+  if (a.letGo && !atk.ranged) {   // (v0.13.6)
+    if (!zrDown && atk.n >= a.letGo.min && atk.n < a.letGo.to) { log.info(`bryblee: form ${form}: ZR let go: its breath stops at frame ${atk.n}`); atk.n = a.letGo.to; }
+    if (atk.n === a.letGo.to) breathOff(a);
+  }
   // a segmented attack: after each sweep but its last, a press carries it on to the next sweep, else it stops there
   if (a.segments && !atk.ranged) {
     const i = a.hits.findIndex((h) => atk!.n === h[1] + CANCEL_AFTER);
@@ -3300,15 +3958,17 @@ function attackTick(p: any, link: any): boolean {
   // a write). Its height is the ground's: a ray down two steps ahead each frame (answered a frame later); a rise of
   // more than 0.6 m in a step, or no ground within 2.5 m below (a ledge), ends it there (v0.6.5 kept Link's height and
   // slid him into slopes and off the floor)
-  const L = atk.lunge;
+  const L = atk.lunge as any;
   if (a.lunge && L && !L.stopped && atk.n >= a.lunge.from && atk.n < a.lunge.to) {
     if (atk.n === a.lunge.from && a.leap?.reaim) reaim(L, a.leap);
     const t = (atk.n + 1 - a.lunge.from) / (a.lunge.to - a.lunge.from);
     const want = L.max * (a.lunge.even ? t : 1 - (1 - t) * (1 - t));   // (ease-out: fast, then slowing to a stop; a leap: even)
     let step = Math.max(0, want - L.done);
+    if (L.dive) step = diveStep(L, atk.n + 1);   // (v0.13.1)
+    if (air?.wall && frame - air.wall.f <= 3 && -(L.dir.x * air.wall.nx + L.dir.z * air.wall.nz) > 0.3) step = 0;   // (v0.13.1: a wall on its way)
     if (a.leap?.reaim && atk.n > a.lunge.from) { const h = homeStep(L, a.leap, a.lunge.to - atk.n); if (h !== null) step = h; }
     const floats = !!FORMS[form!].float;
-    const q = L.pos, gy = L.noGround && floats ? q.y : L.ground ?? q.y;   // (a flier goes on over a gap at its level)
+    const q = L.pos, gy = air || (L.noGround && floats) ? q.y : L.ground ?? q.y;   // (a flier goes on over a gap at its level)
     if (L.noGround && !floats) L.stopped = "a ledge";
     else if (gy - q.y > 0.6) L.stopped = "a rise too steep";
     else {
@@ -3337,21 +3997,28 @@ function attackTick(p: any, link: any): boolean {
   // (v0.10.9) its effects at their frames: keys on the stand-in, effect actors at its feet
   for (const x of a.rates ?? []) if (atk.n === x.at) {   // (v0.10.31: a ranged one's too)
     try { setAnimRate(p.actor, 0, x.rate); } catch (e) { /* */ }
+    copyRate(x.rate);   // (v0.13.0)
     for (const sl of f.bodySlots ?? []) { try { setAnimRate(p.actor, sl, x.rate); } catch (e) { /* */ } }   // (v0.10.28: Ganon's legs with his body)
   }
+  if (a.swarm && atk.n === a.swarm.at) swarmShoot(link, a.swarm);   // (v0.13.1)
   if (pinOn && !atk.ranged && a.pinHeight) pinTick(p);   // (v0.10.26)
   if (!atk.ranged && a.sink) sinkTick(p, a.sink, atk.n);   // (v0.10.29)
   if (!atk.ranged && a.sinkBone) sinkBoneTick(p, a.sinkBone, atk.n);   // (v0.10.30)
   const fxList = atk.ranged ? rangedOf(f)?.fx : a.fx;
-  for (const x of fxList ?? []) if (atk.n === x.at) emitKeys(p.actor, x.keys, `form ${form}: frame ${atk.n}`);
+  for (const x of fxList ?? []) if (atk.n === x.at) {
+    if (copyWanted(f)) copyAsk(x.keys, x.until);   // (v0.13.0)
+    else emitKeys(p.actor, x.keys, `form ${form}: frame ${atk.n}`);
+  }
   for (const x of (atk.ranged ? rangedOf(f)?.spawn : a.spawn) ?? []) if (atk.n === x.at) spawnFx(x, link);
   // its sounds: a swing's whoosh just before each hit (the last of three, the big one), the leap's take-off and landing,
   // the charge's dash
   if (!atk.ranged) {
     const lp = a.leap;
-    if (lp && atk.n === lp.from) sfx(bank.leap ? "leap" : "jump");
-    if (lp && atk.n === lp.to) sfx(bank.slam ? "slam" : "land");
-    if (a.lunge && atk.n === a.lunge.from) sfx("dash");
+    if (lp && !a.gone && atk.n === lp.from) sfx(bank.leap ? "leap" : "jump");
+    if (lp && !a.gone && atk.n === lp.to) sfx(bank.slam ? "slam" : "land");
+    for (const [n, group] of a.sounds ?? []) if (atk.n === n) { const v = sfx(group); if (a.letGo) breathVoice = v; }   // (v0.12.0)
+    if (a.element === "fire" && atk.n % 6 === 0 && hurting()) { const q = bodyAt(link); if (q) fireLight(q, 1.2, "its fire"); }   // (v0.12.0)
+    if (a.lunge && !a.gone && atk.n === a.lunge.from) sfx("dash");
     if (!lp && !a.lunge) a.hits.forEach(([h0], i) => {
       if (atk!.n === Math.max(1, h0 - 5)) sfx(i === a.hits.length - 1 && a.hits.length > 2 && bank.swingbig ? "swingbig" : "swing");
     });
@@ -3396,7 +4063,9 @@ function attackTick(p: any, link: any): boolean {
     }
     if (atk.n === r.fireAt) fire(p, link);
   }
-  for (const [h0] of a.hits) if (atk.n === h0 - (bladeNow ? SWING_EARLY : 0)) hitKeys.clear();
+  // (v0.12.0: a sweep opens SWING_EARLY frames before its first, and with no blade was cleared again at its first: every
+  // enemy in reach took the hit twice. Once for group 2's; group 1's kept as they are, their damage set by play)
+  for (const [h0] of a.hits) if (atk.n === h0 - (bladeNow || GROUP2.has(form!) ? SWING_EARLY : 0)) hitKeys.clear();
   if (hurting()) swingHits(p, link);
   atkLogFrame();
   if (!atk.ranged && a.freeze && atk.n === a.freeze.at && a.freeze.frames > 0) {   // (v0.10.10)
@@ -3489,6 +4158,7 @@ function stopAttack(early: boolean): boolean {
   pinEnd();
   const pp = puppetInfo();
   if (atk?.a.side && pp) { try { stopAnimation(pp.actor, atk.a.side.slot, { blend: 6 }); } catch (e) { /* */ } }
+  if (copyUsed) copyDrop();   // (v0.13.0: its effects end with it)
   if (carried()) groundTrail.length = 0;   // (v0.9.16: its points are from before the attack carried him away)
   atk = null;
   dropCharge();
@@ -3501,15 +4171,707 @@ function stopAttack(early: boolean): boolean {
   return false;
 }
 
+// ==== v0.13.0 ======================================================================================================
+// ---- the effect copy ----------------------------------------------------------------------------------------------
+// `actors.emitEffect` gives no handle: an effect that loops goes on for as long as the actor it was asked on is there
+// (the Biri's sparks, the Freezard's cold, the Keese's, the Stinger's after their attacks; the Baby Dodongo's digging
+// under the ground). A group 2 form's attack effects are asked on a second, hidden copy of the creature that stands where
+// it stands and plays what it plays; when they should end (`until`, the attack's end, a flinch, going out of sight) the
+// copy is removed, its effects with it, and another is made for the next. Made 6 m under the ground, so the frame it is
+// there before it is hidden shows nothing. The stand-in with no weapon of its own is used, so it hurts nothing
+let copy: { key: string | null; actor: any; gone: boolean; born: number; held: boolean; tries: number } | null = null;
+let trailOn = false, trailStill = 0;
+let copyUsed = false, copyAt = 0, copyAura = 0, copyLogs = 0, copyN = Infinity, copyT = Infinity;
+const copyAsked: { keys: string[]; from: number; by: number; n: number; t: number }[] = [];
+const copyForms = new Map<Form, boolean>();
+function copyWanted(f: Form): boolean {
+  if (!form || !emitFx || !(GROUP2.has(form) || f.fxCopy)) return false;
+  let w = copyForms.get(f);
+  if (w === undefined) { w = !!f.auraCopy || !!f.shock || [...f.attacks, f.zrAttack].some((a) => !!a?.fx?.length); copyForms.set(f, w); }
+  return w;
+}
+// `n`: the attack frame it ends at; `lasts`: or so many frames after it shows (asked from outside an attack, two frames on)
+function copyAsk(keys: string[], n?: number, lasts?: number) {
+  copyAsked.push({ keys, from: lasts !== undefined ? frame + 2 : frame, by: frame + 30, n: n ?? Infinity, t: lasts ?? Infinity });
+}
+function copyMake(f: Form) {
+  const q = placed; if (!q) return;
+  const c = { key: null as string | null, actor: null as any, gone: false, born: 0, held: !f.fxActor, tries: 0 };
+  copy = c;
+  const type = f.fxActor ?? f.puppets[f.puppets.length - 1];
+  const lost = (why: string) => {
+    if (copy === c) { copy = null; copyAt = frame + 120; }
+    if (copyLogs++ < 20) log.warn(`bryblee: form ${form}: no effect copy (${type}): ${why}`);
+  };
+  try {
+    void spawn({ type, position: { x: q.x, y: q.y - 6, z: q.z }, rotation: { yaw } }).then((key: any) => {
+      if (!key) return lost("the game made none");
+      if (c.gone) { remove(key); return; }
+      const a = list({ key, limit: 1 })[0];
+      if (!a) { remove(key); return lost("gone at once"); }
+      c.key = key; c.actor = a.actor; c.born = frame;
+      try { setVisible(a.actor, false); } catch (e) { /* */ }
+      if (!f.fxActor) {
+        cancelOwn();
+        if (showing) { try { play(a.actor, 0, showing, { blend: 0 }); } catch (e) { /* */ } }
+      }
+      if (copyLogs++ < 6) log.info(`bryblee: form ${form}: its effect copy made (${type}, key ${key})`);
+    }).catch((e: any) => lost(String(e)));
+  } catch (e) { lost(String(e)); }
+}
+function copyDrop() {
+  const c = copy;
+  copy = null; copyUsed = false; copyN = Infinity; copyT = Infinity; copyAura = 0; copyAt = frame + 2; trailOn = false;
+  for (let i = copyAsked.length - 1; i >= 0; i--) if (copyAsked[i].from <= frame) copyAsked.splice(i, 1);
+  if (!c) return;
+  c.gone = true;
+  if (c.key) { try { remove(c.key); } catch (e) { /* */ } cancelOwn(); }
+}
+function copyPlay(n: string, blend: number, rate?: number) {
+  if (!copy?.actor || FORMS[form!].fxActor) return;
+  try { play(copy.actor, 0, n, { blend }); if (rate) setAnimRate(copy.actor, 0, rate); else clearAnimRate(copy.actor, { slot: 0 }); } catch (e) { /* */ }
+}
+function copyRate(rate: number) { if (copy?.actor && !FORMS[form!].fxActor) { try { setAnimRate(copy.actor, 0, rate); } catch (e) { /* */ } } }
+function copyTick(p: any, f: Form, speed: number) {
+  if (!copyWanted(f)) return;
+  if (f.auraCopy && atk && !atk.ranged && atk.a.gone && atk.n < atk.a.gone[1]) {   // (vanishing: its glow gone until it is back)
+    if (copy) copyDrop();
+    copyAsked.length = 0; copyAt = frame + 1;
+    return;
+  }
+  if (copyUsed && ((atk && atk.n >= copyN) || frame >= copyT)) copyDrop();
+  if (f.fxCopy && !(atk && !atk.ranged && atk.a.fx?.length)) { if (copy) copyDrop(); copyAsked.length = 0; return; }   // (v0.13.7)
+  if (!copy) { if (frame >= copyAt && (!f.fxCopy || atk!.a.fx!.some((x) => x.at > atk!.n + 3))) copyMake(f); return; }
+  if (!copy.actor || !placed) return;
+  if (!copy.held) {   // (v0.13.2: an actor with no body: the game holds it on the stand-in)
+    if (copy.tries++ < 40) { try { copy.held = !!(actorsNs as any).attach?.(copy.actor, p.actor, { bone: "Root" }); } catch (e) { if (copy.tries === 40) log.warn(`bryblee: form ${form}: its effects cannot be held on it: ${e}`); } }
+    if (!copy.held) return;
+    copy.born = frame;
+  }
+  if (!f.fxActor) { try { setPosition(copy.actor, placed); setRotation(copy.actor, { yaw: drawnYaw, pitch: 0, roll: 0 }); } catch (e) { /* */ } }
+  if (f.trail) {   // (v0.13.2)
+    const moving = speed > 0.3 && !atk;
+    trailStill = moving ? 0 : trailStill + 1;
+    if (moving && !trailOn && frame >= copy.born + 3) { emitKeys(copy.actor, f.trail, `form ${form}: moving`); trailOn = true; copyUsed = true; }
+    else if (trailOn && !atk && trailStill >= 4) { copyDrop(); return; }
+  }
+  if (f.auraCopy && f.aura && frame >= copy.born + 6 && frame >= copyAura) {
+    copyAura = frame + f.aura.every;
+    emitKeys(copy.actor, f.aura.keys, `form ${form}: its aura`);
+  }
+  for (let i = 0; i < copyAsked.length; i++) {
+    const q = copyAsked[i];
+    if (frame < q.from || (frame < copy.born + 3 && frame <= q.by)) continue;
+    copyAsked.splice(i--, 1);
+    if (frame > q.by) { if (copyLogs++ < 20) log.info(`bryblee: form ${form}: its copy was not ready for ${q.keys.join(", ")}`); continue; }
+    emitKeys(copy.actor, q.keys, `form ${form}: on its copy${atk ? `, frame ${atk.n}` : ""}`);
+    copyUsed = true;
+    copyN = q.n; copyT = q.t === Infinity ? Infinity : frame + q.t;
+  }
+}
+let drawnYaw = 0;   // (the way the stand-in is drawn this frame: its facing and any spin)
+
+// ---- what it carries: actors held on its bones ----------------------------------------------------------------------
+// The Poe's lantern (Bryblee_PoeLantern: the model of the real one's Weapon_PoeCantera, which the game equips on the same
+// bone, Weapon_R) and the Torch Slug's flame (Bryblee_SlugFlame: nothing to see, a burning body of the game's own fire
+// rules, as the Dodongo's fire breath is: what the game lets burn catches fire from it). tools/gen_mates.py makes both
+const mates: { g: GameBall; c: NonNullable<Form["mates"]>[number]; bound: boolean; tries: number }[] = [];
+let mateAt = 0, mateLogs = 0;
+const mateSeen = new Set<string>();   // (made before: its effects are loaded, asked for sooner)
+function mateTick(p: any, f: Form) {
+  if (!f.mates || !placed) return;
+  const a = atk && !atk.ranged ? atk.a : undefined;
+  for (const c of f.mates) {
+    const i = mates.findIndex((m) => m.c === c), m = i >= 0 ? mates[i] : null;
+    if (a?.gone && atk!.n >= (c.hideAt ?? a.gone[0]) && atk!.n < a.gone[1]) {
+      if (m) { gameBallDrop(m.g); mates.splice(i, 1); }
+      mateAt = frame + 1;
+      continue;
+    }
+    if (!m) {
+      if (frame < mateAt) continue;
+      const g = gameBallNew({ x: placed.x, y: placed.y - 4, z: placed.z }, c.actor, c.keys);   // (made out of sight, then held)
+      if (g) { g.bound = true; g.emitAt = [mateSeen.has(c.actor) ? 8 : 30]; mateSeen.add(c.actor); mates.push({ g, c, bound: false, tries: 0 }); }
+      mateAt = frame + 5;
+      continue;
+    }
+    if (!m.g.actor) continue;
+    if (!m.bound && m.tries < 20 && frame % 3 === 0) {
+      m.tries++;
+      let why = "refused";
+      try { m.bound = !!(actorsNs as any).attach?.(m.g.actor, p.actor, { bone: c.bone, ...(c.offset ? { offset: c.offset } : {}) }); } catch (e) { why = String(e); }
+      if (m.bound) { if (mateLogs++ < 10) log.info(`bryblee: form ${form}: ${c.actor} held on its ${c.bone}`); }
+      else if (m.tries === 20) log.warn(`bryblee: form ${form}: ${c.actor} could not be held on its ${c.bone}: ${why}`);
+    }
+    gameBallMove(m.g, placed);   // (bound: only its keys, at their frame)
+  }
+}
+function matesDrop() { for (const m of mates) gameBallDrop(m.g); mates.length = 0; }
+
+// ---- fire: what the Torch Slug touches burns --------------------------------------------------------------------------
+// An enemy it walks into, or its blow hits: hurt as it is touched and twice more, 45 frames apart, with Twinrova's fire on
+// it meanwhile (the fire the forms' flames are drawn with). Not an enemy made of fire. What is no enemy burns by the
+// flame it carries (above), a bomb's fuse by actors.light
+// (v0.13.3: the flames are the enemy's own, all over it: Chemical_Fire, which each enemy's effect link has. The game gives
+// no way to put one out, so what burns with it burns until it is dead, the slug gone or not. A boss, or one without the
+// key, burns for a moment with Twinrova's fire on it, as before)
+const burning = new Map<string, { next: number; left: number; power: number; look: GameBall | null; own: boolean; again: number }>();
+const TOUGH = /Boss|IronKnuckle|DarkLink|GerudoThief/;
+const FIREPROOF = /Fire|TorchSlug|FlareDancer|Volvagia|Dodongo|Koume/;
+let burnLogs = 0;
+function burnHold(a: any, power: number) {
+  if (!a?.key || !a.position || burning.has(a.key) || burning.size >= 6 || FIREPROOF.test(`${a.file || ""} ${a.type || ""}`)) return;
+  const own = !TOUGH.test(`${a.file || ""} ${a.type || ""}`) && emitKeys(a.actor, ["Chemical_Fire"], `${a.file || a.type} burning`);
+  const look = own ? null : gameBallNew({ x: a.position.x, y: a.position.y + 0.5, z: a.position.z }, "Bryblee_TwinrovaFire", ["\u9b54\u6cd5\u5f3e"]);
+  burning.set(a.key, { next: frame + 45, left: own ? Infinity : 2, power, look, own, again: frame + 150 });
+  if (burnLogs++ < 20) log.info(`bryblee: form ${form}: ${a.file || a.type} set on fire${own ? ", its own flames: it burns until it is dead" : ""}`);
+}
+function burnOn() {   // (in play, whatever Link is)
+  if (!burning.size) return;
+  const link = linkInfo(); if (!link) return;
+  for (const [key, b] of burning) {
+    const a = list({ key, limit: 1 })[0];
+    if (!a?.position || (a.life ?? 0) <= 0 || (b.left <= 0 && frame >= b.next)) { gameBallDrop(b.look); burning.delete(key); continue; }
+    if (b.look) gameBallMove(b.look, { x: a.position.x, y: a.position.y + 0.5, z: a.position.z });
+    if (b.own && frame >= b.again) { b.again = frame + 150; emitKeys(a.actor, ["Chemical_Fire"], `${a.file || a.type} burning on`); }
+    if (b.left > 0 && frame >= b.next) { b.left--; b.next = frame + 45; a.actor.damage(b.power, link.actor); }
+  }
+}
+function burnTick(link: any, f: Form) {
+  if (!f.burns || goneNow() || frame % 3 !== 0) return;
+  const at = bodyAt(link); if (!at) return;
+  if (frame % 6 === 0) fireLight(at, f.burns.radius + 0.4, "its burning body");
+  touchAll(link, at, { ...f.burns, low: 1, high: 1.6 }, "burned", (a) => burnHold(a, f.burns!.power));
+}
+function burnEnd() { for (const [key, b] of burning) if (!b.own) { gameBallDrop(b.look); burning.delete(key); } }
+// Each enemy its body touches, all round it, hurt once in `every` frames
+let touchLogs = 0;
+function touchAll(link: any, at: V3, r: { radius: number; power: number; every: number; low: number; high: number }, what: string, then?: (a: any) => void) {
+  let n = 0;
+  for (const a of list({ near: { position: at, within: Math.max(r.low, r.high, r.radius) + 0.6 }, nearest: true, limit: 24 })) {
+    if (!isEnemy(a)) continue;
+    const dy = a.position.y - at.y;
+    if (dy < -r.low || dy > r.high || Math.hypot(a.position.x - at.x, a.position.z - at.z) > r.radius + 0.5) continue;
+    if (frame - (ramAt.get(a.key) ?? -1e9) < r.every) continue;
+    ramAt.set(a.key, frame); n++;
+    const ok = a.actor.damage(r.power, link.actor);
+    if (ok) then?.(a);
+    if (touchLogs++ < 30) log.info(`bryblee: form ${form}: ${what} ${a.file || a.type} as it touched it${ok ? "" : " (the game refused the hit)"}`);
+  }
+  return n;
+}
+
+// ---- the spin (Peahat, Leever) ------------------------------------------------------------------------------------------
+// It turns as it moves, whichever way it goes, and through its own attack; still, aiming or going under it turns on to
+// where it faces and stops there. Moving, whatever it touches is hurt
+let whirlYaw = 0;
+function whirlTick(link: any, f: Form, speed: number) {
+  const w = f.whirl;
+  if (!w) { whirlYaw = 0; return; }
+  const moving = speed > 0.3 && !aim && !atk;
+  if (moving || (atk && !atk.ranged && !atk.a.gone && atk.a.hits.length)) whirlYaw = (whirlYaw + w.speed) % 360;
+  else if (whirlYaw) { whirlYaw += w.speed; if (whirlYaw >= 360) whirlYaw = 0; }
+  if (!moving || frame % 2 !== 0) return;
+  const at = bodyAt(link);
+  if (at && touchAll(link, at, w, "its spin hit")) sfx("swing");
+}
+
+// ---- usable for a while ---------------------------------------------------------------------------------------------------
+// `use`: seconds in play in the form; then its Soul rests. Turned back before that, what is left waits, and is whole again
+// once it has been left alone for as long as its rest. The HUD shows the time (restHud.tsx); it flashes in the last three
+const useLeft = new Map<string, { left: number; at: number }>();   // (frames left, when it was last used)
+function useStart(soul: string) {
+  const u = FORMS[soul].use;
+  if (!u) return;
+  const had = useLeft.get(soul);
+  if (!had || Date.now() - had.at >= u.rest * 1000) useLeft.set(soul, { left: u.secs * 60, at: Date.now() });
+  log.info(`bryblee: form ${soul}: ${Math.ceil(useLeft.get(soul)!.left / 60)} s of it`);
+}
+function useTick(soul: string): boolean {
+  const u = useLeft.get(soul);
+  if (!u) return false;
+  u.left--;
+  if (u.left === 180 || u.left === 120 || u.left === 60) flash();
+  if (u.left > 0) return false;
+  useLeft.delete(soul);
+  return true;
+}
+function useEnd(soul: string) { const u = useLeft.get(soul); if (u) u.at = Date.now(); }
+function endResting(ms: number, why: string) {
+  const soul = form!;
+  restUntil.set(soul, Date.now() + ms); restShown.delete(soul); restIcon(soul, true); restSave(true);
+  end(why);
+  restTick();
+}
+
+// ---- the Biri's shock -----------------------------------------------------------------------------------------------------
+// The real one shocks who strikes it with metal (its Counter_Attack). By who struck: the game's hit says whose it was, not
+// what it was made of, so the enemies that fight with metal, by name
+const METAL = /Stalfos|Lizalfos|Dinolfos|IronKnuckle|Moblin|Gerudo|PhantomGanon|DungeonBoss_Ganon(?!dorf)|DarkLink|Weapon_(Sword|Spear|Axe)/;
+let shockLogs = 0;
+function shockBack(e: any) {
+  const s = form ? FORMS[form].shock : undefined, key = e.ownerKey ?? e.sourceKey;
+  if (!s || !key) return;
+  if (e.sourceKey && e.ownerKey && e.sourceKey !== e.ownerKey && /Arrow|Bullet|Ball/.test(e.sourceType || "")) return;   // (a shot)
+  const a = list({ key, limit: 1 })[0], link = linkInfo(), who = `${e.ownerType || ""} ${e.sourceType || ""} ${a?.file || ""}`;
+  if (!a || !link || a.type === "Player") return;
+  if (!METAL.test(who)) { if (shockLogs++ < 20) log.info(`bryblee: form ${form}: hit by ${who.trim()}: no metal, no shock`); return; }
+  if (frame - (ramAt.get(`shock ${key}`) ?? -1e9) < s.frames) return;
+  ramAt.set(`shock ${key}`, frame);
+  const ok = a.actor.damage(s.power, link.actor);
+  iceHold(a, s.frames, true);
+  copyAsk(s.keys, undefined, 45);
+  sfx("swing");
+  if (shockLogs++ < 20) log.info(`bryblee: form ${form}: ${a.file || a.type} shocked by its own metal${ok ? "" : " (the game refused the hit)"}`);
+}
+
+// ---- a breath along the aim ------------------------------------------------------------------------------------------------
+// Each enemy near the line from its mouth the way it aims, wider as it goes, not through a wall; one already frozen only
+// stays so
+function beamHits(at: V3, link: any, b: NonNullable<Attack["beam"]>) {
+  const fw = forward(), d = aim ? aim.dir : { x: fw.x, y: 0, z: fw.z }, o = { x: at.x, y: at.y + b.up, z: at.z }, h = b.length / 2;
+  for (const a of list({ near: { position: { x: o.x + d.x * h, y: o.y + d.y * h, z: o.z + d.z * h }, within: h + b.radius + 1 }, nearest: true, limit: 64 })) {
+    if (!isEnemy(a) || hitKeys.has(a.key)) continue;
+    const q = { x: a.position.x - o.x, y: a.position.y + 0.6 - o.y, z: a.position.z - o.z };
+    const t = Math.max(0, Math.min(b.length, q.x * d.x + q.y * d.y + q.z * d.z));
+    if (Math.hypot(q.x - d.x * t, q.y - d.y * t, q.z - d.z * t) > b.radius + 0.4 + t * 0.06) continue;
+    if (inSight(link, a) === false) continue;
+    hitKeys.add(a.key);
+    const cold = atk?.a.element === "ice", held = cold && frozen.some((z) => z.key === a.key && z.on);
+    if (held || a.actor.damage(b.power, link.actor)) {
+      if (cold) iceHold(a, atk?.a.iceFor ?? ICE_FRAMES);
+      if (!held) log.info(`bryblee: form ${form}: its breath reached ${a.file || a.type}, ${t.toFixed(1)} m off`);
+    }
+  }
+}
+
+// ---- it blows itself up (Baby Dodongo) -------------------------------------------------------------------------------------
+// X: it flashes red, faster and faster, and walks on as it likes (no attacks), with a bomb of the game's own (Item_Bomb, the
+// one Link sets down) under it, hidden and lit. Its blast and what the blast breaks are the game's; it went off 303 frames
+// after it was lit (the run of 2026-12-25). Its fuse burns with a flame of its own, so it is kept 4 m under the ground until
+// BOOM_UP frames, then put in front of the creature (v0.13.1: v0.13.0 stood it there from the start, and laid the creature
+// on its back, its ExplosionSign). Link cannot be hurt from there until the blast is over. When it goes off the form ends
+// and its Soul rests. B before that: turned back, the bomb taken away
+let boom: { key: string | null; actor: any; gone: boolean; n: number; lit: number; heard: boolean; failed: boolean; lived: boolean; up: boolean } | null = null;
+let lastX = false, invAfter = 0;
+const BOOM_UP = 284, BOOM_LAST = 420;   // (frames after it is lit; after the press: it goes off by itself, should the bomb not)
+function boomAt(link: any, up: boolean): V3 | null {
+  const q = bodyAt(link), fw = forward();
+  return q ? { x: q.x + fw.x * 0.55, y: q.y + (up ? 0.25 : -4), z: q.z + fw.z * 0.55 } : null;
+}
+function boomStart(p: any, link: any) {
+  const at = boomAt(link, false);
+  if (!at) return;
+  const mine = { key: null as string | null, actor: null as any, gone: false, n: 0, lit: 0, heard: false, failed: false, lived: false, up: false };
+  boom = mine;
+  queued = false; comboStep = 0;
+  sfx("attack");
+  log.info(`bryblee: form ${form}: X: about to blow up`);
+  const lost = (why: string) => { mine.failed = true; log.warn(`bryblee: form ${form}: no bomb: ${why}: the mod's own blast`); };
+  try {
+    void spawn({ type: "Item_Bomb", position: at }).then((key: any) => {
+      if (!key) return lost("the game made none");
+      if (mine.gone) { remove(key); return; }
+      const a = list({ key, limit: 1 })[0];
+      if (!a) { remove(key); return lost("gone at once"); }
+      mine.key = key; mine.actor = a.actor;
+      try { setVisible(a.actor, false); } catch (e) { /* */ }
+    }).catch((e: any) => lost(String(e)));
+  } catch (e) { lost(String(e)); }
+}
+function boomTick(p: any, link: any): boolean {
+  const B = boom!;
+  B.n++;
+  if (B.actor && !B.lit) {
+    try { if ((actorsNs as any).light?.(B.actor)) B.lit = frame; } catch (e) { /* */ }
+    if (B.lit) log.info(`bryblee: form ${form}: its bomb lit, ${B.n} frames after the press`);
+  }
+  if ((B.lit && frame - B.lit >= BOOM_UP) || (B.failed && B.n >= 190)) B.up = true;
+  const a = B.key ? list({ key: B.key, limit: 1 })[0] : null, at = boomAt(link, B.up);
+  if (a && at) { try { setPosition(B.actor, at); } catch (e) { /* */ } }
+  if (typeof a?.life === "number" && a.life > 0) B.lived = true;   // (its life counts only once it was seen to have one)
+  if (B.n % (B.n < 120 ? 30 : B.n < 210 ? 20 : 13) === 1) flash();
+  const real = !!B.key && !!B.lit && (!a || B.heard || (B.lived && a.life === 0));
+  if (!real && B.n < (B.failed ? 200 : BOOM_LAST)) return true;
+  if (!real) {
+    log.warn(`bryblee: form ${form}: its bomb did not go off (${B.failed ? "none made" : B.lit ? "lit" : "not lit"}): the mod's own blast`);
+    if (B.actor) { emitKeys(B.actor, ["Chemical_Explosion"], `form ${form}: its blast`); if (B.key) leftover.push({ key: B.key, at: frame + 60 }); B.key = null; }
+  } else log.info(`bryblee: form ${form}: it blew up, ${B.n} frames after the press (${frame - B.lit} after it was lit)${B.up ? "" : ", still under the ground"}`);
+  if ((!real || !B.up) && at) for (const e of list({ near: { position: at, within: 3.5 }, nearest: true, limit: 32 })) if (isEnemy(e)) e.actor.damage(4, link.actor);
+  invAfter = frame + 60;
+  const rest = FORMS[form!].bomb!.rest;
+  if (real) B.key = null;   // (the game's to clear away)
+  endResting(rest * 1000, `it blew itself up: ${form} rests ${rest} seconds`);
+  return false;
+}
+function boomDrop() {
+  if (!boom) return;
+  boom.gone = true;
+  if (boom.key) { try { remove(boom.key); } catch (e) { /* */ } }
+  boom = null;
+}
+const leftover: { key: string; at: number }[] = [];
+function leftoverTick() {
+  for (let i = leftover.length - 1; i >= 0; i--) if (frame >= leftover[i].at) { try { remove(leftover[i].key); } catch (e) { /* */ } leftover.splice(i, 1); }
+}
+
+// ---- free flight (Keese, Guay) ---------------------------------------------------------------------------------------------
+// X held it rises, A held it comes down, else it keeps its height; the stick flies it, and its swoop goes from the height
+// it is at. Link's own body goes with it, `lift` metres under it, so where B turns it back is where Link is: over a ledge
+// he drops onto it, unhurt however far. The mod moves him: his buttons and stick are kept from the game, his place set each
+// frame. What is in the way is asked of the game's collision each frame, answered the next: a ball swept ahead at his
+// knees and his head (walls: it slides along them), one over his head as it rises, a ray 60 m down (the ground). No higher
+// than `top` over where it took off, nor more than 80 m out over nothing at all (past the edge of the map).
+// (v0.13.1) It flies all the time, over the ground too (`low`): it follows the ground up and down, goes over what is no
+// higher than its knees by itself, and off a ledge it keeps its height. Before, it walked on the ground as Link and the
+// older crossing of walls took it: it was carried through a stone twice as high as the step it had measured, and changed
+// between walking and flying at every bump
+let air: { x: number; y: number; z: number; vx: number; vy: number; vz: number; base: number; n: number; floor: number | null; water: boolean;
+           none: number; good: { x: number; z: number }; wall: { nx: number; nz: number; f: number } | null; roof: number;
+           low: boolean; step: number; knee: number; head: number; over: number; edge: number } | null = null;
+let softFall = false, softAt = 0, airLogs = 0, airVel = true;
+function airStart(at: V3, v: { x: number; z: number }, why: string, low = false) {
+  const f = FORMS[form!].float!.fly!, k = Math.min(1, f.speed / Math.max(0.01, Math.hypot(v.x, v.z)));
+  air = { x: at.x, y: at.y, z: at.z, vx: v.x * k, vy: 0, vz: v.z * k, base: at.y, n: 0, floor: null, water: false, none: 0,
+          good: { x: at.x, z: at.z }, wall: null, roof: -100, low, step: -100, knee: -100, head: -100, over: -100, edge: -100 };
+  glide = null; vault = null; climbHold = null; wall = null;
+  if (airLogs++ < 20) log.info(`bryblee: form ${form}: flying (${why}) at ${at.y.toFixed(1)} m`);
+}
+function airTick(link: any) {
+  const A = air!, f = FORMS[form!].float!.fly!;
+  floatHeld = true; A.n++;
+  if (carried()) {   // (its swoop places Link: it flies on from where that ends)
+    const L = atk!.lunge as any;
+    if (L?.dive) L.pos.y = L.dive.y0 + diveDrop(L.dive, atk!.n);
+    const g = L && atk!.a.lunge && atk!.n >= atk!.a.lunge.from ? L.pos : atk!.base;
+    if (g) {
+      if (A.floor !== null && g.y < A.floor + 0.02) g.y = Math.min(A.floor + 0.02, g.y + 0.4);   // (over the ground it goes to)
+      A.x = g.x; A.y = g.y; A.z = g.z;
+    }
+    A.vx = A.vy = A.vz = 0;
+    airLook(A, L?.dir);
+    return;
+  }
+  const st = pad.state(), sx = st.left?.x ?? 0, sy = st.left?.y ?? 0, mag = Math.min(1, Math.hypot(sx, sy)), push = mag > 0.2 && !atk;
+  const up = f.rise > 0 && !!st.buttons.x && !st.buttons.a && !atk, down = !!st.buttons.a && !st.buttons.x && !atk;
+  const w = push ? stickWorld(sx, sy) : { x: 0, z: 0 };
+  if (up) A.low = false;
+  if (up || down) A.over = -100;
+  // over something no higher than its knees: up by itself while it is pushed at it, down again once it is past
+  const kneeOnly = push && frame - A.knee < 3 && frame - A.head > 5;
+  if (kneeOnly && !down) { A.over = frame; A.low = false; }
+  // (v0.13.2: only with ground close under it: once over a stone at the rim of a chasm it sank on into the chasm for good)
+  const under = A.floor !== null ? A.y - A.floor : 1e9;
+  const settling = !up && !down && !kneeOnly && (A.over > 0 ? frame - A.over > 8 && under < 3 : f.rise <= 0 && under < 4);
+  A.vx += (w.x * mag * f.speed - A.vx) * 0.12; A.vz += (w.z * mag * f.speed - A.vz) * 0.12;
+  if (Math.hypot(A.vx, A.vz) < 0.05) { A.vx = 0; A.vz = 0; }
+  const capped = A.y >= A.base + f.top, roofed = frame - A.roof < 4;
+  A.vy += ((up && !capped ? f.rise : down ? -(f.rise || 3) : kneeOnly ? 3 : settling ? -2.5 : 0) - A.vy) * (kneeOnly ? 0.4 : 0.15);
+  if (Math.abs(A.vy) < 0.03) A.vy = 0;
+  if (roofed) A.vy = Math.min(A.vy, 0);
+  if (A.wall && frame - A.wall.f <= 3) {   // (into a wall: along it)
+    const into = -(A.vx * A.wall.nx + A.vz * A.wall.nz);
+    if (into > 0) { A.vx += A.wall.nx * into; A.vz += A.wall.nz * into; }
+  }
+  if (A.none > 10) {   // (nothing under it: not far out)
+    const gx = A.good.x - A.x, gz = A.good.z - A.z;
+    if (Math.hypot(gx, gz) > 80 && A.vx * gx + A.vz * gz < 0) { A.vx = 0; A.vz = 0; }
+  }
+  if (A.low && !push && A.vx === 0 && A.vz === 0 && link.position && Math.hypot(link.position.x - A.x, link.position.z - A.z) > 0.02) {
+    A.x = link.position.x; A.z = link.position.z;   // (standing: where the game puts him, through a door or pushed aside)
+  }
+  const y0 = A.y, rim = frame - A.edge < 5;   // (v0.13.2: the ground ends ahead: its height kept from here)
+  if (rim && push) A.low = false;
+  A.x += A.vx / 60; A.y += A.vy / 60; A.z += A.vz / 60;
+  if (A.floor !== null) {
+    const ground = A.floor + 0.02, off = A.y - ground;
+    if (off < 0) { A.y = Math.min(ground, A.y + 0.25); A.vy = Math.max(0, A.vy); }
+    if (!up && !kneeOnly && (A.low || (!rim && A.vy <= 0 && off < 0.3 && A.n > 10))) {
+      if (off > 0.6) A.low = false;                       // (off a ledge: its height kept)
+      else {
+        if (!A.low) { A.low = true; A.over = -100; if (st.buttons.a) aHold = true; if (airLogs++ < 40) log.info(`bryblee: form ${form}: down at ${A.floor.toFixed(1)} m`); }   // (the A that brought it down is not Link's)
+        A.vy = 0; A.y = off > 0 ? Math.max(ground, y0 - 0.12) : A.y;
+        A.base = A.y;
+      }
+    }
+  } else if (A.low && A.none > 2) A.low = false;
+  lastLevel = A.y; floorBelow = A.floor;
+  if (A.low && !push && A.vx === 0 && A.vz === 0 && Math.abs(A.y - (link.position?.y ?? 1e9)) < 0.06) { airLook(A); return; }   // (standing on the ground: the game's)
+  try { setPosition(link.actor, { x: A.x, y: A.y, z: A.z }); } catch (e) { /* */ }
+  // (his fall stopped too, so nothing pulls him down between the frames)
+  if (airVel) { try { (actorsNs as any).setVelocity?.(link.actor, { x: A.vx, y: A.vy, z: A.vz }); } catch (e) { airVel = false; log.info(`bryblee: form ${form}: Link's own speed is not set in flight: ${e}`); } }
+  airLook(A);
+}
+function airLook(A: NonNullable<typeof air>, way?: { x: number; z: number }) {
+  const o = { characters: false, ignore: puppetKey ?? undefined }, dry = { ...o, water: false };
+  const nothing = () => { /* */ };
+  try {
+    void ray({ x: A.x, y: A.y + 1.0, z: A.z }, { x: A.x, y: A.y - 60, z: A.z }, o).then((h: any) => {
+      if (air !== A) return;
+      if (h?.hit && !h.inside) { A.floor = h.position.y; A.water = h.kind === "water"; A.none = 0; A.good = { x: A.x, z: A.z }; }
+      else { A.floor = null; A.none++; }
+    }).catch(nothing);
+    const sp = Math.hypot(A.vx, A.vz), st = pad.state(), sx = st.left?.x ?? 0, sy = st.left?.y ?? 0;
+    // (the way it is pushed, not only the way it goes: against a wall it goes along it)
+    const d = way ?? (Math.hypot(sx, sy) > 0.2 ? stickWorld(sx, sy) : sp > 0.3 ? { x: A.vx / sp, z: A.vz / sp } : null);
+    if (d) void ray({ x: A.x + d.x * 1.7, y: A.y + 1.0, z: A.z + d.z * 1.7 }, { x: A.x + d.x * 1.7, y: A.y - 3, z: A.z + d.z * 1.7 }, dry).then((h: any) => {
+      if (air === A && !h?.hit) A.edge = frame;
+    }).catch(nothing);
+    if (d) for (const up of [0.5, 1.35]) {
+      void sphereCast({ x: A.x, y: A.y + up, z: A.z }, { x: A.x + d.x * 0.8, y: A.y + up, z: A.z + d.z * 0.8 }, 0.33, dry).then((h: any) => {
+        if (air !== A || !h?.hit || (h.normal?.y ?? 0) > 0.6 || (h.distance ?? 0) > 0.45) return;
+        if (up > 1) A.head = frame; else A.knee = frame;
+        const l = Math.hypot(h.normal?.x ?? 0, h.normal?.z ?? 0);
+        A.wall = l > 0.1 && !h.inside ? { nx: h.normal.x / l, nz: h.normal.z / l, f: frame } : { nx: -d.x, nz: -d.z, f: frame };
+      }).catch(nothing);
+    }
+    if (st.buttons.x || A.vy > 0) void sphereCast({ x: A.x, y: A.y + 1.2, z: A.z }, { x: A.x, y: A.y + 2.2, z: A.z }, 0.3, dry).then((h: any) => {
+      if (air === A && h?.hit && (h.distance ?? 0) < 0.5) A.roof = frame;
+    }).catch(nothing);
+  } catch (e) { /* (no rays: no walls) */ }
+}
+// (v0.13.1) Its swoop goes at an enemy, down to it (or up) and back: the one ZL holds, else the nearest within 9 m of it
+// ahead. It is there a little past half way through the swoop, then climbs to where it was by the attack's end. With none it
+// goes straight ahead at its height, as before
+function diveAim(a: Attack) {
+  const A = air!, L = atk!.lunge as any, fw = forward();
+  let m: any = zlTarget ? list({ key: zlTarget, limit: 1 })[0] ?? null : null, best = 1e9;
+  if (m && !isEnemy(m)) m = null;
+  if (!m) for (const e of list({ near: { position: { x: A.x, y: A.y, z: A.z }, within: 15 }, nearest: true, limit: 64 })) {
+    if (!isEnemy(e)) continue;
+    const dx = e.position.x - A.x, dz = e.position.z - A.z, d = Math.hypot(dx, dz), c = d > 0.1 ? (dx * fw.x + dz * fw.z) / d : 1;
+    if (d > 9 || (d > 1 && c < 0.5) || e.position.y - A.y < -12 || e.position.y - A.y > 8) continue;
+    const cost = d * (2 - c);
+    if (cost < best) { best = cost; m = e; }
+  }
+  if (!m?.position) return;
+  const dx = m.position.x - A.x, dz = m.position.z - A.z, d = Math.hypot(dx, dz), l = a.lunge!;
+  if (d > 14) return;
+  if (d > 0.2) { yaw = Math.atan2(dx, dz) * 180 / Math.PI; L.dir = { x: dx / d, z: dz / d }; }
+  const total = a.steps.reduce((n, x) => n + x[1], 0);
+  L.max = d + 1.2;
+  L.dive = { key: m.key, y0: A.y, drop: Math.max(-12, Math.min(8, m.position.y + 0.1 - A.y)), from: Math.max(0, l.from - 10), mid: Math.round(l.from + (l.to - l.from) * 0.55), to: l.to, end: total, d };
+  if (diveLogs++ < 30) log.info(`bryblee: form ${form}: swoops at ${m.file || m.type}, ${d.toFixed(1)} m off and ${(-L.dive.drop).toFixed(1)} m down`);
+}
+let diveLogs = 0;
+const ease01 = (u: number) => { const x = Math.max(0, Math.min(1, u)); return x * x * (3 - 2 * x); };
+function diveDrop(D: any, n: number): number {
+  return D.drop * (n <= D.mid ? ease01((n - D.from) / Math.max(1, D.mid - D.from)) : 1 - ease01((n - D.mid - 6) / Math.max(1, D.end - D.mid - 6)));
+}
+// How far along its way this frame: at its mark by `mid` (followed until then), on past it to the lunge's end
+function diveStep(L: any, n: number): number {
+  const D = L.dive;
+  if (n <= D.mid) {
+    const m = list({ key: D.key, limit: 1 })[0];
+    if (m?.position && isEnemy(m)) {
+      const dx = m.position.x - L.pos.x, dz = m.position.z - L.pos.z, d = Math.hypot(dx, dz);
+      if (d > 0.3) { L.dir = { x: dx / d, z: dz / d }; yaw = Math.atan2(dx, dz) * 180 / Math.PI; }
+      D.drop = Math.max(-12, Math.min(8, m.position.y + 0.1 - D.y0));
+      return Math.min(0.35, d / Math.max(1, D.mid - n + 1));
+    }
+    return Math.min(0.35, Math.max(0, D.d - L.done) / Math.max(1, D.mid - n + 1));
+  }
+  return 1.2 / Math.max(1, D.to - D.mid);
+}
+// Turned back in the air: no harm from the fall, however far
+function softFallTick() {
+  const l = linkInfo();
+  try { resetAirPeak(); } catch (e) { /* */ }
+  if (!l || (l.onGround !== false && frame - softAt > 5) || frame - softAt > 1200) softFall = false;
+}
+
+// ==== v0.13.1 ======================================================================================================
+// ---- water ----------------------------------------------------------------------------------------------------------------
+// Only the Stinger and the Biri are at home in it (`water: "own"`). A flier, and a creature of fire (`water: "touch"`), is
+// turned back to Link as soon as it touches any; the others where it is deep enough that Link swims. How deep it is where he
+// stands is asked every third frame: a ray from over his head down, which stops at a water's surface
+let depth = 0, wetFor = 0;
+const SWIM = 0.85;   // (metres over his feet: from there on he swims, a child or grown)
+const swimming = () => !!form && FORMS[form].water === "own" && depth >= SWIM;
+function waterTick(link: any, f: Form): boolean {
+  if (!link.position || goneNow()) return false;
+  const at = air ?? link.position;
+  if (frame % 3 === 0) {
+    const y = at.y, mine = form;
+    try {
+      void ray({ x: at.x, y: y + 1.7, z: at.z }, { x: at.x, y: y - 0.4, z: at.z }, { characters: false, ignore: puppetKey ?? undefined }).then((h: any) => {
+        if (form !== mine) return;
+        depth = h?.hit && h.kind === "water" ? Math.max(0.01, h.position.y - y) : 0;
+      }).catch(() => { /* */ });
+    } catch (e) { /* */ }
+  }
+  if (f.water === "own" || vault || atk?.lunge) { wetFor = 0; return false; }
+  const wet = air ? depth > 0 && air.water && air.y - (air.floor ?? -1e9) < 0.2 : f.float || f.water === "touch" ? depth > 0.12 : depth >= SWIM;
+  wetFor = wet ? wetFor + 1 : 0;
+  if (wetFor < 6) return false;   // (two answers alike)
+  end(`${form} in the water${depth > 0.02 ? ` (${depth.toFixed(1)} m deep)` : ""}`);
+  return true;
+}
+
+// ---- the wings' beat (Keese, Guay) --------------------------------------------------------------------------------------------
+// v0.13.0 played a flier's beat by the metres it went, two or three times as often as its wings came down. Its outer wing
+// bone against its shoulder, read from its pose every other frame: the sound as it passes its middle on the way down
+let beat: { key: string; idx: number[]; mid: number; dev: number; last: number; at: number } | null = null;
+function wingBeat(p: any) {
+  if (frame % 2 !== 0 || !puppetKey) return;
+  let bones: any[] | null = null;
+  try { bones = pose(p.actor); } catch (e) { return; }
+  if (!bones?.length) return;
+  if (!beat || beat.key !== puppetKey) {
+    const i = bones.findIndex((b: any) => b.name === "Arm_2_L"), idx: number[] = [];
+    if (i < 0) return;
+    for (let j = i; j >= 0 && idx.length < 32; j = bones[j].parent) idx.unshift(j);
+    beat = { key: puppetKey, idx, mid: NaN, dev: 0, last: 0, at: frame };
+  }
+  let M = xf(rot3(0, 0, 0), { x: 0, y: 0, z: 0 }), prev = 0;
+  for (const j of beat.idx) {
+    const b = bones[j];
+    if (!b?.rotation || !b?.translation) return;
+    prev = M[7];
+    M = xmul(M, xf(rot3(b.rotation.yaw, b.rotation.pitch, b.rotation.roll), b.translation, b.scale));
+  }
+  const y = M[7] - prev;
+  if (Number.isNaN(beat.mid)) { beat.mid = y; beat.last = y; return; }
+  beat.mid += (y - beat.mid) * 0.06; beat.dev += (Math.abs(y - beat.mid) - beat.dev) * 0.06;
+  if (beat.last >= beat.mid && y < beat.mid && beat.dev > 0.008 && frame - beat.at >= 12) { beat.at = frame; sfx("step", { volume: 0.8 }); }
+  beat.last = y;
+}
+
+// ---- the Peahat's larvae ------------------------------------------------------------------------------------------------------
+// Three at a time, let go together: each after an enemy of its own (the nearest in sight of Link, shared when there are
+// fewer), hurting it as it touches it, away and at it again, for `secs` seconds; with none it circles the Peahat
+const bitten = new Map<string, number>();   // (each enemy, when a larva last bit it)
+const larvae: { spin: number; dressed: boolean; g: GameBall; pos: V3; vel: V3; until: number; mark: string | null; away: number; i: number }[] = [];
+let swarmLogs = 0;
+function swarmShoot(link: any, s: NonNullable<Attack["swarm"]>) {
+  const at = placed ?? link.position;
+  if (!at) return;
+  for (let i = 0; i < s.count; i++) {
+    const a = (yaw + (i - (s.count - 1) / 2) * 50) * Math.PI / 180, d = { x: Math.sin(a), z: Math.cos(a) };
+    const pos = { x: at.x + d.x * 1.8, y: at.y + 1.4, z: at.z + d.z * 1.8 };
+    const g = gameBallNew(pos, s.actor);
+    if (!g) continue;
+    g.state = s.state; g.face = a * 180 / Math.PI;
+    larvae.push({ spin: 0, dressed: false, g, pos, vel: { x: d.x * s.speed, y: 1.5, z: d.z * s.speed }, until: frame + s.secs * 60, mark: null, away: frame + 20, i });
+  }
+  log.info(`bryblee: form ${form}: ${larvae.length} larvae let go, for ${s.secs} seconds`);
+}
+function swarmTick(link: any) {
+  const s = form ? FORMS[form].zrAttack?.swarm : undefined, home = placed ?? link.position;
+  if (!s || !home) { swarmDrop(); return; }
+  for (let i = larvae.length - 1; i >= 0; i--) {
+    const v = larvae[i];
+    if (frame >= v.until) { gameBallDrop(v.g); larvae.splice(i, 1); if (!larvae.length) log.info(`bryblee: form ${form}: its larvae gone: ready again`); continue; }
+    let m: any = v.mark ? list({ key: v.mark, limit: 1 })[0] ?? null : null;
+    if (m && (!isEnemy(m) || Math.hypot(m.position.x - link.position.x, m.position.z - link.position.z) > s.seek + 6)) m = null;
+    if (!m) {
+      v.mark = null;
+      if ((frame + v.i * 5) % 15 === 0) {
+        const near = list({ near: { position: link.position, within: s.seek }, nearest: true, limit: 48 }).filter((e: any) => isEnemy(e) && inSight(link, e) !== false);
+        m = near.find((e: any) => !larvae.some((o) => o !== v && o.mark === e.key)) ?? near[0] ?? null;
+        v.mark = m?.key ?? null;
+        if (m && swarmLogs++ < 30) log.info(`bryblee: form ${form}: larva ${v.i + 1} after ${m.file || m.type}`);
+      }
+    }
+    // the way it wants: at its mark's body; off it for a moment after a bite; or round the Peahat
+    const t = frame / 40 + v.i * 2.1;
+    const to = m ? { x: m.position.x, y: m.position.y + 0.6, z: m.position.z } : { x: home.x + Math.sin(t) * 3.2, y: home.y + 1.5 + Math.sin(t * 1.7) * 0.4, z: home.z + Math.cos(t) * 3.2 };
+    let dx = to.x - v.pos.x, dy = to.y - v.pos.y, dz = to.z - v.pos.z;
+    const d = Math.hypot(dx, dy, dz);
+    if (m && frame < v.away) { dx = v.vel.x; dz = v.vel.z; dy = 2.5; }
+    const rush = !!m && frame >= v.away && d < 3;   // (v0.13.2: the last of the way at a dash, spinning faster)
+    const l = Math.max(0.01, Math.hypot(dx, dy, dz)), k = Math.min(1, m ? 1 : d / 1.5) * s.speed * (rush ? 1.6 : 1);
+    v.vel.x += (dx / l * k - v.vel.x) * 0.09; v.vel.y += (dy / l * k - v.vel.y) * 0.09; v.vel.z += (dz / l * k - v.vel.z) * 0.09;
+    v.pos = { x: v.pos.x + v.vel.x / 60, y: v.pos.y + v.vel.y / 60, z: v.pos.z + v.vel.z / 60 };
+    // (v0.13.2: one bite on an enemy in 32 frames, whichever larva's: an enemy just hurt takes none, and three at once
+    // counted as one)
+    if (m && frame >= v.away && d < 1.1 && frame - (bitten.get(m.key) ?? -999) >= 32) {
+      bitten.set(m.key, frame);
+      if (v.g.actor) emitKeys(v.g.actor, ["\u5e7c\u751f\u30d4\u30fc\u30cf\u30c3\u30c8\u306b\u30d2\u30c3\u30c8"], `form ${form}: a larva's hit`);
+      const ok = m.actor.damage(s.power, link.actor);
+      v.away = frame + s.every;
+      sfx("swing", {}, v.pos);
+      if (swarmLogs++ < 30) log.info(`bryblee: form ${form}: larva ${v.i + 1} hit ${m.file || m.type}${ok ? "" : " (the game refused the hit)"}`);
+    }
+    gameBallMove(v.g, v.pos);
+    // (v0.13.2: it spins, as the Peahat does, its roots with it on their own slot, Leaf)
+    v.spin = (v.spin + (rush ? 30 : 16)) % 360;
+    if (v.g.actor && !v.dressed) { v.dressed = true; try { play(v.g.actor, 1, "RootsRotate", { blend: 0 }); } catch (e) { log.warn(`bryblee: a larva's roots: ${e}`); } }
+    if (v.g.actor) { try { setRotation(v.g.actor, { yaw: v.spin, pitch: 0, roll: 0 }); } catch (e) { /* */ } }
+  }
+}
+function swarmDrop() { for (const v of larvae) gameBallDrop(v.g); larvae.length = 0; }
+
+// ==== v0.13.2 ======================================================================================================
+// ---- held by a ReDead or a Gibdo ------------------------------------------------------------------------------------------
+// Their gaze holds Link still (his state Paralysis) and then they climb on him: all of it is done to Link, whom the form
+// hides, so its effects showed on the creature. Now either turns him back, at once and with no rest for the Soul
+// (v0.13.3: their hold's damage names nobody ("took 2 from ?"), so v0.13.2 missed it. Read from them now: Attack_Loop is a
+// ReDead or a Gibdo on his back, Attack_Start its reach for him; and Link's own states while he is held)
+const SEIZED = /^(Paralysis|Grab|GrabEd|Eaten)$/, BINDERS = /ReDead|Gibdo/;
+function holder(link: any, how: RegExp): any {
+  if (!link?.position) return null;
+  for (const a of list({ near: { position: link.position, within: 2.5 }, nearest: true, limit: 16 })) {
+    if (!BINDERS.test(`${a.file || ""} ${a.type || ""}`) || (a.life ?? 1) <= 0) continue;
+    try { if (how.test(animation(a.actor)?.[0]?.name ?? "")) return a; } catch (e) { /* */ }
+  }
+  return null;
+}
+let bound = false;
+function linkState(link: any): string { try { return animation(link.actor)?.[0]?.name ?? ""; } catch (e) { return ""; } }
+function seized(link: any): boolean {
+  const state = linkState(link), held = SEIZED.test(state), by = held || bound || frame % 2 !== 0 ? null : holder(link, /^Attack_Loop$/);
+  if (!held && !bound && !by) return false;
+  bound = false;
+  end(held ? `held: Link's state ${state}` : `seized by ${by ? by.file || by.type : "a ReDead"}`);
+  return true;
+}
+// ---- moved by the game ----------------------------------------------------------------------------------------------------
+// Put back on his feet after a fall, or through a door, Link is somewhere else at once: what the mod carries him by starts
+// again from there. (In flight v0.13.1 put him back over the chasm he had just been brought up from, again and again)
+function movedByGame(link: any) {
+  const at = link.position, was = air ?? glide;
+  if (!at || !was || vault || Math.hypot(at.x - was.x, at.y - was.y, at.z - was.z) < 5) return;
+  log.info(`bryblee: form ${form}: the game moved Link ${Math.hypot(at.x - was.x, at.y - was.y, at.z - was.z).toFixed(1)} m: on from there`);
+  if (atk) stopAttack(false);
+  air = null; glide = null; lastAt = null; lastLevel = null; wasCarried = false; climbHold = null; wall = null; groundTrail.length = 0;
+}
+// ---- a fall without an end ---------------------------------------------------------------------------------------------------
+// The game takes Link for fallen where its map of the playable space (its voxels) has none within 8 metres of him, level:
+// out over a chasm, whatever his height. A flier was brought back from there each time, unless it kept to the way of a
+// bridge. patches/Player/long-flight.json switches that search off for Link (IsSearchAroundVoxel). (v0.13.2 took
+// InvalidFallTime for it: that is 4 frames of grace at a ledge, not seconds; it is the game's own again.) A pit's own
+// boxes still bring him back; a fall with none is caught here: falling fast for 4.5 seconds, Link (or a creature that
+// cannot fly) is put where he last stood
+let stood: V3 | null = null, falling = 0;
+function fallTick() {
+  if (frame % 5 !== 0) return;
+  const link = linkInfo();
+  if (!link?.position) return;
+  if (link.onGround) { falling = 0; if (frame % 30 === 0) stood = { ...link.position }; return; }
+  // (a creature that flies is never brought back; one that sinks slowly, after 15 seconds of it)
+  if (air || vault || (!glide && (link.velocity?.y ?? 0) > -6)) { falling = 0; return; }
+  falling += 5;
+  if (falling < (glide ? 900 : 270) || !stood) return;
+  falling = 0; softFall = true; softAt = frame;
+  log.info(`bryblee: Link has fallen without an end: back to where he stood`);
+  try { setPosition(link.actor, { x: stood.x, y: stood.y + 0.1, z: stood.z }); } catch (e) { log.warn(`bryblee: Link could not be put back: ${e}`); }
+}
+
 // ---- once a frame, in play ----------------------------------------------------------------------------------------
 // `maskWorn`: the Bryblee mask is on; `chosen`: the Soul chosen in Quick Select, or null.
 export function tick(maskWorn: boolean, chosen: string | null) {
   frame++;
+  if (leftover.length) leftoverTick();   // (v0.13.0)
+  fallTick();   // (v0.13.2)
+  burnOn();   // (v0.13.3)
+  if (loose) looseTick();   // (v0.13.8)
   const b0 = pad.state().buttons;
   const b = form && FORMS[form]?.noZL ? { ...b0, zl: false } : b0;   // (v0.10.22: ZL not the form's)
   if (form && FORMS[form].moveRateZL !== undefined && !!b.zl !== zlNow) { zlNow = !!b.zl; if (!atk) formSpeed(); }   // (v0.10.24)
   const zr = b.zr && !lastZR, yPress = b.y && !lastY, bPress = b.b && !lastB;
   lastZR = b.zr; lastY = b.y; lastB = b.b;
+  const xPress = !!b.x && !lastX; lastX = !!b.x;   // (v0.13.0)
   zrDown = !!b.zr; zlDown = !!b.zl;
   const aPress = b.a && !lastA;
   lastA = b.a;
@@ -3519,6 +4881,8 @@ export function tick(maskWorn: boolean, chosen: string | null) {
 
   if (!form) {
     mpWatchTick();   // (v0.10.41)
+    if (softFall) softFallTick();   // (v0.13.0)
+    if (invOn && frame >= invAfter) invincibleEnd();   // (v0.13.0: its own blast over)
     if (zr && maskWorn && chosen && FORMS[chosen]) void start(chosen);
     return;
   }
@@ -3533,13 +4897,10 @@ export function tick(maskWorn: boolean, chosen: string | null) {
   // camera finds Link; two hearts taken as the form: turned back, the Soul resting)
   const lifeNow = flags.get("PlayerStatus.Life");
   if (typeof lifeNow === "number" && lifeNow <= 0) return end("Link fell");
-  if (wornOut) {
-    const soul = form;
-    restUntil.set(soul, Date.now() + REST_MS); restShown.delete(soul); restIcon(soul, true); restSave(true);
-    end(`two hearts taken: ${soul} rests five minutes`);
-    restTick();
-    return;
-  }
+  if (wornOut) return endResting(REST_MS, `two hearts taken: ${form} rests five minutes`);
+  if (FORMS[form].use && useTick(form)) return endResting(FORMS[form].use!.rest * 1000, `${form}'s time is up: it rests ${FORMS[form].use!.rest / 60} minutes`);   // (v0.13.0)
+
+  if (shot?.hit) { const core = coreAhead(shot); if (core) return looseStart(core); }   // (v0.13.8)
 
   const p = puppetInfo();
   const link = linkInfo();
@@ -3579,8 +4940,14 @@ export function tick(maskWorn: boolean, chosen: string | null) {
   }
 
   // the way it faces: what Link targets while ZL is held (he faces it), else the way he moves, kept while he stands
-  const v = link.velocity, speed = v ? Math.hypot(v.x, v.z) : 0;
+  if (seized(link)) return;   // (v0.13.2)
+  movedByGame(link);   // (v0.13.2)
+  if (waterTick(link, FORMS[form])) return;   // (v0.13.1)
+  if (FORMS[form].float?.fly && !air && !atk && link.position)   // (v0.13.1: it flies all the time, over the ground too)
+    airStart({ ...link.position }, { x: link.velocity?.x ?? 0, z: link.velocity?.z ?? 0 }, "from the start", link.onGround !== false);
+  const v = air ? { x: air.vx, y: air.vy, z: air.vz } : link.velocity, speed = v && !(glide && GROUP2.has(form)) ? Math.hypot(v.x, v.z) : 0;   // (v0.13.0: in free flight, the mod's own)
   const before = yaw;
+  const sinking = !!glide && GROUP2.has(form);   // (v0.13.2: it cannot steer as it sinks, so it does not turn)
   if (form && FORMS[form].tank && !atk && !b.zl) {   // (v0.10.30: the stick turns it; right turns it right)
     const sx = pad.state().left?.x ?? 0;
     if (Math.abs(sx) > 0.2) yaw -= sx * FORMS[form].tank!.turn;
@@ -3603,11 +4970,18 @@ export function tick(maskWorn: boolean, chosen: string | null) {
     // (v0.10.29: a flier's facing held 30 frames after its attack: its lunge left Link drifting, and it turned to his drift)
     if (v && speed > 0.3 && !atk && !hop && frame - lastHopEnd > 10 && !(FORMS[form!]?.float && frame - lastAttackEnd < 30)) yaw = Math.atan2(v.x, v.z) * 180 / Math.PI;   // (and through a hop: it hops sideways or back)   // (kept through an attack: a lunge's moves turned it)
   }
+  if (sinking) yaw = before;   // (v0.13.2)
   wallWatch(link);
   grabWatch(link);
   // a climb undone (not in a carried attack, which places Link itself): the fallback, if one begins all the same
   const vaulting = vaultTick(link);   // (v0.10.32)
-  if (!vaulting && !carried() && link.position) {
+  if (air) {   // (v0.13.0: a ledge or a wall Link would take hold of as he passes: let go at once)
+    let now: string | null = null;
+    try { now = animation(link.actor)?.[0]?.name ?? null; } catch (e) { /* */ }
+    if (now && CLIMB.test(now) && frame - letGoAt > 16) letGoAt = frame;
+    climbHold = null;
+  }
+  if (!vaulting && !carried() && !air && link.position && !(FORMS[form].water === "own" && depth > 0.3)) {   // (v0.13.1: out of the water he climbs)
     let now: string | null = null;
     try { now = animation(link.actor)?.[0]?.name ?? null; } catch (e) { /* */ }
     if (now && CLIMB.test(now) && FORMS[form].float && !atk) vaultTry(link, forward(), 0.6);   // (v0.10.32: a flier goes over)
@@ -3650,7 +5024,7 @@ export function tick(maskWorn: boolean, chosen: string | null) {
     try { setPosition(link.actor, drop > 0 ? { x: body.x, y: body.y - drop, z: body.z } : body); } catch (e) { /* */ }
     carryUntil = frame + 30;
   }
-  if (frame <= carryUntil || floatHeld || climbHold) { try { resetAirPeak(); } catch (e) { /* */ } }   // (no fall damage from a carry's or float's height)
+  if (frame <= carryUntil || floatHeld || climbHold || air) { try { resetAirPeak(); } catch (e) { /* */ } }   // (no fall damage from a carry's or float's height)
   if (body) {
     const lift = !carried() ? FORMS[form].float?.lift ?? 0 : 0;   // (a flier drawn floating; a carried attack sets its own height)
     placedLift = lift;
@@ -3662,16 +5036,21 @@ export function tick(maskWorn: boolean, chosen: string | null) {
   const sp = atk && !atk.ranged ? atk.a.spin : undefined;
   if (sp && atk!.n >= sp.from) { const u = Math.min(1, (atk!.n - sp.from) / Math.max(1, sp.to - sp.from)); spinOff = sp.degrees * (u * u * (3 - 2 * u)); }
   spinNow = spinOff;
-  setRotation(p.actor, { yaw: yaw + spinOff + (FORMS[form].yawOffset ?? 0), pitch: 0, roll: 0 });
+  whirlTick(link, FORMS[form], speed);   // (v0.13.0)
+  drawnYaw = yaw + spinOff + whirlYaw + (FORMS[form].yawOffset ?? 0);
+  setRotation(p.actor, { yaw: drawnYaw, pitch: 0, roll: 0 });
+  copyTick(p, FORMS[form], speed); mateTick(p, FORMS[form]); burnTick(link, FORMS[form]);   // (v0.13.0)
   if (FORMS[form].float) naviFloatTick(link, placedLift);   // (v0.10.5: Navi up with a flier)
   invincibleTick();   // (v0.10.8: a flier high up cannot be hit)
+  goneTick(p); auraTick(p, FORMS[form]);   // (v0.12.0)
+  if (touched.size) touchedTick(link);     // (v0.12.0)
   bladePrev = bladeNow; bladeNow = bladeWorld(p); tipSpeed = tipSpeedNow(); if (tipSpeed >= SWING_SPEED) tipHot = frame;
   hitAreaTick(p);
 
   const f = FORMS[form];
   viewTick();
   if (frame % 30 === 0) linkSounds(true);   // (the setting changed while transformed)
-  const grounded = link.onGround !== false;
+  const grounded = !!air || link.onGround !== false || swimming();   // (v0.13.0: free flight is no fall)
   const airBefore = airFrames;
   airFrames = grounded ? 0 : airFrames + 1;
   // (its jump and landing: Link's own, as he leaves the ground going up and comes down after a while; not a form that
@@ -3683,8 +5062,11 @@ export function tick(maskWorn: boolean, chosen: string | null) {
   const rising = !grounded && (v?.y ?? 0) > 1.5;   // (X: Link's own jump, seen as he leaves the ground going up)
   guardFrames = b.zl && speed < 0.3 ? guardFrames + 1 : 0;
   flyShot(link);
+  if (larvae.length) swarmTick(link);   // (v0.13.1)
   lingerTick();
 
+  if (xPress && f.bomb && !atk && !boom && grounded) boomStart(p, link);   // (v0.13.0)
+  if (boom && !boomTick(p, link)) return;   // (v0.13.1: it walks on meanwhile)
   // Link hit: the creature's flinch (any melee attack under way stops), and its red flash, a frame at a time
   if (hurtPending) {
     hurtPending = false;
@@ -3713,7 +5095,7 @@ export function tick(maskWorn: boolean, chosen: string | null) {
     if (why) { aLogs++; log.info(`bryblee: form ${form}: ${why}`); }
   }
   if (aPress && b.zl && f.hops && !leapStick(pad.state()) && !atk) hopArmed = frame + 10;   // (Link's side hop or back flip)
-  if (aPress && (b.zl || f.tank) && li >= 0 && (f.tank ? (pad.state().left?.y ?? 0) > 0.5 : leapStick(pad.state()))) {
+  if (!boom && aPress && (b.zl || f.tank) && li >= 0 && (f.tank ? (pad.state().left?.y ?? 0) > 0.5 : leapStick(pad.state()))) {
     aHold = true;
     if (!atk) {
       attackIndex = li + 1; comboStep = 1;
@@ -3728,14 +5110,14 @@ export function tick(maskWorn: boolean, chosen: string | null) {
     leapQueued = false;
     if (li >= 0) { attackIndex = li + 1; comboStep = 1; beginAttack(p, attacksOf(f)[li], false); }
   }
-  if (!atk) {
+  if (!atk && !boom) {
     if (yPress && attacksOf(f).length && !f.tank) {
       const list = attacksOf(f);
       attackIndex = 0;   // (a press with no attack under way starts the combo from its first attack, as Link's CutS1)
       comboStep = 1;
       beginAttack(p, list[attackIndex++], false);
     }
-    else if (zr && f.zrAttack && mpHas(f.zrAttack.mp)) {   // (v0.10.19: a breath; v0.10.41: its magic)
+    else if (zr && f.zrAttack && !(f.zrAttack.swarm && larvae.length) && !(f.zrAttack.gone && swimming()) && mpHas(f.zrAttack.mp)) {   // (v0.13.1: one swarm at a time; no digging in deep water)   // (v0.10.19: a breath; v0.10.41: its magic)
       comboStep = 0;
       mpSpend(f.zrAttack.mp, "its breath");
       beginAttack(p, f.zrAttack, false);
@@ -3779,6 +5161,7 @@ export function tick(maskWorn: boolean, chosen: string | null) {
     let turn = Math.abs(((yaw - before + 540) % 360) - 180);
     want = turn > 25 ? "turn" : "idle";
   } else want = speed < 3 || Math.abs(moveRel) > 60 ? "walk" : "run";   // (v0.10.17: back or sideways, its walk's blend)
+  if (air && want === "run" && Math.abs(air.vy) > 1) want = "walk";   // (v0.13.0: up and down it beats its wings)
   if (want === "turn" && role === "idle") want = "idle";   // (a turn on the spot: the idle stays, the creature turns)
   if (want !== role) { showRole(p, want); dirSector = "F"; dirWant = "F"; }
   else if ((want === "walk" || want === "run") && dirTick(p, f)) { /* (v0.10.20: its walk that way) */ }
@@ -3812,7 +5195,8 @@ export function tick(maskWorn: boolean, chosen: string | null) {
   pickupTick(link, f);   // (v0.10.20)   // (v0.10.1: the Moblin's charge into what it faces)
   // its footsteps, by the distance it walks (with its rattle now and then)
   const stride = STRIDE[form];
-  if (stride && grounded && (want === "walk" || want === "run" || want === "track")) {
+  if (f.float?.fly?.rise) wingBeat(p);   // (v0.13.1: a beat's sound as its wings come down)
+  else if (stride && grounded && (want === "walk" || want === "run" || want === "track")) {
     stepDist += Math.max(speed, want === "track" ? 1.5 : 0) / 60;
     const running = want === "run";
     if (stepDist >= (running ? stride.run : stride.walk)) {
@@ -3837,8 +5221,13 @@ export function tick(maskWorn: boolean, chosen: string | null) {
     // (v0.10.19: its walk or run clip itself paced to Link's speed over that clip's own speed, so its feet keep up with
     // the ground (the thief's and the Dodongo's slid); the graph's own pace variable then left at 1)
     const nat = !f.float && !f.moveCycle?.length ? (showing === f.roles.run[0] && showing !== f.roles.walk[0] ? f.runSpeed : f.walkSpeed) : undefined;
-    if (nat) {
-      const pr = Math.min(2.5, Math.max(0.4, (speed / nat) * (f.paceScale ?? 1)));
+    if (f.flap) {   // (v0.13.0: its fins as fast as it goes)
+      const pr = Math.min(f.flap.max, Math.max(f.flap.min, speed * f.flap.per));
+      try { setAnimRate(p.actor, 0, pr); } catch (e) { /* */ }
+      if (paceLogs++ < 12 && frame % 60 === 0) log.info(`bryblee: form ${form}: ${showing} paced ${pr.toFixed(2)}x (${speed.toFixed(1)} m/s)`);
+    }
+    else if (nat) {
+      const pr = Math.min(f.paceMax ?? 2.5, Math.max(0.4, (speed / nat) * (f.paceScale ?? 1)));
       try { setAnimRate(p.actor, 0, pr); } catch (e) { /* */ }
       for (const sl of f.bodySlots ?? []) { try { setAnimRate(p.actor, sl, pr); } catch (e) { /* */ } }   // (v0.10.24: Ganon's legs with his body)
       setAnimVar(p.actor, "MoveSpeedRate", 1);
@@ -3863,11 +5252,12 @@ const TRACK_SIGN = 1;
 // (v0.10.21) A flame: Twinrova's fire ball's look (Bryblee_TwinrovaFire, 魔法弾: the fire that has shown in the game) made
 // every `every` frames from `from` to `to`, each further ahead than the last (from `near` to `far` metres, again and
 // again), `up` from its feet, kept 24 frames: a stream from its mouth
-function flameJet(from: number, to: number, every: number, near: number, far: number, up: number): SpawnAt[] {
+// (v0.12.0) `actor`: another shot's look in its place (Twinrova's ice ball's: the Freezard's breath)
+function flameJet(from: number, to: number, every: number, near: number, far: number, up: number, actor = "Bryblee_TwinrovaFire"): SpawnAt[] {
   const out: SpawnAt[] = [];
   const steps = Math.max(2, Math.round((far - near) / 0.7) + 1);
   for (let t = from, i = 0; t <= to; t += every, i++)
-    out.push({ at: t, actor: "Bryblee_TwinrovaFire", keys: ["\u9b54\u6cd5\u5f3e"], linger: 24, emitAt: [3, 12],
+    out.push({ at: t, actor, keys: ["\u9b54\u6cd5\u5f3e"], linger: 24, emitAt: [3, 12],
                ahead: near + (i % steps) * (far - near) / (steps - 1), up });
   return out;
 }

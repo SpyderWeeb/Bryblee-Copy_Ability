@@ -44,6 +44,8 @@ Use `<Id>` for the Soul (e.g. `Moblin`) and `<Actor>` for the real enemy's actor
    - Its pack `Pack/Actor/<Actor>.pack.zs`: the ActorParam components and their `$parent` chain, ModelInfo,
      GameParameterTable (AttackParam, BSA/MovementParam `WalkSpeed`/`RunSpeed`, any `<Creature>Param` such as `LizalfosParam`).
    - Its animation graph `AS/<...>.root.asb`: the state (node) names Longshot's `play` takes, and which clips each plays.
+     **`tools/graph.py <game romfs> <Actor>`** (v0.12.0) prints every state's clips, their lengths and their hit frames.
+   - Its heights: `tools/poses.py <game romfs> <Actor> [clips]`; its effect-link keys: `tools/keys.py <game romfs> <user>`.
    - Clip lengths: `Enemy_<creature>_Animation.anim.bfres`.
    - Hit frames: `AnimationEvent/AsNode/<graph>.baev`, the `AtCollision` events.
    - Weapon shape: `Phive/ShapeParam/<Actor>_Atk_*` and the bone its `RigidBodyControllerSensorParam` names.
@@ -297,15 +299,21 @@ mask decides what Quick Select shows. Everything below is shared code; a new Sou
 at the end of this section.
 
 **Drops** (`src/drops.ts`):
+- **Owning a Soul is `IsGet.<item>`** (`hasSoul`), never `items.held`: the count comes back when a save is loaded (v0.11.4).
+  Give one only through `giveSoul`.
 - When a creature in `DROPS` dies (matched by its actor file) and Link does not hold that Soul's usable item, the mod
-  spawns the Soul pickup `Obj_Soul_<Id>` where it fell, 20 frames later. The game's own 3.0 drop tables never fired in
-  Longshot 4.1. A drop of a Soul Link already has (or of a Soul with no form yet) is despawned as it appears
+  spawns the Soul pickup `Obj_Soul_<Id>` where it fell, 20 frames later. The 3.0 drop tables in the creatures' packs fired
+  too (v0.11.4: put back to the game's own; never add a Soul to a creature's drop table). A drop of a Soul Link already has (or of a Soul with no form yet) is despawned as it appears
   (`actors.despawn`, permission `actors.remove`).
-- A boss whose drop has no Soul is listed in `BOSS_SOULS`. Its Soul is owed at its death, placed before Link once he is
-  back in play, and placed again until he picks it up. What is owed is kept with the save (`storage.save`, key `soulsOwed`).
+- A boss is listed in `BOSS_SOULS` and leaves none to find (v0.11.2): its Soul is owed at its death and put on Link as
+  its bottle once he is back in play (`giveOwed`, v0.11.5), so it needs a pickup too (`tools/soul_pickups.py`). What is owed is kept with the save
+  (`storage.save`, key `soulsOwed`). Ganondorf's and Ganon's are owed by the Great Fairy's gift of halved damage
+  (`FAIRY_FLAG`, `FAIRY_SOULS`; her event is `Dm_FairyFountain_Courage`, placed in the GanonCastle map), not by a defeat.
 - Picking up the pickup gives the 3.0 item `Item_Soul_<Id>` with the game's "got" message. A scan four times a second
-  then grants the usable Soul `:Soul<Id>`. The 3.0 item cannot be taken back: the game's remove takes none of a
-  Boomerang-based item, so the mod asks once and leaves it, and it is listed nowhere.
+  then grants the usable Soul `:Soul<Id>`. The game's remove takes none of a Boomerang-based item, so the 3.0 item is
+  cleared by its flags instead (`clearOld`, v0.11.3), and Quick Select never lists it. The game plays its own "You got"
+  scene for it each time (v0.11.5: `PlayGetEventManyTimes` in its `PouchContentParam`, `tools/soul_get_event.py`: run it
+  after making a new pickup); if it shows none, the mod's own notice does.
 - Test settings: **Every usable Soul at once (test)** gives them all. **Take the usable Souls away (test)** sets the
   game's ownership flags `IsGet.<item>` and `PouchData.<item>.StockNum` to 0, because `items.remove` takes none. Turn it
   off afterwards.
@@ -351,8 +359,8 @@ Agreed on 2026-12-16 before building more Souls. "Per Soul" marks a rule that ne
 shared code a new Soul gets for free. Check a new Soul against every rule before calling it done.
 
 **A. Getting and using a Soul**
-- **R1 Finding**: each creature drops its Soul, a bottle with a soul in it, until Link has it; a boss leaves it before
-  Link after its defeat. *Per Soul*: `DROPS` / `BOSS_SOULS` (section 10).
+- **R1 Finding**: each creature drops its Soul, a bottle with a soul in it, until Link has it; only a boss's is given
+  straight to him, after its defeat, and Ganondorf's and Ganon's by the Great Fairy near Ganon's castle (v0.11.2). *Per Soul*: `DROPS` / `BOSS_SOULS` (section 10).
 - **R2 Quick Select**: mask on, only Souls listed and one put on ZR; mask off, only Link's items.
 - **R3 Transforming**: mask on, a Soul on ZR, ZR. Back to Link on B, mask off, another Soul, a map change, or death.
 - **R4 Limit**: two hearts per form, then Link is turned back and the Soul rests five minutes (grey icon, HUD timer,
@@ -458,3 +466,170 @@ AtCollision frames per creature; not in the repo: they print game data).
 **Not yet**: Kotake's, Twinrova's and King Dodongo's ranged attacks (each needs its own shot, not Phantom Ganon's
 ball); the grey icons (run `tools/grey_souls.py` on Windows: the sixteen are in its `SOULS`).
 
+---
+
+## 13. Group 2: the smaller enemies (built in v0.12.0)
+
+Listed in `GROUP2_SOULS` (`src/souls.ts`). Built from the game files alone, none seen in play yet: test each, and correct
+its frames, speeds and camera by what the game shows. "Weapon": armed by `form_weapons.py` (its graph has AtCollision
+events in its attack); the others' own blow is their AI's, so the script hits.
+
+| Soul | Actor | Size w x h x l (m) | Speed | Attack sensor in its pack | Started from | Main states | Watch for |
+|---|---|---|---|---|---|---|---|
+| Keese | Enemy_Keese | 0.4 x 0.3 x 0.6 | 1.8 / 6 | yes | Kotake | Wait_Flap, Glide, Attack_Start/Loop/End | tiny: camera close, small reach; fire and ice kinds share its graph |
+| Gohma Larva | Enemy_Gohma_Larva | 1.4 x 1.7 x 0.8 | 3 / 8.8 | yes | Stalchild | Wait, Walk, Run, Turn, PreAttack_*, Attack_Start/Loop | its attack is a pounce |
+| Baby Dodongo | Enemy_BabyDodongo | 0.9 x 0.7 x 2 | 3 / 8.4 | yes | Dodongo | Wait, Walk, AttackSign, Attack, Dive | not FORMS.Dodongo (Enemy_Dodongo, the small one already made, once called "baby Dodongo"): never reuse its id or files |
+| Torch Slug | Enemy_TorchSlug | 0.7 x 0.5 x 1.4 | 3 / 2 | yes | Dodongo | Wait, Walk, Run, AttackRushSt/Lp, AttackRushJump* | its fire is material states (MtBodyIgnited*) |
+| Freezard | Enemy_Freezard | 1.2 x 2 x 1.1 | 6 / 6 | yes | Dodongo | Wait, Run, Turn, Attack | ice breath: a stream, with `iceHold` |
+| Floormaster | Enemy_Floormaster | 1.4 x 1.6 x 1.8 | 1 / 3.5 | yes | Stalchild | Battle_Wait, Battle_Walk, Attack_Start/Loop/End | its lunge only: its grab is left out |
+| Guay | Enemy_Guay | 1 x 0.6 x 1.1 | 3 / 4.5 | yes | Kotake | Wait, Walk, Run, Attack_Start/Loop/End | |
+| Poe | Enemy_Poe | 1.9 x 1.4 x 1.8 | 1.4 / 3.5 | yes | Phantom Ganon | Wait, Walk, BackWalk, Attack, Disappear | |
+| Biri | Enemy_Biri | 0.6 x 1 x 0.6 | 0.3 / 1 | yes | Kotake | Walk, Attack | shock; no Wait state; very slow |
+| Peahat | Enemy_Peahat | 4.8 x 7.6 x 4.9 | 4 (PeahatParam) | yes | Twinrova | GroundWait, TakeOff, Fly, FlyAir, LandSt | not small: camera further back |
+| Leever | Enemy_Leever | 1.4 x 1.8 x 1.4 | 3 / 6.5 | no | Stalchild | Wait, Run, Attack, Disappear, Appear | burrows: needs a rule |
+| Stinger | Enemy_Stinger | 1.4 x 1 x 1.2 | 1 / 8.4 | yes | Stalchild | Wait, Walk, Attack_Flip, Attack_Assault, Dig | burrows and swims: needs a rule |
+
+**How they hit and what is a guess**
+
+| Soul | Blow | Test first |
+|---|---|---|
+| Keese | script | swoop height (0.4 m), camera (0.6x) |
+| Gohma Larva | weapon (Body, Head), backup | the pounce lands on its mark |
+| Baby Dodongo | weapon (Body), backup; burrow by script | its pace (0.55x is a guess), nothing seen while it is under |
+| Torch Slug | weapon (Body), backup | its flames (slots 1 and 2, `aura` Fire), its pace (0.6x is a guess) |
+| Freezard | script | the breath is seen from its mouth; the enemies freeze |
+| Floormaster | weapon (Body), backup | its fist's flight (8 m is a guess) |
+| Guay | weapon (Body), backup | both swoops reach the ground's enemies |
+| Poe | weapon (Punch_R, the lantern), backup | it comes back behind its mark; its turn as it does |
+| Biri | script, all round 1.7 m | its shock's effect; its pace (0.45x is a guess) |
+| Peahat | script, all round 3.6 m | the drill turns (slot 2), the larva flies, the camera (2.4x) |
+| Leever | script | it is hidden from Disappear's end to Appear |
+| Stinger | script | its dig sinks it (`sink`), its flip's frames (a guess) |
+
+**New on an attack** (v0.12.0): `gone` [from, to] (not drawn, Link untouchable: a burrow, a vanish), `element` (ice freezes
+what the script hits, fire lights what it passes), `scriptBackup` (the script's hit where the game's own did not land in six
+frames), `sounds` ([frame, group]). On a form: `aura` (effect keys asked again and again). On a ranged attack: `shotState`
+(the state a thrown creature plays). A `leap` keeps an attack's own `alt` (a flier's heights). A burrow is a `leap` of height 0
+with `gone`, on `zrAttack`.
+
+**Effects made at a place** (v0.12.0): `tools/gen_light_fx.py` makes one with no model and no body (54 kB, against 390 kB for
+those of `gen_twinrova_balls.py`), which the mod cannot move. `SPARE` in transform.ts names the light one to make when the
+game refuses a heavy one: seen as adult Link by Ganon's castle.
+
+**A graph's slots** are in its .asb in their order (offset 0x5c, names in its string pool): the Torch Slug's Main, Material,
+MaterialEye; the Freezard's Main, Material, Damage, Eye; the Peahat's Body, Leaf, Tail. Ganon's are Upper, Lower, Tail,
+Visibility, ThirdEye, Arm: `FORMS.Ganon.layers` plays Visibility_Default on 2 and Arm_Wait on 3, which should be 3 and 5 (the
+run's log shows both slots empty). Left as it is: he looks right as he is played.
+
+**Known, left as it is**: a sweep with no blade of a group 1 form hits each enemy twice as it opens (Ganondorf's pound 8 and
+8): its damage was set by play with that. Group 2's hit once.
+
+**Left out** (the user's choice, v0.11.1): anything that stays still: **Octorok**, **Beamos**, **Skulltula**, **Bari** (no
+walk of its own: it moves only through its spin); only grab: **Like Like**, **Wallmaster**; and **Armos**, **Bubble**,
+**Anubis**, **Shabom**, **Tailpasaran**, **Shell Blade**, **Skullwalltula**, **Spike**.
+
+**Pickups** (v0.11.2): made for all 12, with `tools/soul_pickups.py` (`Obj_Soul_<Id>`, `Item_Soul_<Id>`, `Pouch_Soul_<Id>`),
+and their creatures are in `DROPS`; nothing more to do for them. Their usable items' ownership and
+icons are made too (v0.12.0, `usable_souls.py` and `rest_icons.py`).
+
+**Group 3**, later: the bosses with no form yet (Gohma, Barinade, Volvagia, Morpha, Bongo Bongo). Given, never dropped: a
+line each in `BOSS_SOULS`, and a pickup each for the scene.
+
+**Limits checked in Longshot**: 64 registered usable items of all mods (`CAP`, game-core `equipment.rs`): group 1 and
+group 2 make 30. 64 options in a setting: the study list has 35.
+
+## 14. Effects that end, things carried, and the rest of v0.13.0
+
+**An effect that must end.** `actors.emitEffect` gives no handle, and a looping effect goes on for as long as the actor it
+was asked on is there. A group 2 form's attack `fx` are asked on a hidden copy of the creature (its stand-in with no weapon),
+which follows it and plays what it plays; the copy is removed at the entry's `until`, at the attack's end, on a flinch and as
+`gone` begins, and another is made at once. `auraCopy` puts a form's `aura` on it too (the Poe's glow, off while it is gone).
+In the log: "its effect copy made", "on its copy, frame N". "its copy was not ready" means it was asked for too soon after the last.
+
+**On a form**
+
+| Field | What it does |
+|---|---|
+| `float.fly` | free flight: `speed`, `rise` (m/s), `top` (m over the take-off) |
+| `animRate`, `flap` | every state's pace; a walk paced by speed times `per` |
+| `noGuard` | ZL kept from the game (no shield), the form's own lock-on kept |
+| `mates` | actors held on its bones (`actors.attach`), `hideAt` an attack frame |
+| `burns` | what it walks into is hurt and set on fire |
+| `whirl`, `use` | the spin and its touch; seconds of use, then seconds of rest |
+| `shock` | an enemy with metal that hits it is hurt and held (`METAL`, by name) |
+| `bomb` | X: a real `Item_Bomb` lit by `actors.light` (it went off 303 frames later), the rest after |
+
+On an attack: `beam` (hits along the aim), `until` on an `fx` entry.
+
+**`tools/gen_mates.py`** makes what they carry. `Bryblee_PoeLantern`: the cutscene lantern (`Npc_Equipment_018`) without its
+behaviour and bodies; its row's `IsAppearWithGlassTruth` taken out (with it, it shows through the Lens of Truth only).
+`Bryblee_SlugFlame`: `Dodongo_Bullet_Fire` without its shot and attack: a burning body of the game's fire rules, in a capsule
+as high as a torch's. Link's own rules say he cannot burn, but his **wooden shield can**: the flame is held 1 m ahead of him.
+
+**Test first**: that a torch lights from the slug; that the bomb goes off and breaks a rock (the log says how long after the
+press, or that the mod's own blast took its place); that Link is where the Keese was on B; the lantern's place in the hand.
+
+## 15. What the second test taught (v0.13.1)
+
+- **A form with an effect copy carries no weapon.** The copy has a body, and the stand-in's weapon hits it: sparks on the
+  creature itself. `puppets` names the plain twin (`...FormP`) alone, and the script hits.
+- **An effect link starts effects by itself**: its action table names states (slot `AS[0]`) and what each starts (the
+  Leever's Run starts Run_Trail, its sand, for as long as it plays). To be rid of one, play a state that is not in that table.
+- **A bomb's fuse is seen** though the bomb is hidden: `BOOM_UP` keeps it under the ground until just before it goes off.
+- `float.fly` flies from the start (`air.low` over the ground); `diveAim` turns its lunge at an enemy, down and back.
+- New fields: `idleRate`; `water` ("own": may swim, "touch": any water turns it back; none: where Link swims);
+  `swarm` on an attack (small creatures that chase).
+- `stickSign` starts at -1 (the stick's right is -x of the way the camera faces); a form that walks still learns it.
+
+## 16. Long flights, and an effect link of its own (v0.13.2)
+
+- **After the game moves Link** (a respawn, a door), `movedByGame` starts the flight or float again from where he is.
+- `float.fly` with `rise: 0`: it keeps its height over gaps and cannot rise (the Peahat).
+- **`fxActor`**: an actor with the creature's effect link and model, no graph and no body, hidden and held on the stand-in's
+  Root. Only the keys asked on it show, and they end with it. For a creature whose first state (`Wait`) starts a lasting effect
+  (the Leever's Appearance_Sign); its stand-in (`...FormQ`) has no effect link. `trail`: keys shown while it moves.
+  Both are made by `tools/gen_mates.py`.
+- **An enemy just hurt takes no hit**: blows from several small creatures must be spaced (`bitten`, 32 frames).
+- `seized`: Link's state `Paralysis`, or a blow owned by a ReDead or a Gibdo, ends the form with no rest.
+
+## 17. When the game takes Link for fallen (v0.13.3)
+
+Read in the game's own code (4.1's data, the 1.x program): each frame Link is in the "abyss" when one of these holds:
+
+- an area box says so (logic `Gimmick_AreaContact_FallDown*`; the Ganon's Castle one reaches up to y 53, its ground is at 85);
+- he touches ground of an abyss kind, or is under water too long;
+- **no voxel of the map's volume data is under him and the nearest is 8 m away or more, level.** That search is
+  `IsSearchAroundVoxel` in Player.game__component__WorldInfoParam; `patches/Player/long-flight.json` sets it false.
+
+`InvalidFallTime` (4.0) counts down one a frame: the frames after a ledge before his Fall state begins. Leave it alone.
+
+- **A hold's damage has no owner and no source.** `holder` reads the ReDead's or Gibdo's slot 0: Attack_Start (it reaches),
+  Attack_Loop (it is on him), Attack_Fail, Attack_End.
+- **Fire on an enemy**: its own effect key `Chemical_Fire`. It cannot be put out, so what burns with it burns to its end.
+- `paceMax`: the fastest a walk is played.
+
+## 18. The save table (v0.13.4)
+
+After anything is added to `GameDataList` (a Soul's StockNum, IsGet and Struct684 entries), its MetaData must follow, or saves
+break: `tools/save_table.py`, which `usable_souls.py` and `soul_pickups.py` call.
+
+- A save: 32 bytes (its third word: where the table ends), the table, the data. The table is 8 bytes for each saved entry,
+  8 for each of 33 kinds, 8 for the 64-bit keys: `SaveDataOffsetPos[file] = 40 + 8 * (entries + 33)`; the game's own numbers
+  are exactly that. `SaveDataSize[file]`, `AllDataSaveOffset` and `AllDataSaveSize` grow by as much.
+- The game writes the data from that number on, and reads the table up to the one in the file.
+- The crash: `SeqExecuteBancBasedResourceMgrRequestLoadCurrentScene`, null + 0x150, x2 = 0x1d6189da (the map's entry).
+
+## 19. Effects that loop, things that break, a light arrow's blow (v0.13.7)
+
+- An effect link's keys, which end by themselves: a key that a state starts (the user's action slots `AS[0]`, `Skl[0]`) ends
+  with it or is played once, and need not be asked. The others are the creature's AI's (Ganondorf's 闇の波動 and 闇の波動_予兆):
+  asked with `emitEffect` they may loop until their actor is gone. Give such a form `fxCopy: true` and its `fx` an `until`.
+- What has a life of its own among the game's objects takes `actor.damage`: Pot 1, Plant_Grass 1, LiftRock 1, BrokenBox 5,
+  WallCrack 6, the cores (`Obj_InsideGanonCastle_Core_*`) 1. Switches struck by a blow (`SwitchHit`: `Obj_EyeSwitch_*`,
+  `Obj_SwitchHit_*`) have none to lose: they read the blow itself, so only a real one (an AS AtCollision on a sensor) works.
+- `Bryblee_LightHit` is one that follows what the mod moves: a stand-in with one attack sensor on through a looping state, its
+  AttackParam's DamageType, DamageAttributres, DamageElements changed (names are Murmur3 hashes: `gamefs.mm3('Light')`).
+- What breaks something that starts a cutscene must turn the form back before it breaks (`looseStart`): in a cutscene
+  `setVisible` is refused, and `camera.override` stays over the cutscene's own camera until it is released (v0.13.8).
+- What must never be lost belongs in the game's own data (`IsGet.<item>`), not in `storage.save`: that is written with the copy
+  of the game's last save request, which a manual save may not have renewed (v0.13.9).
