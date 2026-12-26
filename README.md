@@ -3,13 +3,15 @@
 A Longshot 4.1 mod for the Ocarina of Time remake. With the Bryblee mask worn and a Soul chosen in Quick Select, ZR
 turns Link into that creature (Stalfos, Lizalfos or Phantom Ganon) with its own idle, moves, attacks and guard; B, taking
 the mask off, another item or a map change turns him back. It installs as a folder in your profile's mods
-(`profile\mods\bryblee\`: `mod.toml`, `README.md`, `src\`, `romfs\`).
+(`profile\mods\bryblee\`: `mod.toml`, `README.md`, `src\`, `patches\`, `romfs\`, `sounds\`, `assets\`).
 
 ## Install (from this repository)
 
 What this repository has, and what it cannot have:
 
-- **The mod's code and settings** (`mod.toml`, `src\`, `README.md`): copy them to `profile\mods\bryblee\`.
+- **The mod's code and settings** (`mod.toml`, `src\`, `patches\`, `README.md`): copy them to `profile\mods\bryblee\`.
+  `patches\` is the mod's own (small changes Longshot makes to the game's settings as the mod loads; without it a flying
+  creature falls into pits). It is not `longshot-patches\`, which are changes to Longshot itself.
 - **Longshot's changed files** (`longshot-files\`): copy them over a Longshot checkout at commit `0c8e4125` and rebuild
   Longshot (`longshot-files\README.md` has the commands). `longshot-patches\` holds the same changes as patches.
 - **Not here: the game files** the mod uses (`romfs\`, `sounds\`). The Soul items, icons and texts, the mask, the
