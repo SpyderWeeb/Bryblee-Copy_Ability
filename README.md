@@ -1,31 +1,29 @@
-# Bryblee (Longshot 4.1 mod)
+# Bryblee 1.0.0 (Longshot 4.1 mod)
 
-A Longshot 4.1 mod for the Ocarina of Time remake. With the Bryblee mask worn and a Soul chosen in Quick Select, ZR
-turns Link into that creature (Stalfos, Lizalfos or Phantom Ganon) with its own idle, moves, attacks and guard; B, taking
-the mask off, another item or a map change turns him back. It installs as a folder in your profile's mods
-(`profile\mods\bryblee\`: `mod.toml`, `README.md`, `src\`, `patches\`, `romfs\`, `sounds\`, `assets\`).
+A Longshot 4.1 mod for the Ocarina of Time remake (game 1.1.1). With the Bryblee Mask worn and an enemy's Soul chosen in Quick
+Select, ZR turns Link into that enemy, with its own idle, moves and attacks; B turns him back. There are 32 Souls, found in play:
+beaten enemies drop theirs, beaten bosses give theirs to Link. What each can do is told as it is found, and in the pause menu
+(System, Bryblee Souls). The mask is in a chest in Mido's house.
 
-## Install (from this repository)
+## Install, as a player
 
-What this repository has, and what it cannot have:
+Download `Bryblee-v1.0.0.zip`, take out `Install Bryblee.exe` and run it. It makes the mod on your PC from your own copy of the
+game and puts it in your Longshot profile. `installer/package/README.txt` says all of it.
 
-- **The mod's code and settings** (`mod.toml`, `src\`, `patches\`, `README.md`): copy them to `profile\mods\bryblee\`.
-  `patches\` is the mod's own (small changes Longshot makes to the game's settings as the mod loads; without it a flying
-  creature falls into pits). It is not `longshot-patches\`, which are changes to Longshot itself.
-- **Longshot's changed files** (`longshot-files\`): copy them over a Longshot checkout at commit `0c8e4125` and rebuild
-  Longshot (`longshot-files\README.md` has the commands). `longshot-patches\` holds the same changes as patches.
-- **Not here: the game files** the mod uses (`romfs\`, `sounds\`). The Soul items, icons and texts, the mask, the
-  creatures' stand-ins, their sounds and the grey icons are all made from the game's own files. They are never put in
-  this repository, because they are Nintendo's. The `tools\` make them from your own dump of the game, and
-  `romfs-manifest.txt` lists every one with its size and SHA-256, so you can check yours match.
+It is a download and nothing more: neither the installer nor the mod goes online, looks for updates or sends anything. One step
+does, and only on a yes: "Longshot for Bryblee", for which Longshot's own builder downloads its build tools.
 
-So the steps are:
-1. Build Longshot with `longshot-files\`.
-2. Copy the mod into the profile.
-3. Make `romfs\` and `sounds\` from your own game.
+## Build, from this repository
 
-Step 3 is not one command yet. The tools were written for the author's folders, and some read the Longshot 3.0
-build's Soul files (`Souls-staging`), so for now someone else cannot rebuild `romfs\` from this repository alone.
+- **`installer/`** is the whole of it: the installer's code, the recipe that makes the mod's game files from the game's own, the
+  mod's code, pictures and mask, and the source of Longshot with Bryblee's changes. `installer/Make Installer.bat` makes
+  `Install Bryblee.exe` and the zip (Windows, Python 3.10 or later). `installer/MAKING.md` has the rest.
+- Without the .exe: `python installer/package/builder/build.py --game <your game folder> --out <a new folder>` makes the mod's
+  folder; put it in your profile as `mods/bryblee`.
+- **Not here: anything of the game.** `romfs/` and `sounds/` are made from your own copy, and are not to be shared.
+  `romfs-manifest.txt` lists the author's, with size and SHA-256.
+- `src/`, `patches/`, `mod.toml` are the mod itself; `tools/` are what its game files were first made with, written for the
+  author's folders; `docs/adding-souls.md` tells how a Soul is added.
 
 ## Needs a patched Longshot 4.1
 
@@ -70,6 +68,126 @@ the uncommitted Souls work), as changes to the game's code at its hook sites. Th
 | Mask worn, hand item and Souls held, logged | `src/main.ts`, setting **Log mask and hand changes** | New: replaces the SP1 state shell |
 
 `romfs-manifest.txt` lists every game file with its size and SHA-256.
+
+## v1.0.0: the first release
+
+- The mod is v0.17.0's. The installer and the builder are in the repository, in `installer/`.
+- **The installer looks for no updates**: it no longer compares the Bryblee in a profile with its own, has no Update button, and
+  keeps no copy of the one before. It installs what is in it.
+
+## v0.17.0: made for players
+
+- **The settings for testing are gone**: the Souls of one group at once, the Souls taken away, the hit areas drawn, a real enemy
+  studied. Two are left: **Transformation damage** and **Unlock every Soul**, which gives Link every Soul he does not have (also
+  when it is turned on before a save is loaded).
+- For whoever adds a form: `SHOW_HITBOX` and `studyTick` in `src/transform.ts` do what the two settings did.
+
+## v0.16.5: a rest runs in play only
+
+- **A Soul's rest went on in the pause menu**: it was timed by the clock on the wall. It has a clock of its own now
+  (`playClock` in `src/transform.ts`), which runs only while the game does with Link in it: not in the pause menu, Quick Select,
+  a cutscene or a loading. The same for the time after which an unused Peahat or Leever is whole again.
+
+## v0.16.4: a Soul that must rest
+
+- **A notice as a Soul must rest**, top middle for five seconds: why (too much damage, its time up, the Baby Dodongo's blast) and
+  the time until it is ready, counting down. The same when ZR is pressed with a Soul that still rests (`src/restNotice.tsx`).
+- **Three minutes of rest** after two hearts taken, five before. The Peahat's and Leever's two minutes and the Baby Dodongo's 30
+  seconds are as they were.
+- The controls are no longer shown as a Soul is chosen, nor in the mod's own "You got" notice: they are on the Bryblee Souls page
+  and in the game's "You got" box.
+
+## v0.16.3: the Souls to read in the game
+
+- **Bryblee Souls**, a button on the pause menu's System page, opens a list of the Souls Link has with their controls
+  (`src/soulBook.tsx`). They have no slot on the Items page: its slots are the game's own layout's, so v0.16.2's descriptions
+  could be read nowhere but in the "You got" box.
+- As another Soul is chosen, its controls are shown for eight seconds (setting "Show a Soul's controls when it is chosen").
+- Two more permissions: `ui.pausemenu` (the button) and `ui.window` (the list).
+
+## v0.16.2: each Soul tells its controls
+
+- The box under "You got the ... Soul!" and the mod's own notice say what the form can
+  do: its attacks, its ranged attack and its magic, flight, block, dodges, what turns it back. For the Tektite, that ZR changes
+  its colour and that the blue one skates. One list, `CONTROLS` in `src/souls.ts`; `tools/soul_texts.py` writes it into the
+  picked-up items' texts, `src/content.ts` into the usable Souls'. Up to three lines of 44 characters, as wide as the game's.
+- The Bryblee Mask's own box says that B turns back into Link.
+
+## v0.16.1: ZL keeps the way it faces
+
+- **ZL with no enemy ahead swung the Tektite, and the camera, back to where Link had last looked.** The stick turned the creature
+  alone; Link under it stood as he had, and ZL goes by him. He is turned with it now, each frame (`faceLink` in
+  `src/transform.ts`). The same for the fliers, the swimmers and the blue Tektite on water, which the mod moves.
+
+## v0.16.0: the blue Tektite
+
+- **ZR turns the Tektite blue, and red again** (`blue`, `colourAsk` in `src/transform.ts`): the same transformation, its hearts and
+  its Soul's rest go on. The other stand-in is made unseen and takes the first one's place once its animations are up.
+- **The blue one stands on water and skates over it** (`skates`, `skateTick`), as the game's own: the stick is its way, up to 8.4 m/s
+  (its MovementParam's DashSpeed), and it glides on when let go. A with the stick, or ZL + A, its leap from the water. It gets onto
+  it by a leap, by the stick held toward water at a low shore, or by turning blue in it; off it at a shore, or up a bank of up to
+  1.7 m. On land it is as the red one. ZR does nothing on the water. The red one is turned back to Link in deep water, as before.
+  Transformed while Link swims, it is blue at once.
+- Its stand-in, `Enemy_TektiteBlue_BrybleeForm`, is the red one's with the blue one's model and effects:
+  `tools/tektite_blue.py <game romfs> <mod romfs> <out>`, after gen_forms.py and form_weapons.py. Its sounds on water are the game's
+  (`skate`, `stroke`, `splash` in `tools/gen_form_sounds.py`). The clip the enemy skates about with (Wait_Water_2) is not used: it
+  goes up to 2.5 m off its place by itself. Skating plays Wait_RapidsWater, its paddling in place.
+
+## v0.15.5: a boss's Soul, and swimming
+
+- **A boss's Soul is given to Link with the game's own "You got the ... Soul!" scene.** Gohma's came without it: the scene of her end
+  runs on while the game says it is in play, so the Soul was put on him when he could not take it, and the mod's own notice came
+  and went before he could be moved again. It waits now until the player moves him. Nothing is dropped: it is not seen in the
+  world and stays on him until he has it (`src/drops.ts`). The setting "Every group 3 Soul at once" gives them this way too.
+- **The Stinger and the Biri swim** (`swim`, `seaTick` in `src/transform.ts`). In water too deep to stand in: X held goes up, A held
+  goes down to the bed, else they keep their depth, under the surface. Before, Link swam over them with his Dive and Dash
+  prompts, and dived. The prompts are hidden and his dive and dash kept from him. They climb a bank up to 1.7 m by swimming
+  against it at the surface. They do not drown (the game hurts Link from 7 seconds under on); B turns back to Link where they
+  are, and he comes up unhurt.
+
+## v0.15.4: the mask on Link's face is drawn
+
+- The game tells whether a model is in view by a sphere **for each bone** its mesh uses, in that bone's own space (all 1,426 of its
+  shapes that were read have it so). The worn mask's mesh uses 63 and had one: the 62 after it were whatever came next in the file,
+  and the mask was skipped as out of sight. The one held up uses one bone, and was drawn. `make_mask.py` writes each bone's own
+  now, and its box as the game's is measured, and stops if a point is outside its bone's sphere.
+- The 5 seconds of still hair of v0.15.3 are gone.
+
+## v0.15.3: the mask on Link's face (being found)
+
+- v0.15.2 drew the mask Link holds up, not the one he wears. The worn one's model has the hair's 62 bones: their lists came after the
+  mesh in the file, where the game's own files have them before it; they are there now. Its memory (`InstanceHeapSize`) was
+  set higher than any piece the game lets Link wear; it is within theirs now.
+- For the test: the log says what the worn mask is (shown or not, where, its bones), and the first time after a start its hair is
+  left still for 5 seconds before the script moves it.
+
+## v0.15.2: the mask held up is drawn
+
+- In v0.15.1 the chest and icon worked, but no mask showed on Link's face or in his hands. Its model has one bounding sphere, and
+  `make_mask.py` wrote three: the second lay over the count of what is drawn up close, and made it 0. It writes one now, and
+  stops if any distance would not draw the whole mask.
+
+## v0.15.1: the mask's files are taken
+
+- **The mask, its menu icon and its chest did not work in v0.15.0** (another picture for an icon, nothing on Link's face, a chest that
+  could not be opened): the mask's nine files were packed without their unpacked size in the header, which every file of
+  the game's has, and the game refused them. The chest waits for what is in it, so it could not be opened either. They are packed
+  as the game's own are now (same contents), and the author's install step refuses a file that does not say its size.
+
+## v0.15.0: Bryblee's own mask, Glimmerwing
+
+- **A new mask**, modelled for this mod: a sleeping fairy's face with a gold rim and a gem, four wings and long purple hair.
+  It takes the Zora mask's slot, as before. The old mask's model, pictures and icons, which were another mod's, are out of
+  `romfs\` (18 files); the game's own Zora mask files and rows are back, with this mask's model, five textures, icon and
+  icon shadow, and texts (Bryblee Mask, English in every language). A save that has the mask keeps it.
+- **Its hair moves with Link** (`src/hair.ts`, `src/hairSim.ts`): eight strands, 62 bones. Each frame in play the script reads
+  where Link's head is, moves the strands by his movement, weight and the air, keeps them out of his head, cap, neck and
+  shoulders, and writes the bones to the worn mask. In menus and in the game's scenes the hair rests as modelled. While Link
+  is a creature the mask is hidden with him and nothing is worked out.
+- **Where it is found**: in the green rupee's chest in Mido's house (`patches\KokiriForest\`: two small patches, no map file
+  is shipped). A chest a save has opened already stays open: it takes a new game, or a save made before that chest.
+- Characters who remark on the mask still call it a Zora Mask, and the mask shop's Zora Mask is this one too.
+- `tools\mask\`: the model's source and what makes the game's files of it; `tools\mask_files.py`: the rows and texts.
 
 ## v0.14.2: group 3 after its second test
 

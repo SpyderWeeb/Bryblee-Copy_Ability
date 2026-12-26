@@ -16,3 +16,13 @@ romfs-backup/
 # the forms' sounds: decoded from the game by tools/gen_form_sounds.py (game-derived, never committed)
 sounds/
 work/
+
+__pycache__/
+# The installer (installer/): what its commands make. The finished zip goes on the release's page, not in the repository.
+installer/release/
+installer/exe-tools/
+installer/exe-work/
+installer/scratch/
+installer/make_installer.log
+# Its own pictures are the mod's (drawn by tools/make_ball_art.py and installer/author/make_pictures.py): nothing of the game's
+!installer/package/mod/assets/

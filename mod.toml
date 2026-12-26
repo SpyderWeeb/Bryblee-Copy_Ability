@@ -1,5 +1,19 @@
 #:schema https://longshot.magicbean.dev/schemas/mod.schema.json
 # Bryblee for Longshot 4.x: a standalone mod (no Longshot source changes).
+# v1.0.0: the first release: v0.17.0 with its installer in the repository.
+# v0.17.0: made for players: the settings for testing are gone, but for "Unlock every Soul".
+# v0.16.5: a Soul's rest runs only in play, not in menus, cutscenes or loadings.
+# v0.16.4: a notice as a Soul must rest, and as ZR is pressed with one that does; three minutes of rest, five before; no controls shown as a Soul is chosen.
+# v0.16.3: Bryblee Souls, a page on the pause menu (System): the Souls Link has and their controls.
+# v0.16.2: each Soul tells its form's controls, as Link gets it and in the pause menu.
+# v0.16.1: ZL keeps the way the Tektite (or a flier) faces: Link is turned with it.
+# v0.16.0: the Tektite turns blue and red again with ZR; blue it stands on water and skates over it, and leaps from it.
+# v0.15.5: a boss's Soul is given straight to Link with the game's "You got" scene, once the player has him in hand again; the Stinger and Biri swim (X up, A down), no dive or dash and no prompt for them.
+# v0.15.4: the mask on Link's face is drawn (the game skipped it as out of sight: one sphere for the 63 bones, not one each).
+# v0.15.3: the worn mask's file laid out as the game's own (its hair's bones before its mesh) and its memory as the game's worn pieces have; what the worn mask is, in the log; its hair starts to move 5 seconds after the first wearing.
+# v0.15.2: the mask is drawn, on Link's face and held up (its model said that none of it was to be drawn).
+# v0.15.1: the mask, its icon and its chest in Mido's house work (nine files were packed without their size, and the game refused them).
+# v0.15.0: Bryblee's own mask, Glimmerwing (a sleeping fairy's face, wings, purple hair that moves with Link), in place of the old mask's model; it lies in the green rupee's chest in Mido's house.
 # v0.14.2: Gohma moves as she guards, and stands while ZL is held; Volvagia flies evenly over stairs, and her breath goes on without a break.
 # v0.14.1: Bongo Bongo taken out; Gohma's arms move; Volvagia's own fire from her mouth, and she flies 5.5 m up.
 # v0.14.0: group 3: Gohma, Bongo Bongo (his body and his two hands) and Volvagia.
@@ -98,13 +112,13 @@
 id = "spyderweeb/bryblee"
 name = "Bryblee"
 author = "SpyderWeeb"
-version = "0.14.2"
+version = "1.0.0"
 api = "0.1"
 runtime = "js"
 entry = "src/main.ts"
 content = "src/content.ts"
-description = "The Bryblee mask and its Souls: enemy Souls kept in Quick Select. Early port from the Longshot 3.0 build."
-permissions = ["state.read", "items.read", "input.read", "input.write", "content.add", "actors.read", "actors.write", "actors.spawn", "actors.remove", "actors.animate", "actors.pose", "state.write", "gfx.world", "ui.settings", "camera.write", "audio.pad", "audio", "ui.hud", "storage"]
+description = "Wear the Bryblee Mask, choose an enemy's Soul in Quick Select, and press ZR to become that enemy."
+permissions = ["state.read", "items.read", "input.read", "input.write", "content.add", "actors.read", "actors.write", "actors.spawn", "actors.remove", "actors.animate", "actors.pose", "state.write", "gfx.world", "ui.settings", "camera.write", "audio.pad", "audio", "ui.hud", "ui.window", "ui.pausemenu", "storage"]
 requires = ["content.item", "content.item.independentSlot", "items.registerUsable"]
 multiplayer = "all"
 claims = ["input.pad"]   # (the controller filter: Link's B kept from the game while transformed)
@@ -124,42 +138,6 @@ help = "How hard every transformation hits, against its full strength: lower it 
 [[settings]]
 id = "allSouls"
 type = "toggle"
-label = "Every usable Soul at once (test)"
+label = "Unlock every Soul"
 default = false
-help = "Turned on: gives Link every usable Soul he does not have. Off, the Souls are found: each creature drops its own Soul until Link has it; a boss's is given to Link after its defeat, and Ganondorf's and Ganon's by the Great Fairy near Ganon's castle."
-
-[[settings]]
-id = "group2Souls"
-type = "toggle"
-label = "Every group 2 Soul at once (test)"
-default = false
-help = "Turned on: gives Link every group 2 Soul (the smaller enemies: Keese, Gohma Larva, Baby Dodongo, Torch Slug, Freezard, Floormaster, Guay, Poe, Biri, Peahat, Leever, Stinger) that he does not have. Off, each drops its own Soul when beaten."
-
-[[settings]]
-id = "group3Souls"
-type = "toggle"
-label = "Every group 3 Soul at once (test)"
-default = false
-help = "Turned on: gives Link the Souls of Gohma and Volvagia if he does not have them. Off, each is given to him after that boss's defeat."
-
-[[settings]]
-id = "resetSouls"
-type = "toggle"
-label = "Take the usable Souls away (test)"
-default = false
-help = "Turned on in play: takes every usable Soul from Link, so they can be found again. Save afterwards to keep it so: loading an older save brings back the Souls that save has."
-
-[[settings]]
-id = "showHitbox"
-type = "toggle"
-label = "Show the hit areas (test)"
-default = false
-help = "Draws where each form's swing can hit: gold, red on its hit frames, and a ring on each enemy near it (green: inside). For tuning reach and radius."
-
-[[settings]]
-id = "study"
-type = "choice"
-label = "Study a real enemy's animations"
-options = ["Off", "Stalfos", "Lizalfos", "Phantom Ganon", "Phantom Ganon's energy ball (the game's)", "Phantom Ganon's energy ball (the mod's copy)", "Moblin", "Great Moblin", "Dinolfos", "Skull Kid", "Wolfos", "Dark Link", "Gerudo Thief", "Iron Knuckle", "Kotake", "Koume", "Twinrova", "Ganondorf", "Ganon", "Stalchild", "King Dodongo", "Dodongo", "Tektite", "Keese", "Gohma Larva", "Baby Dodongo", "Torch Slug", "Freezard", "Floormaster", "Guay", "Poe", "Biri", "Peahat", "Leever", "Stinger", "Gohma", "Volvagia"]
-default = 0
-help = "Logs the animations that enemy's own behaviour plays, its height, moves and hits: one already near Link is watched (Phantom Ganon in his room, 3 minutes), else one is made in front of Link for a minute. It fights: be ready. The two energy balls are made 6 m in front of Link, 1.5 m up, for a minute: does it glow? (the game's own may fly at Link)."
+help = "For fun or testing. Turned on, gives Link every Soul he does not have yet. Turning it off again takes none away; for another save, turn it off and on. Left off, Souls are found in play: beaten enemies drop theirs, beaten bosses give theirs to Link, and the Great Fairy near Ganon's castle gives Ganondorf's and Ganon's."

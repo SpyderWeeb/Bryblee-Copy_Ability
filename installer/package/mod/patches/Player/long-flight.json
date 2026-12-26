@@ -1,0 +1,12 @@
+{
+  "target": "Component/WorldInfoParam/Player.game__component__WorldInfoParam.bgyml",
+  "description": "Link is not taken for fallen 8 metres from the map's playable space, so that a flying transformation can cross a chasm",
+  "ops": [
+    {
+      "op": "set",
+      "path": "IsSearchAroundVoxel",
+      "value": false,
+      "type": "bool"
+    }
+  ]
+}

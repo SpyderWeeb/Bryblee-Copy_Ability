@@ -133,7 +133,9 @@ PATTERNS={
    'appear':('Enemy_Dodongo',r'DiscoverVoice\d',2)},
  'Tektite':{'step':('Enemy_Tektite_Red',r'Foot_Land\d',3),'attack':('Enemy_Tektite_Red',r'_AttackVoice\d',3),'swing':('Enemy_Tektite_Red',r'_Attack\d',1),
    'jump':('Enemy_Tektite_Red',r'_Jump\d',3),'hop':('Enemy_Tektite_Red',r'Roll\d',2),'land':('Enemy_Tektite_Red',r'Land_SmallJump_Stone\d',3),
-   'hurt':('Enemy_Tektite_Red',r'DamageVoice\d',3),'appear':('Enemy_Tektite_Red',r'NoticeVoice\d',3)},
+   'hurt':('Enemy_Tektite_Red',r'DamageVoice\d',3),'appear':('Enemy_Tektite_Red',r'NoticeVoice\d',3),
+   # (v0.16.0: the blue one's on water, the game's own: skating, a stroke, a leap's landing)
+   'skate':('Enemy_Tektite_Red',r'WaterFloatMove\d',1),'stroke':('Enemy_Tektite_Red',r'Turn_Water\d',3),'splash':('Enemy_Tektite_Red',r'AttackLand_Water\d',2)},
  # (v0.12.0: group 2)
  'Keese':{'step':('Keese',r'(^|_)Flap\d',3),'attack':('Keese',r'AttackVoice\d',3),'dash':('Keese',r'AttackRotate\d',1),
    'hurt':('Keese',r'FaintVoice\d',2),'appear':('Keese',r'WalkVoice\d',3)},

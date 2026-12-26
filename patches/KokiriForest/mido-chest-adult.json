@@ -1,0 +1,12 @@
+{
+  "target": "Banc/KokiriForest/KokiriForest_Adult_Dynamic.bcett.byml.zs",
+  "description": "Mido's house: the chest that held a green rupee holds the Bryblee Mask",
+  "placements": [
+    {
+      "op": "set",
+      "hash": "0x9652edaf3158c9b6",
+      "path": "Dynamic/Drop__DropActor",
+      "value": "Item_Mask_Zora"
+    }
+  ]
+}

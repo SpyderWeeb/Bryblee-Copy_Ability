@@ -13,14 +13,16 @@
 // PouchData.<item>.StockNum): that count set to 0 is back at 1 once the save is loaded again, while IsGet stays 0. Every
 // Soul taken away then read as Link's: nothing unlocked, and one he did not have was put on ZR (runs of 2026-12-25: the
 // game's Quick Select listed exactly the Souls whose IsGet was 1, whatever their count).
-import { despawn, died, list, spawn, spawned } from "longshot/actors";
+import { despawn, died, list, setPosition, setVisible, spawn, spawned } from "longshot/actors";
 import { held } from "longshot/items";
 import { flags } from "longshot/game";
+import { pad } from "longshot/input";
 import log from "longshot/log";
 import settings from "longshot/settings";
 import { save } from "longshot/storage";
 import { giftShow } from "./giftHud";
-import { GROUP2_SOULS, GROUP3_SOULS, RETIRED_SOULS, USABLE_SOULS, usableRef } from "./souls";
+import { RETIRED_SOULS, USABLE_SOULS, usableRef } from "./souls";
+import { transformed } from "./transform";
 
 const oldItem = (id: string) => `Item_Soul_${id}`;
 const FORMS = new Set(USABLE_SOULS.map((s) => s.id));
@@ -68,6 +70,9 @@ export function hasSoul(id: string): boolean | null {
   const got = flagOf(`IsGet.${itemOf(id)}`);
   return typeof got === "string" ? n > 0 : isOn(got);
 }
+
+/** The Souls Link has, also while the game is paused (as last known in play, where the game does not say). (v0.16.3) */
+export function soulsOwned(): string[] { return USABLE_SOULS.filter((s) => hasSoul(s.id) ?? known?.has(s.id) ?? false).map((s) => s.id); }
 
 // A Soul being given: since when, and what to do once Link has it
 const asked = new Map<string, { at: number; why: string; then?: () => void; wrote?: number; tries?: number; did?: string }>();
@@ -145,8 +150,7 @@ const owed = new Set<string>();   // (Souls to give Link: a beaten boss's, the G
 const noticed = new Set<string>();
 let clearLogs = 0;
 let owedTried = 0, owedPlayFrames = 0;
-let taking: string[] = [];   // (the test's take-away, still to do)
-let primed = false, lastAll = false, lastGroup2 = false, lastGroup3 = false, lastReset = false, scanAt = 0, resetCheckAt = 0;
+let allDone = settings.get("allSouls") === true, scanAt = 0;   // (left on since the last run: done)
 // (function declarations, used above)
 function flagOf(name: string): any { try { return flags.get(name); } catch (e) { return `? (${e})`; } }
 function flagSet(name: string, v: number): any { try { return flags.set(name, v); } catch (e) { return `refused (${e})`; } }
@@ -194,43 +198,62 @@ function owe(ids: string[], why: string) {
   const more = ids.filter((id) => hasSoul(id) === false && !owed.has(id));
   if (!more.length) return;
   for (const id of more) owed.add(id);
-  owedPlayFrames = 0; saveOwed();
+  owedPlayFrames = 0; moved = 0; saveOwed();
   log.info(`bryblee: ${why}: ${more.join(" and ")}'s Soul given to Link once he is in play`);
 }
-// (v0.11.5) A Soul given to Link comes as its bottle, made on him: he has it at once, with the game's own scene (he holds it
-// up: "You got the ... Soul!"), as from a chest. One he has not taken in three seconds of play is given straight, with the
-// mod's notice
-let handing: { id: string; at: number } | null = null;
+// (v0.11.5) A Soul given to Link comes with the game's own scene (he holds it up: "You got the ... Soul!"), as from a chest.
+// The game has that scene for a thing taken only, so the Soul is made on him to take. (v0.15.5, the user's wish: nothing is
+// dropped: it is not shown in the world, and stays on him wherever he goes until he has it.) One he has not taken in three
+// tries of three seconds is given straight, with the mod's notice
+// (v0.15.5) Only once the player has Link in hand. The scene of a boss's end runs on while the game says it is in play: Gohma's
+// Soul was put on him in it, he could not take it, and the notice came and went before the first button (run of
+// 2026-12-26). In hand: the stick pushed and Link moving by it, a fifth of a second of it since play came back
+let handing: { id: string; at: number; tries: number } | null = null;
+let moved = 0;
+function inHand(): boolean {
+  if (moved >= 12) return true;
+  const st = pad.state(), v = (list({ type: "Player", limit: 1 }) as any[])[0]?.velocity;
+  if (Math.hypot(st.left?.x ?? 0, st.left?.y ?? 0) > 0.3 && (transformed() || (v && Math.hypot(v.x, v.z) > 0.8))) moved++;
+  return moved >= 12;
+}
+function onLink(id: string) {
+  const link = (list({ type: "Player", limit: 1 }) as any[])[0], b = (list({ file: `Obj_Soul_${id}`, limit: 1 }) as any[])[0];
+  if (!link?.position || !b) return;
+  try {
+    if (b.visible) setVisible(b.actor, false);
+    if (ticks % 6 === 0) setPosition(b.actor, { x: link.position.x, y: link.position.y + 0.4, z: link.position.z });
+  } catch (e) { /* (taken) */ }
+}
 /** Gives what Link is owed, a second into play, one at a time; asked again until he holds it. */
 function giveOwed() {
   if (!owed.size) { handing = null; return; }
   owedPlayFrames++;
-  if (owedPlayFrames < 60 || frameNow < owedTried) return;
+  if (!inHand() || owedPlayFrames < 60 || frameNow < owedTried) return;
   for (const id of owed) {
     const has = hasSoul(id);
     if (has) { owed.delete(id); saveOwed(); if (handing?.id === id) handing = null; owedTried = frameNow + 90; return; }
     if (has === null || asked.has(id)) return;
-    if (!handing || handing.id !== id) {
+    if (!handing || handing.id !== id || (handing.tries < 3 && ticks - handing.at >= 180)) {
       const link = (list({ type: "Player", limit: 1 }) as any[])[0];
       if (!link?.position) return;
-      handing = { id, at: ticks };
-      clearOld(id);
+      handing = { id, at: ticks, tries: handing?.id === id ? handing.tries + 1 : 1 };
+      clearBottles(id); clearOld(id);
       void spawn({ type: `Obj_Soul_${id}`, position: { x: link.position.x, y: link.position.y + 0.5, z: link.position.z } }).then((key: any) => {
-        log.info(`bryblee: ${id}'s Soul put on Link: ${key ? "there" : "refused"}`);
+        log.info(`bryblee: ${id}'s Soul put on Link${handing && handing.tries > 1 ? ` (again, ${handing.tries})` : ""}: ${key ? "there" : "refused"}`);
         if (!key && handing?.id === id) handing.at = ticks - 180;
       }).catch((e: any) => { log.warn(`bryblee: ${id}'s Soul could not be put on Link: ${e}`); if (handing?.id === id) handing.at = ticks - 180; });
       return;
     }
-    if (ticks - handing.at < 180) return;
+    if (ticks - handing.at < 180) { onLink(id); return; }
     clearBottles(id);
     owedTried = frameNow + 240;   // (the notice of one read before the next)
     giveSoul(id, "owed", () => giftShow(id));
     return;
   }
 }
-/** The Great Fairy's reward (FAIRY_FLAG), while the test that takes the Souls away is not on. */
+/** The Great Fairy's reward (FAIRY_FLAG). */
 function fairyTick() {
-  if (frameNow % 60 !== 0 || settings.get("resetSouls") === true) return;
+  if (frameNow % 60 !== 0) return;
   if (isOn(flagOf(FAIRY_FLAG))) owe(FAIRY_SOULS, "the Great Fairy by Ganon's castle has halved Link's damage");
 }
 try {
@@ -253,7 +276,7 @@ function beforeLink(): { x: number; y: number; z: number } | null {
 /** Once a frame in play (main.ts). */
 export function dropsTick(frame: number) {
   frameNow = frame; ticks++;
-  if (frame - lastPlay > 1) awayAt = frame;
+  if (frame - lastPlay > 1) { awayAt = frame; moved = 0; }
   lastPlay = frame;
   // a beaten creature's Soul, where it fell (the game's own drop, if it made one since, is enough)
   for (let i = drops.length - 1; i >= 0; i--) {
@@ -275,66 +298,17 @@ export function dropsTick(frame: number) {
       log.info(`bryblee: ${d.id}'s Soul dropped by the mod at ${at.x.toFixed(1)} ${at.y.toFixed(1)} ${at.z.toFixed(1)}: ${key ? "there" : "refused"}`);
     }).catch((e: any) => { spawning.delete(d.id); log.warn(`bryblee: ${d.id}'s Soul could not be dropped: ${e}`); });
   }
-  // (test: every usable Soul at once)
-  // (v0.11.4: each acts as it is turned on in play. One left on did it again at every start: the take-away took what had
-  // been found since)
-  const all = settings.get("allSouls") === true;
-  if (!primed) {
-    primed = true; lastAll = all; lastReset = settings.get("resetSouls") === true;
-    if (lastAll || lastReset) log.info(`bryblee: left on since the last run, done nothing for: ${[lastAll && "every usable Soul", lastReset && "take the Souls away"].filter(Boolean).join(", ")} (turn it off and on)`);
-  }
-  if (all && !lastAll) {
-    for (const s of USABLE_SOULS) if (hasSoul(s.id) === false) giveSoul(s.id, "test");   // (one write each)
-  }
-  lastAll = all;
-  // (v0.11.0: group 2's Souls at once, those whose form is ready; asked again each frame until Link's Souls can be read)
-  const group2 = settings.get("group2Souls") === true;
-  if (!group2) lastGroup2 = false;
-  else if (!lastGroup2) {
-    const ready = GROUP2_SOULS.filter((s) => s.ready);
-    const has = ready.map((s) => hasSoul(s.id));
+  // (the setting "Unlock every Soul": as it is turned on, whatever Link does not have yet; asked again until his Souls can
+  // be read. v0.11.4: one left on since the last run does nothing by itself, so a save goes on as it was. v0.17.0: turned on
+  // before a save is loaded it waits for it. The settings for one group, and the test that took the Souls away, are gone)
+  if (settings.get("allSouls") !== true) allDone = false;
+  else if (!allDone) {
+    const has = USABLE_SOULS.map((s) => hasSoul(s.id));
     if (!has.includes(null)) {
-      lastGroup2 = true;
-      log.info(`bryblee: group 2: ${ready.length} of ${GROUP2_SOULS.length} Souls ready${ready.length ? `: ${ready.map((s) => s.id).join(", ")}` : ", none to give yet"}`);
-      ready.forEach((s, i) => { if (!has[i]) giveSoul(s.id, "group 2 test"); });
+      allDone = true;
+      log.info(`bryblee: every Soul unlocked: ${has.filter((x) => !x).length} given`);
+      USABLE_SOULS.forEach((s, i) => { if (!has[i]) giveSoul(s.id, "unlock every Soul"); });
     }
-  }
-  // (v0.14.0: group 3's, the same)
-  const group3 = settings.get("group3Souls") === true;
-  if (!group3) lastGroup3 = false;
-  else if (!lastGroup3) {
-    const ready = GROUP3_SOULS.filter((s) => s.ready), has = ready.map((s) => hasSoul(s.id));
-    if (!has.includes(null)) {
-      lastGroup3 = true;
-      log.info(`bryblee: group 3: ${ready.map((s) => s.id).join(", ")}`);
-      ready.forEach((s, i) => { if (!has[i]) giveSoul(s.id, "group 3 test"); });
-    }
-  }
-  // (test: the usable Souls taken away, to find them again)
-  const reset = settings.get("resetSouls") === true;
-  if (reset && !lastReset) {
-    // (items.remove takes none of a usable Soul (v0.9.29: "took 0"): the game's own remove does not take an item made
-    // from the Boomerang. Its ownership is two flags of the game's data (tools/usable_souls.py): IsGet.<item> and
-    // PouchData.<item>.StockNum, set to 0 here; how many Link then holds is logged a second later)
-    // (v0.12.0: six a frame. All of them at once, five flags each, was more than a frame takes: with 18 Souls the run of
-    // 2026-12-25 refused the last 26 writes)
-    taking = USABLE_SOULS.map((s) => s.id);
-    owed.clear(); saveOwed(); asked.clear(); unlockedAt.clear();
-  }
-  lastReset = reset;
-  if (taking.length) {
-    for (const id of taking.splice(0, 6)) {
-      const before = `had ${hasSoul(id)}, count ${held(usableRef(id))}`;
-      const did = takeSoul(id);
-      clearOld(id);   // (the picked-up item too)
-      log.info(`bryblee: usable Soul ${id} taken away (test): ${before}; ${did}`);
-    }
-    resetCheckAt = frame + 60; scanAt = frame + 15;   // (nothing looked at until the last is gone)
-  }
-  if (resetCheckAt && frame >= resetCheckAt) {
-    resetCheckAt = 0;
-    known = null; knownAt = 0;
-    log.info(`bryblee: after the test's take-away: Link has ${USABLE_SOULS.filter((s) => hasSoul(s.id)).map((s) => s.id).join(", ") || "no Soul"}`);
   }
 
   // (v0.10.3) a retired Soul's usable item taken from Link (its flags: its content item is no longer made)
@@ -345,7 +319,7 @@ export function dropsTick(frame: number) {
   // flag and a count; a count alone, the usable Soul's too, is one a loaded save brought back: set to 0 again)
   if (frame >= scanAt) {
     scanAt = frame + 15;
-    if (!taking.length && !resetCheckAt) knownTick();
+    knownTick();
     let counts = 0;
     for (const s of USABLE_SOULS) {
       const o = held(oldItem(s.id)), has = hasSoul(s.id);

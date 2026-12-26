@@ -2,7 +2,7 @@
 
 How a Soul (a transformation) is put together in Bryblee, and what a new one needs, so that it gets everything the
 current three have: Stalfos, Lizalfos and Phantom Ganon. That covers the Quick Select tile and icons, the stand-in,
-animations, inputs, the game's own weapon hits, sounds, the red flash, the two-heart limit with its five-minute
+animations, inputs, the game's own weapon hits, sounds, the red flash, the two-heart limit with its three-minute
 rest (grey icon, HUD timer, saves and Try Again), effects, and blocking.
 
 Most of it is shared code that any Soul gets for free once it has its game files and an entry in `FORMS`. The
@@ -50,7 +50,7 @@ Use `<Id>` for the Soul (e.g. `Moblin`) and `<Actor>` for the real enemy's actor
    - Hit frames: `AnimationEvent/AsNode/<graph>.baev`, the `AtCollision` events.
    - Weapon shape: `Phive/ShapeParam/<Actor>_Atk_*` and the bone its `RigidBodyControllerSensorParam` names.
    - Sounds: `Sound/Resource/Stream/*.bwav` (`SE_<Actor>_*`).
-   - The `study` setting (mod.toml, `src/main.ts` `studyTick`) logs a real one's states, frames and heights in play. Add the actor to its list.
+   - `studyTick` (`src/transform.ts`; a setting until v0.17.0, now called from `src/main.ts` while it is needed) logs a real one's states, frames and heights in play. Add the actor to its list.
 2. **Soul item and icons**: add `{ id, name, article }` to `USABLE_SOULS` (`src/souls.ts`), then run
    `tools/usable_souls.py <tree romfs> <Souls overlay romfs> <out romfs> <Id>`.
 3. **Grey icon**: `tools/rest_icons.py <tree romfs> <mod romfs> <profile romfs> <Id>` (bottle stand-in, and
@@ -117,7 +117,7 @@ Shared machinery, nothing per Soul:
 - The hit window (`inWindow`, `SWING_*`).
 - Chaining (`CHAIN_GRACE`, `CANCEL_AFTER`).
 - Hop handling (`hopTick`), lock-on (ZL, Navi's target), wall watch, footstep timing.
-- The hit-box drawing (setting `showHitbox`).
+- The hit-box drawing (`SHOW_HITBOX` in `src/transform.ts`, a setting until v0.17.0).
 
 A Soul with something unique, such as Phantom Ganon's energy ball (`BALL_TYPE`, `PG_BALL_KEYS`/`PG_BALL_LOOKS`,
 `gameBall*`), needs its own code. Keep it keyed by the Soul.
@@ -152,7 +152,7 @@ nothing here unless it adds a new kind of input.
   through `actors.tint` (Longshot patch 0004). That sets the damage-red strength on the stand-in's model colour
   component, components +0x260, the one every actor has. A new Soul's stand-in needs nothing; all three were confirmed.
   `FLASH_TEST = true` holds a full red for 45 frames, for checking a new one.
-- **Worn out**: at 8, `end()` turns Link back and the Soul rests `REST_MS` (5 minutes):
+- **Worn out**: at 8, `end()` turns Link back and the Soul rests `REST_MS` (3 minutes):
   - `restUntil`; the tile icon becomes `Item_M034d9bfb_Grey<Id>` (`restIcon`, `items.setUsableIcon`, patch 0004);
   - the HUD (`src/restHud.tsx`) shows the grey icon and the m:ss left;
   - ZR will not transform into it until the rest ends.
@@ -245,7 +245,7 @@ cmd /c "mise run build -- game D:\LongShot4.0\build\clean-4.1.0\longshot-game.ex
 | `slot 0 <state> (played)` | A role or attack state played |
 | `took N from <enemy> (x of 8)` | A hit counted toward the limit |
 | `its red flash begun` | The flash ran |
-| `two hearts taken: <Id> rests five minutes` | The rest began |
+| `two hearts taken: <Id> rests three minutes` | The rest began |
 | `Soul <Id>: grey icon` | The tile icon swapped |
 | `sound <group>: ...` | A missing WAV |
 
@@ -314,9 +314,7 @@ at the end of this section.
   cleared by its flags instead (`clearOld`, v0.11.3), and Quick Select never lists it. The game plays its own "You got"
   scene for it each time (v0.11.5: `PlayGetEventManyTimes` in its `PouchContentParam`, `tools/soul_get_event.py`: run it
   after making a new pickup); if it shows none, the mod's own notice does.
-- Test settings: **Every usable Soul at once (test)** gives them all. **Take the usable Souls away (test)** sets the
-  game's ownership flags `IsGet.<item>` and `PouchData.<item>.StockNum` to 0, because `items.remove` takes none. Turn it
-  off afterwards.
+- **Unlock every Soul** gives them all. To find one again, use a save from before it.
 
 **Look**: `tools/soul_bottles.py` makes the pickup and the got-item model the game's bottled Poe (`Item_Bottle_Poe`:
 model, colour animation, animations, effect link). It does this in both packs and in their `RSDB/ActorInfo` rows,
@@ -363,7 +361,7 @@ shared code a new Soul gets for free. Check a new Soul against every rule before
   straight to him, after its defeat, and Ganondorf's and Ganon's by the Great Fairy near Ganon's castle (v0.11.2). *Per Soul*: `DROPS` / `BOSS_SOULS` (section 10).
 - **R2 Quick Select**: mask on, only Souls listed and one put on ZR; mask off, only Link's items.
 - **R3 Transforming**: mask on, a Soul on ZR, ZR. Back to Link on B, mask off, another Soul, a map change, or death.
-- **R4 Limit**: two hearts per form, then Link is turned back and the Soul rests five minutes (grey icon, HUD timer,
+- **R4 Limit**: two hearts per form, then Link is turned back and the Soul rests three minutes (grey icon, HUD timer,
   kept in the save, cleared by Try Again).
 
 **B. Looking and sounding like the creature**
@@ -409,11 +407,9 @@ bottled soul; until v0.9.36, 20 of them still dropped as the 3.0 placeholder, th
 creature's model. A form's body is its stand-in (`Enemy_<id>_BrybleeForm`, `tools/gen_forms.py`), which takes the
 creature's own `ModelInfoRef`.
 
-**Settings (v0.9.37).** Only the test and study settings are left: **Every usable Soul at once (test)** (every Soul
-with a form), **Take the usable Souls away (test)**, **Show the hit areas (test)**, and **Study a real enemy's
-animations** (add a new creature to its list, `src/main.ts` `studyTick`, when building its Soul). Made permanent and
-removed: the energy ball's kind and look, Link silenced, the forms' own sounds, the weapon hit thickness (+0.3 m), the
-state log, the 3.0 Test Souls grant (Set A / Set B / All) and its Remove the 3.0-style Souls.
+**Settings (v0.17.0).** Two: **Transformation damage** and **Unlock every Soul** (every Soul with a form). Those for testing are
+gone; what two of them did is still in the code: `SHOW_HITBOX` draws where a swing hits, and `studyTick(actor)` logs a real
+enemy's animations (both in `src/transform.ts`; call the second from `src/main.ts` while a new Soul is made).
 
 ---
 
@@ -445,9 +441,9 @@ AtCollision frames per creature; not in the repo: they print game data).
 | Stalchild | Enemy_Stalchild, _Big | game | no | | | one swipe |
 | King Dodongo | boss: owed | script | no | 2.2 | | fire as a sweep in front, roll |
 | Dodongo | Enemy_Dodongo | script | no | 1.3 | | fire as a sweep, tail spin |
-| Tektite | Enemy_Tektite_Red, _Blue | game | no | | | hops; jump blow |
+| Tektite | Enemy_Tektite_Red, _Blue | game | no | | | leap; ZR its other colour (tektite_blue.py), blue skates on water |
 
-**To test, each Soul** (grant them with **Every usable Soul at once (test)**):
+**To test, each Soul** (grant them with **Unlock every Soul**):
 
 1. ZR with the mask: the form appears with its own model, Link hidden and silent (R5). Log: `transformed into <id>`,
    then `its own states play`.
@@ -460,7 +456,7 @@ AtCollision frames per creature; not in the repo: they print game data).
    block (R14).
 6. The camera: wider for the large ones and the fliers (R17).
 7. Kill one of the creature in the world (with Link not owning its Soul): it drops the bottled Soul (R1).
-8. Anything wrong: turn on **Study a real enemy's animations** with that creature, and send the log: the frames and
+8. Anything wrong: turn on `studyTick` with that creature, and send the log: the frames and
    states are corrected from it.
 
 **Not yet**: Kotake's, Twinrova's and King Dodongo's ranged attacks (each needs its own shot, not Phantom Ganon's

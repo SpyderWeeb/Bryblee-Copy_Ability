@@ -12,17 +12,19 @@ import { isSelected, registerUsable, setUsableCount } from "longshot/items";
 import * as itemsNs from "longshot/items";
 import { GROUP2_SOULS, GROUP3_SOULS, PICKUP_ONLY, RETIRED_SOULS, USABLE_SOULS, usableRef } from "./souls";
 import { restHudStart } from "./restHud";
+import { restNotice } from "./restNotice";
+import { soulBookStart } from "./soulBook";
+import { hairGone, hairTick } from "./hair";
 import { dropsTick, hasSoul } from "./drops";
-import { aliveAgain, cutsceneStarts, end as endForm, linkFell, looseDrop, maskHeldByForm, noteDeath, restTick, setInPlay, studyTick, tick as formTick, transformed } from "./transform";
+import { aliveAgain, cutsceneStarts, end as endForm, linkFell, looseDrop, maskHeldByForm, noteDeath, onRest, restTick, setInPlay, tick as formTick, transformed } from "./transform";
 import { mapLoading } from "longshot/game";
 import log from "longshot/log";
-import settings from "longshot/settings";
 
-// The mask: the Bryblee mask took the Zora mask's slot (its item and worn actor point at the Majora-style Amiibo2 mask).
+// The mask: Bryblee's own (Glimmerwing, v0.15.0) in the Zora mask's slot: the game's Zora mask with the mod's model.
 const MASK_FLAG = "PlayerStatus.EquipHeadArmor";       // the mask on the D-pad's up, worn or not (text flag)
 const MASK_ON_FLAG = "PlayerStatus.IsActiveHeadArmor"; // whether it is on (switch)
 const HAND_FLAG = "PlayerStatus.AssignableItem.Child"; // the child's item in hand (Enum flag)
-const isBryblee = (name: string | null) => !!name && /Mask_(Zora|Amiibo2)/.test(name);
+const isBryblee = (name: string | null) => !!name && /Mask_Zora/.test(name);
 
 let lastMask = "";     // "<name>|<on>"
 let lastHand = "";
@@ -131,18 +133,19 @@ function watchChosen() {
   }
 }
 
-mapLoading.on(() => { looseDrop(); endForm("a map change"); });
-let lastStudy = 0, studyAsked = false;
+mapLoading.on(() => { looseDrop(); endForm("a map change"); hairGone(); });
 
-log.info("bryblee: v0.14.2 loaded");
+log.info("bryblee: v1.0.0 loaded");
 
 let modeWas = "", aliveSeen = false, frameNo = 0;
+soulBookStart();   // (v0.16.3)
+onRest(restNotice);   // (v0.16.4)
 try { restHudStart(); } catch (e) { log.warn(`bryblee: the resting Souls' HUD: ${e}`); }
-update.on(() => {
+update.on((now) => {
   frameNo++;
-  restTick();   // (v0.9.18: a resting Soul's time left on its tile, menus included)
   const mode = state().mode;
-  setInPlay(mode === "play");
+  setInPlay(mode === "play", now.dt);   // (v0.16.5: the rests' clock too)
+  restTick();   // (v0.9.18: a resting Soul's time left on its tile, menus included)
   if (mode === "movie" && modeWas !== "movie") cutsceneStarts();   // (v0.13.8)
   if (transformed()) {
     if (mode !== modeWas) log.info(`bryblee: the game's mode ${mode} while transformed`);
@@ -163,14 +166,5 @@ update.on(() => {
   if (wornForm !== selectWorn || (wornForm && !chosenNow && frameNo % 30 === 0)) { selectWorn = wornForm; selectSoul(wornForm); }
   watchSelector(wornForm);
   formTick(wornNow || maskHeldByForm(), chosenNow);   // (the mask lowered while transformed counts as worn)
-  const st = settings.get("study") as number;
-  if (st !== lastStudy) { lastStudy = st; studyAsked = st > 0; }
-  if (studyAsked) { studyAsked = false; void studyTick(["", "Enemy_Stalfos", "Enemy_Lizalfos", "Enemy_DungeonBoss_PhantomGanon", "DungeonBossPhantomGanon_Bullet_LightBall", "Bryblee_PhantomGanonBall",
-    // (v0.10.0: the new forms' creatures)
-    "Enemy_Moblin", "Enemy_Moblin_Club", "Enemy_Dinolfos", "Enemy_SkullKid", "Enemy_Wolfos", "Enemy_MiddleBoss_DarkLink",
-    "Enemy_MiddleBoss_GerudoThief", "Enemy_IronKnuckle_Silver", "Enemy_DungeonBoss_Kotake", "Enemy_DungeonBoss_Koume", "Enemy_DungeonBoss_Twinrova",
-    "Enemy_DungeonBoss_Ganondorf", "Enemy_DungeonBoss_Ganon", "Enemy_Stalchild", "Enemy_DungeonBoss_Dodongo", "Enemy_Dodongo",
-    "Enemy_Tektite_Red",
-    ...GROUP2_SOULS.map((s) => s.actor), ...GROUP3_SOULS.map((s) => s.actor)][st] || null); }
-  else void studyTick(null);
+  hairTick(wornNow && !transformed(), now.dt);   // (v0.15.0; transformed, the mask is hidden with him)
 });

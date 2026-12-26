@@ -297,6 +297,12 @@ type Form = {
   // (v0.13.0) X: it blows itself up, a real bomb (`state` played while it flashes); its Soul then rests `rest` seconds
   bomb?: { rest: number };
   idleRate?: number;        // (v0.13.1) its idle's pace
+  swim?: { speed: number; rise: number };   // (v0.15.5) one at home in water: how fast it goes there, and up and down, m/s
+  // (v0.16.0) ZR changes its colour: the stand-in of the other colour (the blue Tektite). `skates`: the other colour's: it
+  // stands on water and skates over it, at most so fast (m/s); `skating`: as it is on the water
+  blue?: string;
+  skates?: number;
+  skating?: boolean;
   water?: "own" | "touch";  // (v0.13.1) "own": at home in water; "touch": any water turns it back (fire); others: deep water
   // (v0.10.1) More slots that play the body's state too (a graph whose legs are a slot of their own: Ganon's Lower),
   // and states played once on slots of their own as the form begins
@@ -327,7 +333,7 @@ export const FORMS: Record<string, Form> = {
                "GuardShockQuick", "BackStep_Ed", "BigDamageBack", "DictionaryPose1", "DictionaryPose2", "JumpAttack_St",
                "QuickTurn", "Sleep", "Stun_Lp"],
     // (Wait, Run, JumpAttack_Lp, JumpAttack, BackStep and WeaponAttackChance are not taken: never used)
-    // (with the name check opened, D:\LongShot4.0\Longshot game/crates/api/src/services/animations.rs: its own idle,
+    // (with the name check opened, Longshot's game/crates/api/src/services/animations.rs: its own idle,
     // run, slash and whole leap)
     extra: ["Wait", "Run", "WeaponAttackChance", "JumpAttack_Lp", "JumpAttack", "BackStep"],
     roles: { idle: ["Wait", "NoGuardWait"], walk: ["Walk"], run: ["Run", "Walk"], turn: ["QuickTurn"],
@@ -1021,6 +1027,7 @@ export const FORMS: Record<string, Form> = {
     // (it hops: its jump (PreJump 10, Jump_St, Jump_Lp 31) and its landing blow (Attack 33, AtCollision from 3)
     // (v0.10.1: given up in v0.10.0: its legs' shapes missing from the pack, fixed; the plain one if it still is)
     puppets: ["Enemy_Tektite_BrybleeForm", "Enemy_Tektite_BrybleeFormP"],
+    blue: "Enemy_TektiteBlue_BrybleeForm",   // (v0.16.0: ZR: red or blue; blue it skates over water: TEKTITE_BLUE below)
     accepted: [],
     extra: ["Wait", "Walk", "Jump_Start"],
     roles: { idle: ["Wait"], walk: ["Walk"], run: ["Walk"], turn: ["Turn", "Walk"], air: ["Jump_Start"],
@@ -1253,7 +1260,7 @@ export const FORMS: Record<string, Form> = {
     hurt: ["Reaction", 25],
     track: { state: "Walk", angle: 0 },
     shock: { power: 2, frames: 60, keys: ["Counter_Attack"] },   // (v0.13.0)
-    water: "own",   // (v0.13.1)
+    water: "own", swim: { speed: 3, rise: 2 },   // (v0.13.1; v0.15.5)
     float: { lift: 1.0, gap: 8 },
     moveRate: 0.45,
     view: 1, dolly: { scale: 0.7, lift: 0, fov: 1 },
@@ -1316,7 +1323,7 @@ export const FORMS: Record<string, Form> = {
     // StingerParam AttackMoveSpeed 16 m/s, AttackRange 15), round again with Attack_Skate_Turn 40; then its flip
     // (Attack_Flip 60) at what is close. No AtCollision in either: the script's blows. ZR: it digs in, as the real one does:
     // Dig 67 (drawn down into the ground as it goes: its AI lowers the real one), along under it to its mark (to 10 m), out
-    // with JumpOut (Takeoff 134, up by its 33rd frame; cut at 80). On land only: in deep water Link swims as ever)
+    // with JumpOut (Takeoff 134, up by its 33rd frame; cut at 80). On land only: in deep water it swims: `swim`)
     puppets: ["Enemy_Stinger_BrybleeForm"],
     accepted: [],
     extra: ["Walk", "Attack_Assault", "Attack_Flip"],
@@ -1335,7 +1342,7 @@ export const FORMS: Record<string, Form> = {
     hurt: ["Damage", 24],
     track: { state: "Walk", angle: 90 },
     float: { lift: 1.1, gap: 8 },
-    moveRate: 1.1, water: "own", animRate: 1.25, flap: { per: 1.125, min: 1.25, max: 10 },   // (v0.13.0: Swim beats its fins twice in 421 frames: at a run, twice a second)
+    moveRate: 1.1, water: "own", swim: { speed: 6.5, rise: 3.5 }, animRate: 1.25, flap: { per: 1.125, min: 1.25, max: 10 },   // (v0.13.0: Swim beats its fins twice in 421 frames: at a run, twice a second)
     view: 1, dolly: { scale: 0.9, lift: 0.2, fov: 1 },
     reach: 0.4, radius: 0.8, power: 2, jumps: false,
   },
@@ -2210,7 +2217,17 @@ let lastUp = false;
 let padSub: any = null;
 let inPlay = true;
 /** Whether the game is in play now (main.ts, every frame in any mode). */
-export function setInPlay(on: boolean) { inPlay = on; }
+// (v0.16.5) The rests' clock, ms: only while the game runs with Link in it. It was the clock on the wall: two minutes in the
+// pause menu and a Soul was ready. Not in the pause menu, a menu that stops Link (Quick Select: player.state() is null then),
+// a cutscene, a loading, or with the game closed
+let playClock = 0;
+export function setInPlay(on: boolean, dt = 0) {
+  inPlay = on;
+  if (!on || !(dt > 0)) return;
+  let there = true;
+  try { const st = (playerNs as any).state; if (typeof st === "function") there = st() !== null; } catch (e) { /* */ }
+  if (there) playClock += Math.min(dt, 0.25) * 1000;   // (a hitch is no quarter of a minute)
+}
 // A creature lifts nothing and opens no chest (v0.9.31): while one is near Link, A is kept from the game. Liftable things
 // are the actors whose snapshot has a liftable state (pots, boxes, rocks, bombs: `lift`, free on the ground); chests are
 // the game's treasure boxes, Obj_TBox_* (not their pedestals). Looked for every 5 frames.
@@ -2248,7 +2265,7 @@ function grabWatch(link: any) {
     }
   } catch (e) { /* */ }
   grabNear = !!found;
-  grabPrompt(grabNear);
+  grabPrompt(grabNear || wading() || onLake());   // (v0.15.5: in water, no Dive and no Dash)
   if (found && found !== grabLogged) log.info(`bryblee: form ${form}: ${found} near: A kept from the game, the action ring hidden`);
   grabLogged = found;
 }
@@ -2302,6 +2319,7 @@ function padHold(on: boolean) {
             d.left.x = stickSign * Math.sin(rad(a)) * m; d.left.y = Math.cos(rad(a)) * m;
           }
         }
+        if (form && (wading() || onLake())) { d.buttons.a = false; d.buttons.x = false; }   // (v0.15.5: Link's dive and dash)
         if (form && grabNear) d.buttons.a = false;   // (v0.9.31: a pot, a box or a chest by Link: not lifted, not opened)
       });
     } catch (e) { log.warn(`bryblee: Link's buttons cannot be kept from the game while transformed: ${e}`); }
@@ -2409,11 +2427,15 @@ function setLinkShown(link: any, shown: boolean) {
 
 // ---- what a form can take (v0.9.18) ---------------------------------------------------------------------------
 // Each time Link is a creature it takes at most two hearts (hits that land and blocks it cannot make); then he is
-// turned back by force and that Soul rests five minutes (wall-clock, so it counts through menus): its quick-menu tile
+// turned back by force and that Soul rests three minutes (of play: v0.16.5, `playClock`): its quick-menu tile
 // and HUD show the time left (minutes rounded up while more than one is left, then seconds), and ZR does nothing with
 // it until then. Turning back otherwise, or dying, leaves no rest. Not kept past a restart of the game.
 const FORM_LIFE = 8;                  // (quarter hearts: two hearts)
-const REST_MS = 5 * 60 * 1000;
+const REST_MS = 3 * 60 * 1000;   // (v0.16.4: three minutes, the user's choice; five before)
+// (v0.16.4) Told on the screen (restNotice.tsx, set by main.ts): a Soul that begins to rest and why, or ZR pressed with one
+let restSay: ((soul: string, left: () => number, why: string) => void) | null = null;
+export function onRest(f: (soul: string, left: () => number, why: string) => void) { restSay = f; }
+function restTell(soul: string, why: string) { try { restSay?.(soul, () => restLeft(soul), why); } catch (e) { log.warn(`bryblee: the notice of a resting Soul: ${e}`); } }
 let taken = 0, wornOut = false;
 // (v0.13.5) Turning back and into the creature again does not heal it: what each Soul has taken is kept for a minute after
 // it is left, in play (menus and pauses do not count), and goes on from there. Nothing shows it. A whole minute as Link or
@@ -2430,7 +2452,7 @@ function hurtStart(soul: string): number {
 function hurtEnd(soul: string, why: string) {
   if (why === "Link fell") return;
   // (the last hit and B at once: its rest all the same)
-  if (wornOut && restLeft(soul) <= 0) { restUntil.set(soul, Date.now() + REST_MS); restShown.delete(soul); restIcon(soul, true); restSave(true); log.info(`bryblee: two hearts taken: ${soul} rests five minutes`); }
+  if (wornOut && restLeft(soul) <= 0) { restUntil.set(soul, playClock + REST_MS); restShown.delete(soul); restIcon(soul, true); restSave(true); log.info(`bryblee: two hearts taken: ${soul} rests three minutes`); restTell(soul, "Too much damage!"); }
   if (restLeft(soul) > 0) hurtKept.delete(soul);
   else if (taken > 0) hurtKept.set(soul, { taken, at: frame });
 }
@@ -2490,7 +2512,7 @@ function flashTick(p: any) {
   } catch (e) { log.warn(`bryblee: form ${form}: its red flash: ${e}`); flashAt = -1; return; }
   flashAt = done ? -1 : flashAt + 1;
 }
-function restLeft(soul: string): number { return Math.max(0, (restUntil.get(soul) ?? 0) - Date.now()); }
+function restLeft(soul: string): number { return Math.max(0, (restUntil.get(soul) ?? 0) - playClock); }
 // The resting Souls and their time left, for the HUD (restHud.tsx): each by its item's name, as the game draws its icon
 // (v0.13.0) `on`: the Soul in use and the time left of it, for a form only usable a while
 export function restingSouls(): { id: string; item: string; left: number; on?: boolean }[] {
@@ -2509,7 +2531,7 @@ export function restingSouls(): { id: string; item: string; left: number; on?: b
 const REST_KEY = "restLeft";
 let diedPending = false, restSaveWarned = false, restSavedAt = 0;
 function restSave(force = false) {
-  const now = Date.now();
+  const now = playClock;
   if (!force && now - restSavedAt < 1000) return;
   restSavedAt = now;
   const left: Record<string, number> = {};
@@ -2537,9 +2559,9 @@ try {
     for (const s of USABLE_SOULS) { if (restUntil.has(s.id)) { restUntil.delete(s.id); restShown.delete(s.id); try { setUsableCount(usableRef(s.id), -1); } catch (x) { /* */ } restIcon(s.id, false); } }
     let kept: any = null;
     try { kept = save.get(REST_KEY); } catch (x) { /* */ }
-    const now = Date.now();
+    const now = playClock;
     for (const s of USABLE_SOULS) {
-      const left = Number(kept?.[s.id] ?? 0);
+      const left = Math.min(REST_MS, Number(kept?.[s.id] ?? 0));   // (v0.16.4: one saved with five minutes)
       if (left > 0) { restUntil.set(s.id, now + left); restIcon(s.id, true); log.info(`bryblee: Soul ${s.id} rests on from the save: ${Math.ceil(left / 1000)} s left`); }
     }
   });
@@ -2575,12 +2597,14 @@ async function start(soul: string) {
   const resting = restLeft(soul);
   if (resting > 0) {
     if (restLogs++ < 20) log.info(`bryblee: Soul ${soul} is resting: ${Math.ceil(resting / 1000)} s left`);
+    restTell(soul, "");   // (v0.16.4)
     return;
   }
   busy = true;
   try {
     yaw = link.rotation?.yaw ?? 0;
-    const types = f.puppets;
+    // (v0.16.0: red as he transforms; where he swims, blue: red it would be turned back at once)
+    const types = f.blue && (await waterOver(link.position)) >= SWIM - 0.25 ? [f.blue, ...f.puppets] : f.puppets;
     for (const type of types) {
       const key = await spawn({ type, position: link.position, rotation: { yaw } });
       if (!key) { log.warn(`bryblee: form ${soul}: the game made no ${type}`); continue; }
@@ -2589,10 +2613,11 @@ async function start(soul: string) {
       if (!p || !now) { remove(key); continue; }
       taken = hurtStart(soul); wornOut = false; flashAt = -1;
       plainPuppet = /FormP$/.test(type); mimicBones = null; mimicFailed = false; mimicLogs = 0; ramAt.clear();
+      blue = type === f.blue; colour = null; colourWant = 0; skate = null; bedUnder = 0; coat(soul);   // (v0.16.0)
       puppetKey = key; form = soul; playsLogged = 0; role = null; atk = null; queued = false; comboStep = 0; hop = null; hopArmed = 0;
       goneOn = false; auraAt = frame + 20; refusedFx.clear(); touched.clear();   // (v0.12.0)
       copy = null; copyUsed = false; copyAt = frame + 8; copyAura = 0; copyAsked.length = 0; showing = "";   // (v0.13.0)
-      mates.length = 0; mateAt = frame + 6; burning.clear(); whirlYaw = 0; air = null; boom = null; bound = false; useStart(soul); larvae.length = 0; depth = 0; wetFor = 0; beat = null;
+      mates.length = 0; mateAt = frame + 6; burning.clear(); whirlYaw = 0; air = null; sea = null; boom = null; bound = false; useStart(soul); larvae.length = 0; depth = 0; wetFor = 0; beat = null;
       tail = null; brood.length = 0; drawnFor = null;   // (v0.14.0)
       cancelOwn();
       setLinkShown(now, false);
@@ -2665,7 +2690,7 @@ const SFX: Record<string, Record<string, number>> = {   // group -> its variants
   Stalchild: { step: 4, rattle: 3, swing: 2, attack: 4, land: 2, guard: 2, hurt: 3, appear: 3 },
   KingDodongo: { step: 4, attack: 1, swing: 1, charge: 1, dash: 1, dashend: 2, hurt: 2, appear: 1 },
   Dodongo: { step: 4, rattle: 3, swing: 1, attack: 3, hurt: 3, appear: 2 },
-  Tektite: { step: 3, attack: 3, swing: 1, jump: 3, hop: 2, land: 3, hurt: 3, appear: 3 },
+  Tektite: { step: 3, attack: 3, swing: 1, jump: 3, hop: 2, land: 3, hurt: 3, appear: 3, skate: 1, stroke: 3, splash: 2 },
   // (v0.12.0: group 2)
   Keese: { step: 3, attack: 3, dash: 1, hurt: 2, appear: 3 },
   GohmaLarva: { step: 4, run: 4, attack: 3, jump: 1, land: 3, hurt: 3, appear: 3 },
@@ -2775,8 +2800,15 @@ export function end(why: string) {
   vault = null; vaultBusy = false;
   copyDrop(); matesDrop(); burnEnd(); boomDrop(); useEnd(form); hurtEnd(form, why); swarmDrop();   // (v0.13.0)
   jetsDrop(); broodDrop(); tail = null; drawnFor = null;   // (v0.14.0)
+  if (sea) {   // (v0.15.5: turned back under water: he comes up at 1.8 m/s, and is not hurt for want of air on the way)
+    const up = Math.max(0, sea.top - (air?.y ?? sea.top));
+    if (up > 1.2 && setInvincible) { try { if (invOn || setInvincible(true)) { invOn = true; invAfter = Math.max(invAfter, frame + Math.min(1800, Math.round(up / 1.8 * 60) + 90)); } } catch (e) { /* */ } }
+    sea = null; depth = 0;
+  }
   if (air) { softFall = true; softAt = frame; }   // (v0.13.0: Link is where it was, and falls from there unhurt)
   air = null;
+  if (colour?.key) remove(colour.key);   // (v0.16.0)
+  colour = null; colourWant = 0; skateDrop(); blue = false; coat(form);
   fxDropAll();   // (v0.10.38: its flames and landed shots gone with it: a breath cut short left one burning)
   damageRulesOff();   // (v0.10.40: Link's own blows at their full strength again)
   iceThawAll();  // (v0.10.39: nothing left frozen)
@@ -3040,8 +3072,9 @@ function hitAreaClear() {
   for (const sh of [...hitArea.rings, ...hitArea.posts, hitArea.reach, ...hitArea.marks]) { try { sh?.release(); } catch (e) { /* */ } }
   hitArea = null;
 }
+const SHOW_HITBOX = false;   // (v0.17.0: a setting until then. true while a new form's reach is tuned)
 function hitAreaTick(p: any) {
-  if (hitAreaFailed || !form || !p?.position || !settings.get("showHitbox")) { hitAreaClear(); bladeDrawClear(); return; }
+  if (hitAreaFailed || !form || !p?.position || !SHOW_HITBOX) { hitAreaClear(); bladeDrawClear(); return; }
   if (bladeNow) { hitAreaClear(); bladeDraw(); return; }
   bladeDrawClear();
   const f = FORMS[form], R = f.radius + 1.2, at = p.position, fw = forward();
@@ -3138,6 +3171,11 @@ damaged.on((e: any) => {
   // taken at that much, v0.9.17)
   if (e.type === "Player" && (e.amount ?? 0) > 0) hitOnLink.set(e.ownerType || e.sourceType || "?", e.amount);
   if (!form) return;
+  if (sea && e.type === "Player" && (e.amount ?? 0) > 0 && !e.ownerType && (!e.sourceType || e.sourceType === "Player")) {   // (v0.15.5: the want of air: it breathes water)
+    try { const life = flags.get("PlayerStatus.Life"); if (typeof life === "number") flags.set("PlayerStatus.Life", life + e.amount); } catch (ex) { /* */ }
+    if (reachLogs++ < 30) log.info(`bryblee: form ${form}: ${e.amount} taken under water (${e.damageType ?? "no type"}): given back`);
+    return;
+  }
   if (boom && /Bomb/.test(e.sourceType || "")) boom.heard = true;   // (v0.13.0: something took its blast)
   if (e.type === "Player" && FORMS[form].shock && (e.amount ?? 0) > 0) shockBack(e);   // (v0.13.0)
   if (e.type === "Player" && (BINDERS.test(`${e.ownerType || ""} ${e.sourceType || ""}`) || (!e.ownerType && !e.sourceType && holder(linkInfo(), /^Attack_/)))) { bound = true; return; }   // (v0.13.2: their only blow is their hold)
@@ -3165,7 +3203,7 @@ damaged.on((e: any) => {
         if (armorLogs++ < 30) log.info(`bryblee: form ${form}: ${e.ownerType || e.sourceType || "?"} hit its armour (${side}): no harm`);
         return;
       }
-      // (v0.10.16: destroyed: turned back at the next tick and the Soul rests five minutes, as two hearts taken do)
+      // (v0.10.16: destroyed: turned back at the next tick and the Soul rests three minutes, as two hearts taken do)
       log.info(`bryblee: form ${form}: hit from behind by ${e.ownerType || e.sourceType || "?"}: destroyed, back to Link, its Soul rests`);
       wornOut = true;
       return;
@@ -3284,7 +3322,7 @@ function invincibleTick() {
   const h = f?.float ? flierHeight() : 0;
   const high = invOn ? h >= INV_DOWN : h >= INV_UP;
   const armor = !!f?.frontArmor && armorClear();
-  const want = high || armor || goneNow() || !!boom?.up;   // (v0.12.0: under the ground, or vanished; v0.13.0: about to blow up)
+  const want = high || armor || goneNow() || !!boom?.up || (!!sea && sea.under > 390 && !seaNear);   // (v0.12.0: under the ground, or vanished; v0.13.0: about to blow up)
   if (want === invOn) return;
   try {
     const ok = setInvincible(want);
@@ -4070,7 +4108,7 @@ function attackTick(p: any, link: any): boolean {
     if (air?.wall && frame - air.wall.f <= 3 && -(L.dir.x * air.wall.nx + L.dir.z * air.wall.nz) > 0.3) step = 0;   // (v0.13.1: a wall on its way)
     if (a.leap?.reaim && atk.n > a.lunge.from) { const h = homeStep(L, a.leap, a.lunge.to - atk.n); if (h !== null) step = h; }
     const floats = !!FORMS[form!].float;
-    const q = L.pos, gy = air || (L.noGround && floats) ? q.y : L.ground ?? q.y;   // (a flier goes on over a gap at its level)
+    const q = L.pos, gy = (air && !skate) || (L.noGround && floats) ? q.y : L.ground ?? q.y;   // (a flier goes on over a gap at its level)
     if (L.noGround && !floats) L.stopped = "a ledge";
     else if (gy - q.y > 0.6) L.stopped = "a rise too steep";
     else {
@@ -4082,7 +4120,7 @@ function attackTick(p: any, link: any): boolean {
         void ray({ x: ax, y: q.y + 1.5, z: az }, { x: ax, y: q.y - 2.5, z: az },
                  { characters: false, ignore: puppetKey ?? undefined }).then((h: any) => {
           if (!h || L.stopped) return;
-          if (h.hit) { L.ground = h.position.y; L.noGround = false; } else L.noGround = true;
+          if (h.hit) { L.ground = h.position.y; L.noGround = false; L.wet = h.kind === "water"; } else L.noGround = true;
         }).catch(() => { /* */ });
       } catch (e) { /* (no ray: the height kept) */ }
     }
@@ -4118,7 +4156,10 @@ function attackTick(p: any, link: any): boolean {
   if (!atk.ranged) {
     const lp = a.leap;
     if (lp && !a.gone && atk.n === lp.from) sfx(bank.leap ? "leap" : "jump");
-    if (lp && !a.gone && atk.n === lp.to) sfx(bank.slam ? "slam" : "land");
+    if (lp && !a.gone && atk.n === lp.to) {
+      sfx((atk.lunge as any)?.wet && bank.splash ? "splash" : bank.slam ? "slam" : "land");
+      if ((atk.lunge as any)?.wet && f.blue) emitKeys(p.actor, ["\u6c34\u98db\u6cab"], `form ${form}: down on the water`);   // (v0.16.0: 水飛沫, its splash)
+    }
     for (const [n, group] of a.sounds ?? []) if (atk.n === n) { const v = sfx(group, a.letGo?.end && group === "breathloop" ? { loop: true } : {});   // (v0.14.2: hers goes on, not begun again)
       if (a.letGo) { if (a.letGo.end) breathHush(); breathVoice = v; } }   // (v0.12.0)
     if (a.element === "fire" && atk.n % 6 === 0 && hurting()) { const q = bodyAt(link); if (q) fireLight(q, 1.2, "its fire"); }   // (v0.12.0)
@@ -4489,7 +4530,7 @@ function useStart(soul: string) {
   const u = FORMS[soul].use;
   if (!u) return;
   const had = useLeft.get(soul);
-  if (!had || Date.now() - had.at >= u.rest * 1000) useLeft.set(soul, { left: u.secs * 60, at: Date.now() });
+  if (!had || playClock - had.at >= u.rest * 1000) useLeft.set(soul, { left: u.secs * 60, at: playClock });
   log.info(`bryblee: form ${soul}: ${Math.ceil(useLeft.get(soul)!.left / 60)} s of it`);
 }
 function useTick(soul: string): boolean {
@@ -4501,12 +4542,13 @@ function useTick(soul: string): boolean {
   useLeft.delete(soul);
   return true;
 }
-function useEnd(soul: string) { const u = useLeft.get(soul); if (u) u.at = Date.now(); }
-function endResting(ms: number, why: string) {
+function useEnd(soul: string) { const u = useLeft.get(soul); if (u) u.at = playClock; }
+function endResting(ms: number, why: string, say: string) {
   const soul = form!;
-  restUntil.set(soul, Date.now() + ms); restShown.delete(soul); restIcon(soul, true); restSave(true);
+  restUntil.set(soul, playClock + ms); restShown.delete(soul); restIcon(soul, true); restSave(true);
   end(why);
   restTick();
+  restTell(soul, say);   // (v0.16.4)
 }
 
 // ---- the Biri's shock -----------------------------------------------------------------------------------------------------
@@ -4607,7 +4649,7 @@ function boomTick(p: any, link: any): boolean {
   invAfter = frame + 60;
   const rest = FORMS[form!].bomb!.rest;
   if (real) B.key = null;   // (the game's to clear away)
-  endResting(rest * 1000, `it blew itself up: ${form} rests ${rest} seconds`);
+  endResting(rest * 1000, `it blew itself up: ${form} rests ${rest} seconds`, "Boom!");
   return false;
 }
 function boomDrop() {
@@ -4644,6 +4686,8 @@ function airStart(at: V3, v: { x: number; z: number }, why: string, low = false)
   if (airLogs++ < 20) log.info(`bryblee: form ${form}: flying (${why}) at ${at.y.toFixed(1)} m`);
 }
 function airTick(link: any) {
+  if (sea) return seaTick(link);   // (v0.15.5)
+  if (skate) return skateTick(link);   // (v0.16.0)
   const A = air!, f = FORMS[form!].float!.fly!;
   floatHeld = true; A.n++;
   if (carried()) {   // (its swoop places Link: it flies on from where that ends)
@@ -4741,7 +4785,7 @@ function airLook(A: NonNullable<typeof air>, way?: { x: number; z: number }) {
   const o = { characters: false, ignore: puppetKey ?? undefined }, dry = { ...o, water: false };
   const nothing = () => { /* */ };
   try {
-    void ray({ x: A.x, y: A.y + 1.0, z: A.z }, { x: A.x, y: A.y - 60, z: A.z }, o).then((h: any) => {
+    void ray({ x: A.x, y: A.y + 1.0, z: A.z }, { x: A.x, y: A.y - 60, z: A.z }, sea || skate ? dry : o).then((h: any) => {
       if (air !== A) return;
       if (h?.hit && !h.inside) { A.floor = h.position.y; A.water = h.kind === "water"; A.none = 0; A.good = { x: A.x, z: A.z }; }
       else { A.floor = null; A.none++; }
@@ -4822,6 +4866,309 @@ function softFallTick() {
 }
 
 // ==== v0.13.1 ======================================================================================================
+// ---- Link turned with it (v0.16.1) ------------------------------------------------------------------------------------------
+// One the stick turns on the spot (the Tektite), or that the mod moves (in the air, in or on water), turned alone: Link under
+// it stood as he had. ZL with no enemy ahead brings the game's camera behind Link, and the creature took his facing: both
+// swung round to where he had last looked. Now he is turned with it, each frame, so ZL goes the way it faces
+let faceMiss = 0, faceSaid = false;
+function faceLink(link: any) {
+  if (!link.rotation) return;
+  const d = Math.abs(((yaw - link.rotation.yaw + 540) % 360 + 360) % 360 - 180);
+  if (d < 0.5) { faceMiss = 0; return; }
+  try { setRotation(link.actor, { yaw, pitch: 0, roll: 0 }); } catch (e) { if (!faceSaid) { faceSaid = true; log.warn(`bryblee: Link cannot be turned: ${e}`); } return; }
+  faceMiss = d > 25 ? faceMiss + 1 : 0;
+  if (faceMiss === 40 && !faceSaid) { faceSaid = true; log.warn(`bryblee: form ${form}: Link does not turn with it: ${d.toFixed(0)} degrees off`); }
+}
+// ---- in deep water (v0.15.5) ------------------------------------------------------------------------------------------------
+// The Stinger and the Biri swim in it, as the Guay flies in the air: X held goes up, A held goes down, else it keeps its
+// depth; no higher than under the surface, no lower than the bed. Before, Link swam on the surface under them, with his Dive
+// and Dash prompts, and dived. The mod moves him, as in free flight (`air`); where Link stands in it again it is over. Up a bank
+// it swims against at the surface it climbs by itself, up to 1.7 m. Link does not drown: the game takes a heart's part from 7
+// seconds under on, every 2 seconds; he is held invincible against it while no enemy is near, and given it back when one is
+type Sea = { top: number; under: number; dry: number; bank: number; at: V3 | null; out: { from: V3; to: V3; n: number } | null };
+let sea: Sea | null = null, seaLogs = 0, seaNear = false, seaOutAt = -100;
+const wading = () => !!form && FORMS[form].water === "own" && (!!sea || depth > 0.5);
+function seaCheck(link: any, f: Form) {
+  if (sea || air || vault || atk || f.water !== "own" || !f.swim || !link.position || depth < SWIM || frame - seaOutAt < 20) return;
+  const p = link.position, v = link.velocity ?? { x: 0, y: 0, z: 0 }, k = Math.min(1, f.swim.speed / Math.max(0.01, Math.hypot(v.x, v.z)));
+  sea = { top: p.y + depth, under: 0, dry: 0, bank: 0, at: null, out: null };
+  air = { x: p.x, y: p.y, z: p.z, vx: v.x * k, vy: Math.max(-4, Math.min(0, v.y)), vz: v.z * k, base: p.y, n: 0, floor: null, water: true, none: 0,
+          good: { x: p.x, z: p.z }, wall: null, roof: -100, low: false, step: -100, knee: -100, head: -100, over: -100, edge: -100, hug: false, line: null, ahead: null };
+  glide = null; vault = null; climbHold = null; wall = null; seaNear = false;
+  if (seaLogs++ < 30) log.info(`bryblee: form ${form}: swimming, the surface at ${sea.top.toFixed(1)} m`);
+}
+function seaEnd(why: string) {
+  if (!sea) return;
+  if (seaLogs++ < 60) log.info(`bryblee: form ${form}: no longer swimming (${why})`);
+  if (air) { lastLevel = air.y; floorBelow = air.y; }   // (a float that starts now starts from here)
+  groundTrail.length = 0; glide = null;
+  sea = null; air = null; depth = 0; lastAt = null; seaOutAt = frame; softFall = true; softAt = frame;
+}
+function seaTick(link: any) {
+  const A = air!, S = sea!, f = FORMS[form!], sw = f.swim!, lift = f.float?.lift ?? 0;
+  floatHeld = true; A.n++; S.under++;
+  depth = Math.max(0.01, S.top - A.y);
+  if (S.under % 10 === 0) seaNear = list({ near: { position: { x: A.x, y: A.y, z: A.z }, within: 6 }, nearest: true, limit: 16 }).some((e: any) => isEnemy(e));
+  if (S.out) {   // (up a bank: first up, then over)
+    const o = S.out, t = Math.min(1, ++o.n / 26), e = (x: number) => { const c = Math.max(0, Math.min(1, x)); return c * c * (3 - 2 * c); }, u = e(t / 0.65), w = e((t - 0.3) / 0.7);
+    A.x = o.from.x + (o.to.x - o.from.x) * w; A.z = o.from.z + (o.to.z - o.from.z) * w; A.y = o.from.y + (o.to.y - o.from.y) * u; A.vx = A.vy = A.vz = 0;
+    try { setPosition(link.actor, { x: A.x, y: A.y, z: A.z }); } catch (err) { /* */ }
+    if (t >= 1) seaEnd("up the bank");
+    return;
+  }
+  const bed = A.floor !== null ? A.floor + 0.02 : -1e9, high = Math.max(bed, S.top - lift - 0.3);   // (its own back under the surface, where that is deep enough)
+  if (carried()) {
+    const L = atk!.lunge as any, g = L && atk!.a.lunge && atk!.n >= atk!.a.lunge.from ? L.pos : atk!.base;
+    if (g) { if (g.y < bed) g.y = Math.min(bed, g.y + 0.2); A.x = g.x; A.y = g.y; A.z = g.z; }
+    A.vx = A.vy = A.vz = 0;
+    seaLook(A, S, L?.dir ?? null); airLook(A, L?.dir);
+    return;
+  }
+  const st = pad.state(), sx = st.left?.x ?? 0, sy = st.left?.y ?? 0, mag = Math.min(1, Math.hypot(sx, sy)), push = mag > 0.2 && !atk;
+  const up = !!st.buttons.x && !st.buttons.a && !atk, down = !!st.buttons.a && !st.buttons.x && !atk, w = push ? stickWorld(sx, sy) : { x: 0, z: 0 };
+  A.vx += (w.x * mag * sw.speed - A.vx) * 0.08; A.vz += (w.z * mag * sw.speed - A.vz) * 0.08;
+  if (!push && Math.hypot(A.vx, A.vz) < 0.05) { A.vx = 0; A.vz = 0; }
+  if (A.wall && frame - A.wall.f <= 3) {
+    const into = -(A.vx * A.wall.nx + A.vz * A.wall.nz);
+    if (into > 0) { A.vx += A.wall.nx * into; A.vz += A.wall.nz * into; }
+  }
+  const over = A.y - high;
+  const want = over > 0.03 ? -Math.min(3, 0.4 + over * 3) : up && over < -0.02 ? Math.min(sw.rise, -over * 5) : down ? -sw.rise : 0;
+  A.vy += (want - A.vy) * 0.12;
+  if (Math.abs(A.vy) < 0.03) A.vy = 0;
+  if (frame - A.roof < 4) A.vy = Math.min(A.vy, 0);
+  A.x += A.vx / 60; A.y += A.vy / 60; A.z += A.vz / 60;
+  if (A.y < bed) { A.y = Math.min(bed, A.y + 0.12); A.vy = Math.max(0, A.vy); }
+  A.base = A.y; lastLevel = A.y; floorBelow = A.floor;
+  try { setPosition(link.actor, { x: A.x, y: A.y, z: A.z }); } catch (e) { /* */ }
+  if (airVel) { try { (actorsNs as any).setVelocity?.(link.actor, { x: A.vx, y: A.vy, z: A.vz }); } catch (e) { airVel = false; } }
+  // (where Link stands in it: on the bed, the water no higher than he wades)
+  if (A.floor !== null && A.n > 5 && S.top - A.floor < SWIM - 0.1 && A.y - A.floor < 0.3) return seaEnd("the water is shallow");
+  if (S.dry > 3) return seaEnd("out of the water");
+  if (S.bank >= 3 && S.at) { S.out = { from: { x: A.x, y: A.y, z: A.z }, to: S.at, n: 0 }; return; }
+  seaLook(A, S, push ? w : null, over > -0.35); airLook(A);
+}
+// Where the surface is now, asked from 2 m over where it was (a ray that starts under it does not see it), and at the surface
+// against a wall: the bank's top, a metre ahead
+function seaLook(A: NonNullable<typeof air>, S: Sea, d: { x: number; z: number } | null, atTop = false) {
+  const nothing = () => { /* */ }, o = { characters: false, ignore: puppetKey ?? undefined };
+  try {
+    if (frame % 3 === 0) void ray({ x: A.x, y: S.top + 2, z: A.z }, { x: A.x, y: S.top - 14, z: A.z }, o).then((h: any) => {
+      if (sea !== S || h?.inside) return;
+      if (h?.hit && h.kind === "water") { S.top = h.position.y; S.dry = 0; }
+      else if (h?.hit && h.position.y < S.top - 0.2) S.dry++;   // (the ground, no water over it. Above the surface it is a roof or a bridge)
+    }).catch(nothing);
+    if (!d || !atTop || !A.wall || frame - A.wall.f > 3) { S.bank = 0; return; }
+    if (frame % 3 !== 1) return;
+    const x = A.x + d.x * 1.15, z = A.z + d.z * 1.15;
+    void ray({ x, y: S.top + 2.6, z }, { x, y: S.top - 0.7, z }, { ...o, water: false }).then((h: any) => {
+      if (sea !== S || S.out) return;
+      if (h?.hit && !h.inside && (h.normal?.y ?? 1) > 0.6 && h.position.y < S.top + 1.7) { S.bank++; S.at = { x, y: h.position.y + 0.05, z }; }
+      else S.bank = 0;
+    }).catch(nothing);
+  } catch (e) { /* */ }
+}
+// ==== v0.16.0 ======================================================================================================
+// ---- the blue Tektite -------------------------------------------------------------------------------------------------------
+// The game's two Tektites share their bones, clips and moves; the blue one's own are its body, its effects and that it stands
+// on water (Wait_Water, Turn_Water, Finding_Water; WaterFloatMove its sound as it skates). ZR gives the form the other body in
+// place: the same transformation, its hearts and its Soul's rest go on. On land the blue one is the red one: the stick turns
+// it, stick ahead and A its leap. Down on water, or off a low shore with the stick held ahead, it skates: the stick is its way,
+// as the camera looks, up to its own dash (MovementParam's DashSpeed, 8.4 m/s) and long to stop; A with the stick, or with ZL,
+// its leap from the water. The mod moves it, as in free flight (`air`), so Link neither swims nor dives.
+// (Wait_Water_2, the enemy's own skating about, goes up to 2.5 m off its place within the clip: not for a body he steers.
+// Wait_RapidsWater is its paddling against a stream, in place)
+const TEKTITE_RED = FORMS.Tektite;
+const TEKTITE_BLUE: Form = { ...TEKTITE_RED, skates: 8.4 };
+const TEKTITE_LAKE: Form = { ...TEKTITE_BLUE, skating: true, tank: undefined, walkSpeed: undefined,
+  roles: { ...TEKTITE_RED.roles, idle: ["Wait_Water"], walk: ["Wait_RapidsWater"], run: ["Wait_RapidsWater"], turn: ["Turn_Water"], guard: ["Wait_Water"] },
+  track: { state: "Turn_Water", angle: 90 }, flap: { per: 0.2, min: 0.8, max: 1.7 } };
+let blue = false, bedUnder = 0, waterAt = 0;   // (bedUnder: how deep the water is where it stands, bed to surface; 99 no bed in reach)
+type Skate = { top: number; dry: number; shore: number | null; launch: number; bank: number; at: V3 | null; hum: any; rings: GameBall | null;
+               hold: { x: number; y: number; d: { x: number; z: number } } | null;   // (the stick as it came onto the water, and its way then, until it is moved)
+               out: { from: V3; to: V3; n: number } | null };
+let skate: Skate | null = null, skateLogs = 0, skateOutAt = -100, pushOff = 0;
+const onLake = () => !!skate;
+const stickPush = () => { const l = pad.state().left; return Math.hypot(l?.x ?? 0, l?.y ?? 0); };
+function coat(soul: string) { if (soul === "Tektite") FORMS.Tektite = skate ? TEKTITE_LAKE : blue ? TEKTITE_BLUE : TEKTITE_RED; }
+// How deep the water is over a point (0: none)
+async function waterOver(at: V3): Promise<number> {
+  try {
+    for (const up of [1.7, 25]) {
+      const h: any = await ray({ x: at.x, y: at.y + up, z: at.z }, { x: at.x, y: at.y - 0.4, z: at.z }, { characters: false });
+      if (h?.hit && h.kind === "water") return h.position.y - at.y;
+    }
+  } catch (e) { /* */ }
+  return 0;
+}
+// Its other colour: that stand-in made unseen where it is; once its animations are up (20 frames at most) it takes the
+// first one's place and its state, and the first is removed. On the water it stays blue: a red one cannot stand there
+let colour: { key: string | null; actor: any; born: number; to: boolean; failed: boolean } | null = null, colourWant = 0, colourLogs = 0;
+function colourAsk(p: any) {
+  const f = FORMS[form!], to = !blue, at = placed ?? p.position, mine = form;
+  if (skate && !to) { if (colourLogs++ < 30) log.info(`bryblee: form ${form}: on the water it stays blue`); return; }
+  const c = { key: null as string | null, actor: null as any, born: frame, to, failed: false };
+  colour = c;
+  const lost = (why: string) => { c.failed = true; log.warn(`bryblee: form ${form}: no ${to ? "blue" : "red"} one: ${why}`); };
+  try {
+    void spawn({ type: to ? f.blue! : f.puppets[0], position: { ...at }, rotation: { yaw: drawnYaw } }).then((key: any) => {
+      if (!key) return lost("the game made none");
+      if (colour !== c || form !== mine) { remove(key); return; }
+      const a = list({ key, limit: 1 })[0];
+      if (!a) { remove(key); return lost("gone at once"); }
+      c.key = key; c.actor = a.actor; c.born = frame;
+      try { setVisible(a.actor, false); } catch (e) { /* */ }
+    }).catch((e: any) => lost(String(e)));
+  } catch (e) { lost(String(e)); }
+}
+function colourTick(): boolean {   // (true: changed this frame)
+  const c = colour!;
+  if (c.failed || (!c.key && frame - c.born > 180)) { c.failed = true; colour = null; return false; }
+  if (!c.key) return false;
+  const a = list({ key: c.key, limit: 1 })[0];
+  if (!a) { colour = null; return false; }
+  if (placed) { try { setPosition(a.actor, placed); setRotation(a.actor, { yaw: drawnYaw, pitch: 0, roll: 0 }); } catch (e) { /* */ } }
+  let up = false;
+  try { up = !!animation(a.actor)?.length; } catch (e) { /* */ }
+  if (atk || frame - c.born < 2 || (!up && frame - c.born < 20)) return false;
+  const old = puppetKey;
+  puppetKey = c.key; blue = c.to; plainPuppet = false; colour = null; pending = null;
+  coat(form!);
+  cancelOwn(); hitAreaClear(); bladeNow = null; bladePrev = null; bladeChain = null;
+  try { if (showing) play(a.actor, 0, showing, { blend: 0 }); } catch (e) { /* */ }
+  try { setVisible(a.actor, true); } catch (e) { /* */ }
+  if (old) remove(old);
+  role = null; damageRulesTick();
+  sfx("appear");
+  emitKeys(a.actor, ["\u30dc\u30d5\u30f3\u7159"], `form ${form}: its colour`);   // (ボフン煙: a puff of smoke, both have it)
+  if (colourLogs++ < 30) log.info(`bryblee: form ${form}: ${blue ? "blue: it can stand on water" : "red"} (key ${puppetKey})`);
+  return true;
+}
+// Onto the water: where there is more than a hand of it under a blue one that stands, falls or has come down on it; or off
+// the shore, with the stick held ahead and water 1.3 m on
+function skateCheck(link: any, f: Form) {
+  if (skate || air || vault || !link.position || frame - skateOutAt < 20) { pushOff = 0; return; }
+  const p = link.position, L = atk?.lunge as any;
+  if (carried() && !(L && atk!.a.lunge && atk!.n >= atk!.a.lunge.to)) return;   // (in its leap)
+  if (bedUnder > 0.12 && depth > 0) return skateOn({ x: p.x, y: p.y, z: p.z }, waterAt, link.velocity ?? { x: 0, z: 0 }, 0, L && (pad.state().left?.y ?? 0) > 0.5 ? L.dir : null);
+  const st = pad.state();
+  if (atk || link.onGround === false || stickPush() < 0.7) { pushOff = 0; return; }
+  if (frame % 3 !== 0) return;
+  // (the way the stick points, or with the stick ahead the way it faces: on land that is how it goes)
+  const fw = forward(), sw = stickWorld(st.left?.x ?? 0, st.left?.y ?? 0), l = Math.hypot(sw.x, sw.z) || 1, o = { characters: false, ignore: puppetKey ?? undefined }, mine = form;
+  const ways = [{ x: sw.x / l, z: sw.z / l }, ...((st.left?.y ?? 0) > 0.7 ? [{ x: fw.x, z: fw.z }] : [])];
+  try {
+    void Promise.all(ways.map(async (d) => {
+      const x = p.x + d.x * 1.3, z = p.z + d.z * 1.3;
+      const [w, bed, way]: any[] = await Promise.all([ray({ x, y: p.y + 1, z }, { x, y: p.y - 1.8, z }, o), ray({ x, y: p.y + 1, z }, { x, y: p.y - 4, z }, { ...o, water: false }),
+        ray({ x: p.x, y: p.y + 0.6, z: p.z }, { x, y: p.y + 0.6, z }, { ...o, water: false })]);
+      return w?.hit && w.kind === "water" && !w.inside && !way?.hit && (!bed?.hit || w.position.y - bed.position.y > 0.05) ? { d, top: w.position.y as number } : null;
+    })).then((found) => {
+      if (form !== mine || skate || air || atk || !FORMS[form!]?.skates) return;
+      const go = found.find((x) => x);
+      pushOff = go ? pushOff + 1 : 0;
+      const now = linkInfo();
+      if (go && pushOff >= 2 && now?.position) skateOn({ ...now.position }, go.top, { x: go.d.x * 3.5, z: go.d.z * 3.5 }, 50, go.d);
+    }).catch(() => { /* */ });
+  } catch (e) { /* */ }
+}
+function skateOn(at: V3, top: number, v: { x: number; z: number }, launch: number, way: { x: number; z: number } | null) {
+  const l0 = pad.state().left;
+  const k = Math.min(1, FORMS[form!].skates! / Math.max(0.01, Math.hypot(v.x, v.z)));
+  skate = { top, dry: 0, shore: null, launch, bank: 0, at: null, hum: null, rings: null, out: null, hold: way ? { x: l0?.x ?? 0, y: l0?.y ?? 0, d: { ...way } } : null };
+  air = { x: at.x, y: at.y, z: at.z, vx: v.x * k, vy: 0, vz: v.z * k, base: at.y, n: 0, floor: null, water: true, none: 0,
+          good: { x: at.x, z: at.z }, wall: null, roof: -100, low: false, step: -100, knee: -100, head: -100, over: -100, edge: -100, hug: false, line: null, ahead: null };
+  glide = null; vault = null; climbHold = null; wall = null; pushOff = 0;
+  coat(form!); if (!atk) role = null;
+  // (波紋: the rings round it, on an unseen one of its own that goes with it: an effect that goes on ends only with its actor)
+  skate.rings = gameBallNew({ x: at.x, y: top, z: at.z }, FORMS[form!].blue!, ["\u6ce2\u7d0b"]);
+  if (skate.rings) { skate.rings.hide = true; skate.rings.emitAt = [30]; }   // (once: it goes on by itself)
+  if (skateLogs++ < 30) log.info(`bryblee: form ${form}: on the water${launch ? ", off the shore" : ""}, its surface at ${top.toFixed(1)} m`);
+}
+function skateDrop() {
+  if (!skate) return;
+  try { skate.hum?.stop(); } catch (e) { /* */ }
+  gameBallDrop(skate.rings);
+  skate = null; skateOutAt = frame; bedUnder = 0; depth = 0; pushOff = 0;
+}
+function skateEnd(link: any, why: string, y: number | null) {
+  const A = air!;
+  if (skateLogs++ < 60) log.info(`bryblee: form ${form}: off the water (${why})`);
+  if (y !== null) { try { setPosition(link.actor, { x: A.x, y: y + 0.03, z: A.z }); } catch (e) { /* */ } A.y = y + 0.03; }
+  lastLevel = A.y; floorBelow = y; groundTrail.length = 0; glide = null; lastAt = null; carryUntil = Math.max(carryUntil, frame + 2);
+  air = null; skateDrop(); coat(form!); if (!atk) role = null;
+}
+function skateTick(link: any) {
+  const A = air!, S = skate!, f = FORMS[form!];
+  floatHeld = true; A.n++; depth = 0;
+  gameBallMove(S.rings, { x: A.x, y: S.top + 0.02, z: A.z });
+  if (S.out) {   // (up a bank: first up, then over)
+    const o = S.out, t = Math.min(1, ++o.n / 26), e = (x: number) => { const c = Math.max(0, Math.min(1, x)); return c * c * (3 - 2 * c); }, u = e(t / 0.65), w = e((t - 0.3) / 0.7);
+    A.x = o.from.x + (o.to.x - o.from.x) * w; A.z = o.from.z + (o.to.z - o.from.z) * w; A.y = o.from.y + (o.to.y - o.from.y) * u; A.vx = A.vy = A.vz = 0;
+    try { setPosition(link.actor, { x: A.x, y: A.y, z: A.z }); } catch (err) { /* */ }
+    if (t >= 1) skateEnd(link, "up the bank", o.to.y);
+    return;
+  }
+  if (carried()) {   // (its leap: on from where that comes down, some of its way kept)
+    const L = atk!.lunge as any, g = L && atk!.a.lunge && atk!.n >= atk!.a.lunge.from ? L.pos : atk!.base;
+    if (g) { A.x = g.x; A.y = g.y; A.z = g.z; }
+    const k = L && stickPush() > 0.2 ? 4 : 0;
+    A.vx = L ? L.dir.x * k : 0; A.vz = L ? L.dir.z * k : 0; A.vy = 0; S.launch = 0;
+    skateLook(A, S, null); airLook(A, L?.dir);
+    return;
+  }
+  const st = pad.state(), sx = st.left?.x ?? 0, sy = st.left?.y ?? 0, mag = Math.min(1, Math.hypot(sx, sy));
+  if (S.hold && (mag < 0.2 || Math.hypot(sx - S.hold.x, sy - S.hold.y) > 0.4)) S.hold = null;
+  const push = mag > 0.2 && !atk && !S.launch, w = push ? S.hold?.d ?? stickWorld(sx, sy) : { x: 0, z: 0 }, k = push ? 0.05 : S.launch ? 0 : 0.022;
+  A.vx += (w.x * mag * f.skates! - A.vx) * k; A.vz += (w.z * mag * f.skates! - A.vz) * k;
+  if (!push && Math.hypot(A.vx, A.vz) < 0.05) { A.vx = 0; A.vz = 0; }
+  if (A.wall && frame - A.wall.f <= 3) {
+    const into = -(A.vx * A.wall.nx + A.vz * A.wall.nz);
+    if (into > 0) { A.vx += A.wall.nx * into; A.vz += A.wall.nz * into; }
+  }
+  A.x += A.vx / 60; A.z += A.vz / 60;
+  // (its height the surface's: up from under it as a cork, down onto it as it falls)
+  const dy = S.top + 0.02 - A.y;
+  if (dy >= 0) { A.y += Math.min(dy, 0.03 + dy * 0.16); A.vy = 0; } else { A.vy = Math.max(-9, A.vy - 0.4); A.y = Math.max(S.top + 0.02, A.y + A.vy / 60); }
+  if (S.launch) { S.launch--; if (A.floor !== null && A.y < A.floor + 0.02) { A.y = Math.min(A.floor + 0.02, A.y + 0.15); A.vy = 0; } }
+  A.base = A.y; lastLevel = A.y;
+  try { setPosition(link.actor, { x: A.x, y: A.y, z: A.z }); } catch (e) { /* */ }
+  if (airVel) { try { (actorsNs as any).setVelocity?.(link.actor, { x: A.vx, y: 0, z: A.vz }); } catch (e) { airVel = false; } }
+  if (S.shore !== null && !atk) return skateEnd(link, S.shore > A.y - 0.6 ? "ashore" : "over an edge", S.shore > A.y - 0.6 ? S.shore : null);
+  if (S.bank >= 3 && S.at && !atk) { S.out = { from: { x: A.x, y: A.y, z: A.z }, to: S.at, n: 0 }; sfx("jump"); return; }
+  skateLook(A, S, push ? w : null); airLook(A);
+}
+// What is under it, each frame, from over its head: the water's surface as it is now, or the shore (two frames), or
+// nothing (a fall's edge); and pushed against a wall, the bank's top a metre ahead, up to 1.7 m
+function skateLook(A: NonNullable<typeof air>, S: Skate, d: { x: number; z: number } | null) {
+  const nothing = () => { /* */ }, o = { characters: false, ignore: puppetKey ?? undefined };
+  try {
+    void ray({ x: A.x, y: S.top + 1.2, z: A.z }, { x: A.x, y: S.top - 1.5, z: A.z }, o).then((h: any) => {
+      if (skate !== S || h?.inside) return;
+      if (h?.hit && h.kind === "water") { S.top = h.position.y; S.dry = 0; S.shore = null; S.launch = 0; return; }
+      if (h?.hit && h.position.y > S.top + 0.6) return;   // (something over it)
+      if (S.launch > 1) return;
+      S.dry++;
+      S.shore = S.dry >= (h?.hit ? 2 : 4) ? (h?.hit ? h.position.y : -1e9) : null;
+    }).catch(nothing);
+    if (!d || !A.wall || frame - A.wall.f > 3) { S.bank = 0; return; }
+    if (frame % 3 !== 1) return;
+    const x = A.x + d.x * 1.15, z = A.z + d.z * 1.15;
+    void ray({ x, y: S.top + 2.6, z }, { x, y: S.top - 0.1, z }, { ...o, water: false }).then((h: any) => {
+      if (skate !== S || S.out) return;
+      if (h?.hit && !h.inside && (h.normal?.y ?? 1) > 0.6 && h.position.y < S.top + 1.7) { S.bank++; S.at = { x, y: h.position.y + 0.05, z }; }
+      else S.bank = 0;
+    }).catch(nothing);
+  } catch (e) { /* */ }
+}
+// Its skating heard while it goes (the game's WaterFloatMove, 6.7 s, round and round), a stroke as it turns on the spot
+function skateSound(speed: number, turning: boolean) {
+  const S = skate;
+  if (!S) return;
+  if (!S.hum && speed > 1.2) S.hum = sfx("skate", { loop: true, volume: 0.7 });
+  else if (S.hum && speed < 0.5) { try { S.hum.stop(); } catch (e) { /* */ } S.hum = null; }
+  if (turning && frame % 40 === 0) sfx("stroke", { volume: 0.7 });
+}
 // ---- water ----------------------------------------------------------------------------------------------------------------
 // Only the Stinger and the Biri are at home in it (`water: "own"`). A flier, and a creature of fire (`water: "touch"`), is
 // turned back to Link as soon as it touches any; the others where it is deep enough that Link swims. How deep it is where he
@@ -4830,18 +5177,25 @@ let depth = 0, wetFor = 0;
 const SWIM = 0.85;   // (metres over his feet: from there on he swims, a child or grown)
 const swimming = () => !!form && FORMS[form].water === "own" && depth >= SWIM;
 function waterTick(link: any, f: Form): boolean {
+  if (sea || skate) { wetFor = 0; return false; }   // (v0.15.5: it knows how deep it is)
   if (!link.position || goneNow()) return false;
   const at = air ?? link.position;
   if (frame % 3 === 0) {
     const y = at.y, mine = form;
     try {
-      void ray({ x: at.x, y: y + 1.7, z: at.z }, { x: at.x, y: y - 0.4, z: at.z }, { characters: false, ignore: puppetKey ?? undefined }).then((h: any) => {
-        if (form !== mine) return;
-        depth = h?.hit && h.kind === "water" ? Math.max(0.01, h.position.y - y) : 0;
+      const o = { characters: false, ignore: puppetKey ?? undefined }, from = (up: number) => ray({ x: at.x, y: y + up, z: at.z }, { x: at.x, y: y - 0.4, z: at.z }, o);
+      // (v0.15.5: one at home in water may be deep under: a ray that starts there does not see the surface. From 25 m up too)
+      // (v0.16.0: under one that skates, the bed too)
+      void Promise.all([from(1.7), f.water === "own" || f.skates ? from(25) : null,
+                        f.skates ? ray({ x: at.x, y: y + 1, z: at.z }, { x: at.x, y: y - 3, z: at.z }, { ...o, water: false }) : null]).then(([low, tall, bed]: any[]) => {
+        if (form !== mine || sea || skate) return;
+        const h = low?.hit && low.kind === "water" ? low : tall?.hit && tall.kind === "water" ? tall : null;
+        depth = h ? Math.max(0.01, h.position.y - y) : 0;
+        bedUnder = !h || !f.skates ? 0 : bed?.hit && !bed.inside ? h.position.y - bed.position.y : 99; if (h) waterAt = h.position.y;
       }).catch(() => { /* */ });
     } catch (e) { /* */ }
   }
-  if (f.water === "own" || vault || atk?.lunge) { wetFor = 0; return false; }
+  if (f.water === "own" || f.skates || vault || atk?.lunge || (colour?.to && colour.key)) { wetFor = 0; return false; }
   const hov = f.float?.fly?.hover;   // (v0.14.2: one that hovers: when it is held down onto it)
   const wet = air && hov ? air.water && air.floor !== null && air.y - air.floor < hov + 0.2 && !!pad.state().buttons.a : air ? depth > 0 && air.water && air.y - (air.floor ?? -1e9) < 0.2 : f.float || f.water === "touch" ? depth > 0.12 : depth >= SWIM;
   wetFor = wet ? wetFor + 1 : 0;
@@ -4976,7 +5330,8 @@ function movedByGame(link: any) {
   if (!at || !was || vault || Math.hypot(at.x - was.x, at.y - was.y, at.z - was.z) < 5) return;
   log.info(`bryblee: form ${form}: the game moved Link ${Math.hypot(at.x - was.x, at.y - was.y, at.z - was.z).toFixed(1)} m: on from there`);
   if (atk) stopAttack(false);
-  air = null; glide = null; lastAt = null; lastLevel = null; wasCarried = false; climbHold = null; wall = null; groundTrail.length = 0;
+  air = null; sea = null; glide = null; lastAt = null; lastLevel = null; wasCarried = false; climbHold = null; wall = null; groundTrail.length = 0;
+  if (skate) { skateDrop(); coat(form!); role = null; }   // (v0.16.0)
 }
 // ---- a fall without an end ---------------------------------------------------------------------------------------------------
 // The game takes Link for fallen where its map of the playable space (its voxels) has none within 8 metres of him, level:
@@ -5359,8 +5714,8 @@ export function tick(maskWorn: boolean, chosen: string | null) {
   // camera finds Link; two hearts taken as the form: turned back, the Soul resting)
   const lifeNow = flags.get("PlayerStatus.Life");
   if (typeof lifeNow === "number" && lifeNow <= 0) return end("Link fell");
-  if (wornOut) return endResting(REST_MS, `two hearts taken: ${form} rests five minutes`);
-  if (FORMS[form].use && useTick(form)) return endResting(FORMS[form].use!.rest * 1000, `${form}'s time is up: it rests ${FORMS[form].use!.rest / 60} minutes`);   // (v0.13.0)
+  if (wornOut) return endResting(REST_MS, `two hearts taken: ${form} rests three minutes`, "Too much damage!");
+  if (FORMS[form].use && useTick(form)) return endResting(FORMS[form].use!.rest * 1000, `${form}'s time is up: it rests ${FORMS[form].use!.rest / 60} minutes`, "Time is up!");   // (v0.13.0)
 
   if (shot?.hit) { const core = coreAhead(shot); if (core) return looseStart(core); }   // (v0.13.8)
 
@@ -5405,6 +5760,8 @@ export function tick(maskWorn: boolean, chosen: string | null) {
   if (seized(link)) return;   // (v0.13.2)
   movedByGame(link);   // (v0.13.2)
   if (waterTick(link, FORMS[form])) return;   // (v0.13.1)
+  seaCheck(link, FORMS[form]);   // (v0.15.5)
+  if (FORMS[form].skates) skateCheck(link, FORMS[form]);   // (v0.16.0)
   if (FORMS[form].float?.fly && !air && !atk && link.position)   // (v0.13.1: it flies all the time, over the ground too)
     airStart({ ...link.position }, { x: link.velocity?.x ?? 0, z: link.velocity?.z ?? 0 }, "from the start", link.onGround !== false);
   const v = air ? { x: air.vx, y: air.vy, z: air.vz } : link.velocity, speed = v && !(glide && GROUP2.has(form)) ? Math.hypot(v.x, v.z) : 0;   // (v0.13.0: in free flight, the mod's own)
@@ -5426,13 +5783,14 @@ export function tick(maskWorn: boolean, chosen: string | null) {
     const flying = !!(atk && !atk.ranged && atk.a.leap?.behind !== undefined && atk.n < atk.a.leap.to);   // (v0.10.23: held over its mark)
     if (flying) { /* (its facing held until it lands behind) */ }
     else if (t && link.position) yaw = Math.atan2(t.position.x - link.position.x, t.position.z - link.position.z) * 180 / Math.PI;
-    else if (link.rotation) yaw = link.rotation.yaw;
+    else if (link.rotation && !(FORMS[form].tank || air)) yaw = link.rotation.yaw;   // (v0.16.1: those face as they were turned, not as Link stood)
   } else {
     zlTarget = null;
     // (v0.10.29: a flier's facing held 30 frames after its attack: its lunge left Link drifting, and it turned to his drift)
     if (v && speed > 0.3 && !atk && !hop && frame - lastHopEnd > 10 && !(FORMS[form!]?.float && frame - lastAttackEnd < 30)) yaw = Math.atan2(v.x, v.z) * 180 / Math.PI;   // (and through a hop: it hops sideways or back)   // (kept through an attack: a lunge's moves turned it)
   }
   if (sinking) yaw = before;   // (v0.13.2)
+  if (FORMS[form].tank || air) faceLink(link);   // (v0.16.1)
   wallWatch(link);
   grabWatch(link);
   // a climb undone (not in a carried attack, which places Link itself): the fallback, if one begins all the same
@@ -5565,7 +5923,12 @@ export function tick(maskWorn: boolean, chosen: string | null) {
     if (why) { aLogs++; log.info(`bryblee: form ${form}: ${why}`); }
   }
   if (aPress && b.zl && f.hops && !leapStick(pad.state()) && !atk) hopArmed = frame + 10;   // (Link's side hop or back flip)
-  if (!boom && aPress && (b.zl || f.tank) && li >= 0 && (f.tank ? (pad.state().left?.y ?? 0) > 0.5 : leapStick(pad.state()))) {
+  if (f.blue) {   // (v0.16.0: ZR: red or blue)
+    if (zr) colourWant = frame;
+    if (colour) { if (colourTick()) return; }
+    else if (colourWant && !atk) { if (frame - colourWant < 90) colourAsk(p); colourWant = 0; }
+  }
+  if (!boom && aPress && (b.zl || f.tank || f.skating) && li >= 0 && (f.tank ? (pad.state().left?.y ?? 0) > 0.5 : f.skating ? b.zl || stickPush() > 0.4 : leapStick(pad.state()))) {
     aHold = true;
     if (!atk) {
       attackIndex = li + 1; comboStep = 1;
@@ -5666,6 +6029,7 @@ export function tick(maskWorn: boolean, chosen: string | null) {
   // its footsteps, by the distance it walks (with its rattle now and then)
   const stride = STRIDE[form];
   if (f.float?.fly?.rise) { if (!bank.fly) wingBeat(p); else if (bank.rattle && frame % 420 === 200) sfx("rattle", { volume: 0.7 }); }   // (v0.14.0: the dragon has no wings: her voice now and then)   // (v0.13.1: a beat's sound as its wings come down)
+  else if (f.skating) skateSound(speed, want === "track");   // (v0.16.0)
   else if (stride && grounded && (want === "walk" || want === "run" || want === "track")) {
     stepDist += Math.max(speed, want === "track" ? 1.5 : 0) / 60;
     const running = want === "run";
@@ -5823,6 +6187,8 @@ function hopTick(p: any, f: Form, grounded: boolean, v: any): boolean {
 
 // ---- study --------------------------------------------------------------------------------------------------------
 // A real creature spawned in front of Link, its own animation plays logged, then taken away: what the forms are tuned from
+// (v0.17.0: no setting any more. To study one while a new form is made, call it once with the creature's actor from main.ts's
+// update, and with null in every frame after)
 let study: { key: string; until: number; lines: number; type: string; last?: any; made: boolean; fxN?: number; nextFx?: number } | null = null;
 animated.on((e: any) => {
   if (!study || e.key !== study.key || study.lines >= 1500) return;

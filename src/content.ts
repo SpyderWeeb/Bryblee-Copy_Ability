@@ -8,7 +8,7 @@
 // made by tools/usable_souls.py.
 import { item } from "longshot/content";
 import log from "longshot/log";
-import { USABLE_SOULS } from "./souls";
+import { CONTROLS, USABLE_SOULS } from "./souls";
 
 // Not the native equip: the shared carrier (SheikahWarp) is left out; selection is Longshot's (registerUsable)
 const pouch = { AssignableItem: "None" };
@@ -18,7 +18,7 @@ for (const s of USABLE_SOULS) {
     id: `Soul${s.id}`,
     from: "Item_Boomerang",
     name: { en: `${s.name} Soul` },
-    description: `Wear the Bryblee Mask and press ZR to take the form of ${s.article} ${s.name}.`,
+    description: CONTROLS[s.id]?.join("\n") ?? `Wear the Bryblee Mask and press ZR to take the form of ${s.article} ${s.name}.`,
     pouch,
     params: { PouchContent: pouch },
     slot: { id: `Soul${s.id}` },

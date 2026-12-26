@@ -53,6 +53,43 @@ export const USABLE_SOULS = [
   ...GROUP2_SOULS.filter((s) => s.ready),   // (v0.11.0)
   ...GROUP3_SOULS.filter((s) => s.ready),   // (v0.14.0)
 ].map((s) => ({ ...s, article: s.article ? s.article : "the" }));
+// (v0.16.2) What each form can do, as the player reads it: up to three lines of 44 characters, as wide as the game's own go.
+// In the "You got the ... Soul!" scene and the pause menu (content.ts; tools/soul_texts.py writes the picked-up items' own
+// from here) and the mod's notice (giftHud.tsx). Change it here when a form's controls change
+export const CONTROLS: Record<string, string[]> = {
+  Stalfos: ["Y: sword combo. ZL: block. X: jump.", "ZL + A: jump attack.", "ZL + A, stick back or aside: dodge."],
+  PhantomGanon: ["Floats. Y: spear charge. ZL: block.", "ZR: hold to aim an energy ball, let go", "to throw it (40 magic)."],
+  Lizalfos: ["Y: slash, then a leaping slash. X: jump.", "ZL + A: leaping slash.", "ZL + A, stick back or aside: dodge."],
+  Moblin: ["Y: spear thrust. Run into enemies to ram.", "Hits from the front do nothing, but one", "from behind turns you back into Link."],
+  Dinolfos: ["Y: slash, step attack, leap. X: jump.", "ZL + A: leaping slash.", "ZL + A, stick back or aside: dodge."],
+  SkullKid: ["ZR: hold to aim, let go to shoot a nut.", "X: jump. No melee attack.", "ZL + A, stick back or aside: dodge."],
+  Wolfos: ["Y: claw swipe, then a leap. X: jump.", "ZL: block. ZL + A: leap behind an enemy.", "ZL + A, stick back: back flip."],
+  GerudoThief: ["Y: blade combo and spin. ZL: block.", "ZL + A: leap behind an enemy.", "ZL + A, stick back or aside: dodge."],
+  IronKnuckle: ["Y: heavy axe combo.", "Only walks forward: turn with the camera.", "No ranged attack, lock-on or block."],
+  Kotake: ["Flies high and crosses small gaps.", "ZR: hold to aim, let go to shoot ice", "(20 magic). No melee attack."],
+  Koume: ["Flies high and crosses small gaps.", "ZR: hold to aim, let go to shoot fire", "(20 magic). No melee attack."],
+  Twinrova: ["Flies high and crosses small gaps.", "ZR: hold to aim, let go to shoot ice,", "then fire (20 magic). No melee attack."],
+  Ganondorf: ["Floats. Y: ground pound. ZL: block.", "ZR: hold to aim an energy ball, let go", "to throw it (40 magic)."],
+  Ganon: ["Y: blade, sweep, rush, then jump attack.", "ZL + A: jump attack.", "No ranged attack or block."],
+  Stalchild: ["Y: claw swipe. It walks slowly.", "While you hold ZL it only walks forward.", "No ranged attack, jump or block."],
+  KingDodongo: ["Y: curl up and roll.", "ZR: hold to aim, let go to breathe fire", "(20 magic). Water turns you back."],
+  Dodongo: ["Y: tail spin. ZR: hold to breathe fire", "(uses magic). Only walks forward.", "No lock-on. Water turns you back."],
+  Tektite: ["Stick left/right: turn. Stick up + A: leap.", "ZR on land: turn blue, or back to red.", "Blue can leap onto water and skate on it!"],
+  Keese: ["Stick: fly. X: rise. A: descend.", "Y: swoop at an enemy.", "Touching water turns you back."],
+  GohmaLarva: ["Y or ZL + A: pounce on an enemy.", "No ranged attack, jump or block."],
+  BabyDodongo: ["Y: lunge. ZR: burrow, then pop up.", "X: blow up like a bomb! You turn back", "unhurt. The Soul rests 30 seconds."],
+  TorchSlug: ["Y or ZL + A: fiery lunge.", "Enemies and torches it touches catch fire.", "Water turns you back."],
+  Freezard: ["Y: sliding charge.", "ZR: hold to breathe ice and freeze", "enemies, stick to aim (uses magic)."],
+  Floormaster: ["Y: dash at an enemy, fist first.", "While you hold ZL it only walks forward.", "No ranged attack, jump or block."],
+  Guay: ["Stick: fly. X: rise. A: descend.", "Y: swoop at an enemy, then a claw attack.", "Touching water turns you back."],
+  Poe: ["Floats over small gaps. Y: lantern attack.", "ZR: vanish and return behind an enemy.", "Nothing can hit it while it is gone."],
+  Biri: ["Floats. Y: electric shock all around it.", "In deep water, X: swim up. A: swim down."],
+  Peahat: ["Flies. Its spinning blades hurt on touch.", "Y: charge. ZR: send out three larvae.", "Lasts 30 seconds, then rests 2 minutes."],
+  Leever: ["Spins as it moves and hurts on touch.", "Y: charge. ZR: burrow, then burst up.", "Lasts 30 seconds, then rests 2 minutes."],
+  Stinger: ["Y: dart at an enemy, then a flip.", "ZR on land: burrow, then burst out.", "In deep water, X: swim up. A: swim down."],
+  Gohma: ["Y: claw strike.", "ZL: stand still and block.", "ZR: lay eggs. The larvae fight for you!"],
+  Volvagia: ["Stick: fly. X: rise. A: descend.", "Y: fiery charge. ZR: hold to breathe fire", "(uses magic). Water turns you back."],
+};
 export const usableRef = (id: string) => `:Soul${id}`;  // (a content id: letters and digits, at most 24)
 // (v0.10.3) Souls that had a form and no longer do: Link's copy taken away (drops.ts), their content item no longer made
 export const RETIRED_SOULS = ["GreatMoblin", "DarkLink", "BongoBongo"];
