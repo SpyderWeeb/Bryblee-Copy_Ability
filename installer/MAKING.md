@@ -4,7 +4,7 @@ The mod's own folder and the profile's are only read by everything here.
 
 | Folder | What it is | Share it? |
 |---|---|---|
-| `package/` | What players get: installer, builder, recipe, the mod's code, pictures and mask (3 MB), Longshot's source (34 MB) | Yes, once the open points below are settled |
+| `package/` | What players get: installer, builder, recipe, the mod's code, pictures and mask (3 MB), Longshot's source (87 MB) | Yes, once the open points below are settled |
 | `author/` | Makes `package/` again from the mod, and proves it | Not needed by players |
 | `scratch/`, `release/`, `exe-*` | Made by the commands below. `scratch/` holds game files | `release/` only |
 
@@ -41,7 +41,7 @@ The installer's window is `package/window.py`; the work is `package/install.py`,
 The installer has no update of any kind, by the maker's wish: it does not go online, does not compare the Bryblee in a profile with
 its own, and names no page of its own. Only Longshot's own builder downloads (its build tools), when the player says yes to it.
 
-## What was compared (v1.0.0)
+## What was compared (v1.0.0, and the same in v1.0.1)
 
 - 395 of the 430 game files made and all 601 sounds are the same, byte for byte, as the mod's (unpacked).
 - 32 grey icons are made another way (the picture's colours changed in place): on average half a step of 255 apart.
@@ -65,8 +65,8 @@ Two pictures were drawn anew: the aiming mark (it was the game's bow sight) and 
 
 ## Open before sharing
 
-1. **Longshot for Bryblee, for real**: made and played once, and best also on a PC with only the official launcher.
-2. **A run in the game** of what the installer makes, and on a PC that never had the mod.
+1. **Longshot for Bryblee, on another PC**: made by the installer from the official 4.3.1 and played, on the maker's own PC (v1.0.1 to v1.0.3).
+2. **A PC that never had the mod**: not tried yet.
 3. **A licence** for the mod's own code: there is none in the repository yet.
 
 ## Longshot for Bryblee: the installer makes it
@@ -74,11 +74,15 @@ Two pictures were drawn anew: the aiming mark (it was the game's bow sight) and 
 `package/longshot.py`. When the player's game has the official Longshot (its program holds the words it refuses an animation
 with), the installer warns, asks, and on a yes has the player's own `Longshot.exe` make a second Longshot:
 
-    Longshot.exe from-source --archive source.tar.gz --commit <its commit> --out <folder> --name bryblee-4.1.0 --output json
+    Longshot.exe from-source --archive source.tar.gz --commit <its commit> --out <folder> --name bryblee-4.3.1 --output json
 
 `from-source` is Longshot's own command (docs/dev/reference/build.md, "A builder from source"). The launcher's version is not
-changed. `package/longshot-source/source.tar.gz` is Longshot `0c8e4125` with patches 0001 to 0008, whole, as its licence asks;
+changed. `package/longshot-source/source.tar.gz` is Longshot v4.3.1 (`d5018a96`) with the patches of `longshot-patches/4.3.1`, whole, as its licence asks;
 `author/make_longshot.py` makes it from the patches, in a clone. "Play Bryblee" starts `Longshot.exe play --profile <the profile>`.
+
+**With each new Longshot, look at this again.** Its builder refuses source older than its own list of tools (4.3.1 refused
+4.1.0's: "tools.lock names no openxr"), so a new release may need the patches moved onto it: clone its tag, port, put them in
+`longshot-patches/<version>`, set `ON` and `BASE` in `author/make_longshot.py`, run command 3.
 
 `author/test_longshot.py` tries the step with a made-up builder (24 checks), `author/test_window.py` the window.
 For real: set `BRYBLEE_BUILDER` to a Longshot builder of your own, then open the installer.

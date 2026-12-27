@@ -133,3 +133,14 @@ git apply D:\LongShot4.0\mods\Bryblee\longshot-patches\0008-bryblee-player-invin
 ```
 
 (Already applied in `D:\LongShot4.0\Longshot`: rebuild only.)
+
+## `4.3.1/`: the same eight on Longshot 4.3.1 (Bryblee v1.0.1)
+
+Made on tag `v4.3.1` (`d5018a96`), each on top of the one before; apply in order with `git apply` in a 4.3.1 checkout. The patches
+beside this folder are for 4.1 and do not fit 4.3.1. What is not the same:
+
+| Patch | On 4.3.1 |
+|---|---|
+| 0002 | `host/nn_audio.c` has a second path (the vector kernels, whole runs of samples at once) that finds a sound's route by itself: it asks for the silent ones too. |
+| 0005 | 4.3 has a wheel filter of its own (`quick_select.rs`, `items.setQuickSelectHidden`) at the very place ours was. Our four sites are gone; `setSelectorOnly` and `setSelectorShown` add to its answer. A hidden item in Link's hand stays there as the wheel opens, as 4.3 has it. |
+| 0008 | Ends its hold the way 4.3's own `setSpeedRate` does. |

@@ -1,6 +1,6 @@
 {
- "commit": "75af5b53034455725a3eb5c98413e37d7ff5d1fb",
- "base": "0c8e4125",
- "name": "bryblee-4.1.0",
- "sha256": "0b6528f0aac88aff450ddff55a8f1c411cdda68f96c9d9afe01a4194aa8c51a7"
+ "commit": "f24d080d0027087789e99392e4b53e01e1b827cc",
+ "base": "d5018a967f6b31bc1f1663e3f2c43ec5efc2a961",
+ "name": "bryblee-4.3.1",
+ "sha256": "dcf707c148328e5001f0200046c1497f8bb9930f1a31d42ef9b81906b3dbce02"
 }

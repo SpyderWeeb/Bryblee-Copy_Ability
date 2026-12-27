@@ -135,7 +135,7 @@ function watchChosen() {
 
 mapLoading.on(() => { looseDrop(); endForm("a map change"); hairGone(); });
 
-log.info("bryblee: v1.0.0 loaded");
+log.info("bryblee: v1.0.3 loaded");
 
 let modeWas = "", aliveSeen = false, frameNo = 0;
 soulBookStart();   // (v0.16.3)

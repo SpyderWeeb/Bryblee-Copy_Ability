@@ -2,7 +2,7 @@
 id = "spyderweeb/bryblee"
 name = "Bryblee"
 author = "SpyderWeeb"
-version = "1.0.0"
+version = "1.0.3"
 api = "0.1"
 runtime = "js"
 entry = "src/main.ts"

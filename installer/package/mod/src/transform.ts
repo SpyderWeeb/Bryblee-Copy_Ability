@@ -31,7 +31,8 @@ import { flags } from "longshot/game";
 import { world } from "longshot/gfx";
 import { pad } from "longshot/input";
 import log from "longshot/log";
-import { ray, sphereCast } from "longshot/world";
+import { ray } from "longshot/world";
+import * as worldNs from "longshot/world";
 import { clearSpeedRate, kill, resetAirPeak, setSpeedRate } from "longshot/player";
 import * as playerNs from "longshot/player";
 import { setUsableCount } from "longshot/items";
@@ -41,6 +42,11 @@ import { GROUP2_SOULS, GROUP3_SOULS, USABLE_SOULS, usableRef } from "./souls";
 import settings from "longshot/settings";
 import rules from "longshot/rules";
 import { showActionPrompt } from "longshot/ui";
+// (v1.0.1) A sphere swept from one point to another: `cast` since Longshot 4.3, `sphereCast` before it (gone in 4.3)
+function sweep(from: any, to: any, radius: number, options: any): Promise<any> {
+  const w = worldNs as any;
+  return w.cast ? w.cast({ kind: "sphere", radius }, from, to, options) : w.sphereCast(from, to, radius, options);
+}
 
 type Role = "idle" | "walk" | "run" | "turn" | "air" | "jump" | "guard" | "track";   // (track: turning on the spot, v0.8.3)
 type Step = [string, number];                       // a state and how many frames it plays
@@ -2034,6 +2040,39 @@ function vaultTick(link: any): boolean {
   if (V.n >= V.len) { vault = null; lastLevel = V.to.y; landedAt = frame; wall = null; }
   return true;
 }
+// ---- floating over stairs (Phantom Ganon, Kotake, Koume, Twinrova, Ganondorf, Poe ...) -----------------------------------
+// (v1.0.3) These go where Link walks, `lift` metres over him. On stairs they were jerked up with him at every step; steep ones
+// were a wall ahead of him (the stick kept from it, and each few steps flown over as a wall); going down, he was off the ground
+// for a moment at each step and floated out over the stairs at the height of the first, to drop onto them metres further on.
+// The line through the stairs ahead (as the Keese's, v1.0.2) is what they are drawn along now, no step of it is a wall, and
+// no float begins while it goes on
+let tread: (OnRamp & { drawn: number | null; at: number; key: string }) | null = null;
+function treadTick(link: any) {
+  const fl = form ? FORMS[form].float : undefined, at = link.position;
+  if (!fl || fl.fly || !at || air || sea || glide || vault || carried()) { tread = null; return; }
+  if (!tread || tread.key !== form || Math.hypot(at.x - tread.x, at.z - tread.z) > 2 || Math.abs(at.y - tread.y) > 2) tread = { x: at.x, y: at.y, z: at.z, drawn: null, at: -100, key: form! };
+  const T = tread;
+  T.x = at.x; T.y = at.y; T.z = at.z;
+  const s = pad.state(), sx = s.left?.x ?? 0, sy = s.left?.y ?? 0, v = link.velocity, sp = v ? Math.hypot(v.x, v.z) : 0;
+  const d = sp > 0.5 ? { x: v.x / sp, z: v.z / sp } : Math.hypot(sx, sy) > 0.2 ? stickWorld(sx, sy) : null;
+  if (!d) { T.ramp = null; return; }
+  rampAsk(T, d, { characters: false, ignore: puppetKey ?? undefined }, () => tread === T);
+}
+/** On stairs (or a slope) as it goes: their line, or null. */
+const onTread = (): Ramp | null => (tread && rampAt(tread) !== null ? tread.ramp! : null);
+/** The height a floating creature is drawn over: Link's, but on stairs their line, and eased back to his after them. */
+function treadLevel(link: any, y: number): number {
+  const T = tread;
+  if (!T) return y;
+  const r = onTread(), v = link.velocity;
+  if (T.drawn === null || Math.abs(T.drawn - y) > (r ? 3 : 2) || (!r && frame - T.at > 40)) { T.drawn = null; T.slope = 0; if (!r) return y; T.drawn = y; }
+  if (r) {
+    const go = v ? v.x * r.dx + v.z * r.dz : 0, line = r.y + r.slope * ((T.x - r.x) * r.dx + (T.z - r.z) * r.dz);
+    T.slope = (T.slope ?? 0) + (r.slope - (T.slope ?? 0)) * 0.2;
+    T.drawn += Math.max(-0.35, Math.min(0.35, T.slope * go / 60 + (line - T.drawn) * 0.15)); T.at = frame;
+  } else { T.slope = 0; T.drawn += (y - T.drawn) * 0.15; }
+  return T.drawn;
+}
 function floatTick(link: any) {
   floatHeld = false;
   if (air) { airTick(link); return; }   // (v0.13.0)
@@ -2061,6 +2100,7 @@ function floatTick(link: any) {
       return;
     }
     if ((link.velocity?.y ?? 0) > 0.5 && !wasCarried) return;   // (rising: not his own float)
+    if (tread && (onTread() || frame - tread.at < 25) && !wasCarried && floorBelow !== null && at.y - floorBelow < (onTread() ? 2.2 : 1.2)) { lastAt = { x: at.x, z: at.z }; lastLevel = at.y; return; }   // (v1.0.3: down the stairs, not off a ledge)
     let st: string | null = null;
     try { st = animation(link.actor)?.[0]?.name ?? null; } catch (e) { /* */ }
     if (st && CLIMB.test(st)) return;                              // (climbing: the climb guard's, not a float)
@@ -2149,9 +2189,9 @@ function wallWatch(link: any) {
   }
   if (wall && frame - wall.f > 3) wall = null;
   if (!at || mag < 0.2 || glide || air || carried()) return;
-  const w = stickWorld(sx, sy);
+  const w = stickWorld(sx, sy), r = onTread(), c = r ? rampClear(r) : { climb: 0, over: 0 };   // (v1.0.3: along the stairs, clear of their edges)
   try {
-    void ray({ x: at.x, y: at.y + 0.6, z: at.z }, { x: at.x + w.x * 1.2, y: at.y + 0.6, z: at.z + w.z * 1.2 },
+    void ray({ x: at.x, y: at.y + 0.6 + c.over, z: at.z }, { x: at.x + w.x * 1.2, y: at.y + 0.6 + c.over + c.climb * 1.5, z: at.z + w.z * 1.2 },
              { characters: false, water: false, ignore: puppetKey ?? undefined }).then((h: any) => {
       if (!h?.hit || (h.normal?.y ?? 0) > 0.5 || h.distance > 1.0) return;
       const nl = Math.hypot(h.normal?.x ?? 0, h.normal?.z ?? 0);
@@ -2236,6 +2276,30 @@ export function setInPlay(on: boolean, dt = 0) {
 const GRAB_NEAR = 2.5, CHEST_NEAR = 3.0, GRAB_FAR = 3.5, CHEST_FAR = 4.0;
 const CHEST = /^Obj_(HrlCity_Shop_)?TBox_(A_|GlassTruth)/;
 let grabNear = false, grabLogged = "";
+// (v1.0.2) A creature does not talk: near someone who does (the game's Npc_ actors, but for Navi, fairies and what is no
+// person), A is kept from the game and its "Talk" is not shown, as by a pot. Who Navi points out counts further off too (a
+// shopkeeper over a counter; Longshot 4.3's player.attention). A door ahead of Link still opens with someone standing by it
+const TALK_NEAR = 3.5, TALK_FAR = 4.5, DOOR_NEAR = 2.2;
+const TALKER = /^Npc_(?!Navi|Bryblee|Fairy|Equipment|EventStarter|Narrator|Dream|Animal)/, DOOR = /^(Obj_\w*Door_(?!Hinge)|ShutterLocator_|DoorLocator_)/;
+let talkWarned = false;
+/** Someone to talk to by Link (its name), or "". */
+function talkerNear(link: any, all: any[]): string {
+  const far = grabNear ? TALK_FAR : TALK_NEAR, fw = forward();
+  let who = "", whoAt = 1e9, door = 1e9;
+  for (const a of all) {
+    if (!a.position || a.key === puppetKey) continue;
+    const dx = a.position.x - link.position.x, dz = a.position.z - link.position.z, d = Math.hypot(dx, dz), file = a.file || a.type || "";
+    const ahead = d < 0.6 || (dx * fw.x + dz * fw.z) / d > 0.5;
+    if (TALKER.test(file)) { if (d <= far && d + (ahead ? 0 : 1.5) < whoAt) { who = file; whoAt = d + (ahead ? 0 : 1.5); } }
+    else if (ahead && d <= DOOR_NEAR && d < door && DOOR.test(file)) door = d;
+  }
+  if (who) return door < whoAt ? "" : who;
+  try {
+    const at = (playerNs as any).attention?.(), file = at?.target ? at.target.file || at.target.type || "" : "";
+    if (TALKER.test(file) && door > DOOR_NEAR) return file;
+  } catch (e) { if (!talkWarned) { talkWarned = true; log.info(`bryblee: whom Navi points out is not told: ${e}`); } }
+  return "";
+}
 // (v0.9.32: and the action ring's "Lift" / "Open" is not shown: the ring's A holds the game's empty command, "Empty",
 // while one is near, through longshot/ui's showActionPrompt, permission ui.hud; given back as it goes)
 let grabHandle: any = null, grabPromptWarned = false;
@@ -2258,11 +2322,13 @@ function grabWatch(link: any) {
   const grab = grabNear ? GRAB_FAR : GRAB_NEAR, chest = grabNear ? CHEST_FAR : CHEST_NEAR;
   let found = "";
   try {
-    for (const a of list({ near: { position: link.position, within: Math.max(grab, chest) }, limit: 24 })) {
+    const all = list({ near: { position: link.position, within: Math.max(grab, chest, TALK_FAR) }, nearest: true, limit: 48 });
+    for (const a of all) {
       if (a.key === puppetKey || a.type === "Player" || !a.position) continue;
       const d = Math.hypot(a.position.x - link.position.x, a.position.z - link.position.z);
       if ((a.lift === "free" && d <= grab) || (CHEST.test(a.file || "") && d <= chest)) { found = a.file || a.type || "?"; break; }
     }
+    if (!found) found = talkerNear(link, all);   // (v1.0.2)
   } catch (e) { /* */ }
   grabNear = !!found;
   grabPrompt(grabNear || wading() || onLake());   // (v0.15.5: in water, no Dive and no Dash)
@@ -2320,7 +2386,7 @@ function padHold(on: boolean) {
           }
         }
         if (form && (wading() || onLake())) { d.buttons.a = false; d.buttons.x = false; }   // (v0.15.5: Link's dive and dash)
-        if (form && grabNear) d.buttons.a = false;   // (v0.9.31: a pot, a box or a chest by Link: not lifted, not opened)
+        if (form && grabNear) d.buttons.a = false;   // (v0.9.31: a pot, a box or a chest by Link: not lifted, not opened; v1.0.2: nobody talked to)
       });
     } catch (e) { log.warn(`bryblee: Link's buttons cannot be kept from the game while transformed: ${e}`); }
   } else if (!on && padSub) {
@@ -4676,7 +4742,8 @@ function leftoverTick() {
 // between walking and flying at every bump
 let air: { x: number; y: number; z: number; vx: number; vy: number; vz: number; base: number; n: number; floor: number | null; water: boolean;
            none: number; good: { x: number; z: number }; wall: { nx: number; nz: number; f: number } | null; roof: number;
-           low: boolean; step: number; knee: number; head: number; over: number; edge: number; hug: boolean; line: number | null; ahead: number | null } | null = null;
+           low: boolean; step: number; knee: number; head: number; over: number; edge: number; hug: boolean; line: number | null; ahead: number | null;
+           ramp?: Ramp | null; slope?: number } | null = null;
 let softFall = false, softAt = 0, airLogs = 0, airVel = true;
 function airStart(at: V3, v: { x: number; z: number }, why: string, low = false) {
   const f = FORMS[form!].float!.fly!, k = Math.min(1, f.speed / Math.max(0.01, Math.hypot(v.x, v.z)));
@@ -4708,8 +4775,10 @@ function airTick(link: any) {
   const w = push ? (breathing && aim ? aimStick(sx, sy) : stickWorld(sx, sy)) : { x: 0, z: 0 };
   if (up) A.low = false;
   if (up || down) A.over = -100;
+  // (v1.0.2) stairs and slopes, close over them: along the line through them, not step by step
+  const line = up || down || busyNow || frame - A.edge < 5 ? null : rampAt(A), along = line !== null && (A.low || A.y <= line + 0.08 + Math.max(0, A.ramp!.slope) * 0.6);   // (from above: it starts to climb a little before it is down to them)
   // over something no higher than its knees: up by itself while it is pushed at it, down again once it is past
-  const kneeOnly = !f.hover && push && frame - A.knee < 3 && frame - A.head > 5;
+  const kneeOnly = !f.hover && !along && push && frame - A.knee < 3 && frame - A.head > 5;
   if (kneeOnly && !down) { A.over = frame; A.low = false; }
   // (v0.13.2: only with ground close under it: once over a stone at the rim of a chasm it sank on into the chasm for good)
   const under = A.floor !== null ? A.y - A.floor : 1e9;
@@ -4732,6 +4801,8 @@ function airTick(link: any) {
   if (A.low && !push && A.vx === 0 && A.vz === 0 && link.position && Math.hypot(link.position.x - A.x, link.position.z - A.z) > 0.02) {
     A.x = link.position.x; A.z = link.position.z;   // (standing: where the game puts him, through a door or pushed aside)
   }
+  if (along) return airAlong(link, A, line!);
+  A.slope = 0;
   const y0 = A.y, rim = frame - A.edge < 5;   // (v0.13.2: the ground ends ahead: its height kept from here)
   if (rim && push) A.low = false;
   A.x += A.vx / 60; A.y += A.vy / 60; A.z += A.vz / 60;
@@ -4742,7 +4813,7 @@ function airTick(link: any) {
       if (off > 0.6) A.low = false;                       // (off a ledge: its height kept)
       else {
         if (!A.low) { A.low = true; A.over = -100; if (st.buttons.a) aHold = true; if (airLogs++ < 40) log.info(`bryblee: form ${form}: down at ${A.floor.toFixed(1)} m`); }   // (the A that brought it down is not Link's)
-        A.vy = 0; A.y = off > 0 ? Math.max(ground, y0 - 0.12) : A.y;
+        A.vy = 0; A.y = off > 0 ? Math.max(ground, y0 - Math.max(0.015, Math.min(0.12, off * 0.2))) : A.y;   // (v1.0.2: eased down, not dropped)
         A.base = A.y;
       }
     }
@@ -4752,6 +4823,57 @@ function airTick(link: any) {
   try { setPosition(link.actor, { x: A.x, y: A.y, z: A.z }); } catch (e) { /* */ }
   // (his fall stopped too, so nothing pulls him down between the frames)
   if (airVel) { try { (actorsNs as any).setVelocity?.(link.actor, { x: A.vx, y: A.vy, z: A.vz }); } catch (e) { airVel = false; log.info(`bryblee: form ${form}: Link's own speed is not set in flight: ${e}`); } }
+  airLook(A);
+}
+// (v1.0.2) Keese, Guay and Peahat close over stairs: each step was a wall at their knees, so they were held at it, lifted over
+// it and set down again, a step at a time. The ground is asked for at five places along the way it goes (airLook); while they
+// lie one after another as stairs or a slope do, it flies along the straight line through them, a little over it
+type Ramp = { x: number; z: number; dx: number; dz: number; y: number; slope: number; top: number; base: number; f: number };
+type OnRamp = { x: number; y: number; z: number; ramp?: Ramp | null; slope?: number };
+const RAMP = [-0.6, 0, 0.6, 1.2, 1.8], RAMP_STEP = 0.8, RAMP_OVER = 0.1;
+function rampFit(ys: (number | null)[]): { y: number; slope: number; top: number; base: number } | null {
+  const mid = RAMP.indexOf(0);
+  if (ys[mid] === null) return null;
+  let a = mid, b = mid;
+  while (a > 0 && ys[a - 1] !== null && Math.abs(ys[a - 1]! - ys[a]!) <= RAMP_STEP) a--;
+  while (b < ys.length - 1 && ys[b + 1] !== null && Math.abs(ys[b + 1]! - ys[b]!) <= RAMP_STEP) b++;
+  const n = b - a + 1, at = ys.slice(a, b + 1) as number[], t = RAMP.slice(a, b + 1);
+  if (n < 3 || b === mid || Math.max(...at) - Math.min(...at) < 0.05) return null;   // (level: as it always was)
+  const mt = t.reduce((q, v) => q + v, 0) / n, my = at.reduce((q, v) => q + v, 0) / n;
+  let up = 0, over = 0;
+  for (let i = 0; i < n; i++) { up += (t[i] - mt) * (at[i] - my); over += (t[i] - mt) ** 2; }
+  const slope = Math.max(-1.25, Math.min(1.25, up / over));
+  // (`top`: how much higher the ground gets within reach: past the last step the line is flatter than the stairs still to come)
+  return { y: my - slope * mt, slope, top: Math.max(0, ...at.filter((_, i) => t[i] > 0 && t[i] <= 1.2).map((v) => v - ys[mid]!)), base: ys[mid]! };
+}
+/** The ground asked for along `d` from where `A` is; its line is there the next frame. `there`: whether `A` still counts. */
+function rampAsk(A: OnRamp, d: { x: number; z: number }, o: any, there: () => boolean) {
+  const at = { x: A.x, y: A.y, z: A.z }, f0 = frame;
+  void Promise.all(RAMP.map((t) => ray({ x: at.x + d.x * t, y: at.y + 1.0 + Math.max(0, t) * 0.9, z: at.z + d.z * t }, { x: at.x + d.x * t, y: at.y - 3, z: at.z + d.z * t }, o))).then((hs: any[]) => {
+    if (!there() || (A.ramp && A.ramp.f > f0)) return;
+    const fit = rampFit(hs.map((h) => (h?.hit && !h.inside && (h.normal?.y ?? 1) > 0.5 ? h.position.y : null)));
+    A.ramp = fit ? { x: at.x, z: at.z, dx: d.x, dz: d.z, ...fit, f: f0 } : null;
+  }).catch(() => { /* */ });
+}
+/** How far to look over the steps, and how much higher at the end of a reach of 0.8 m, for what is in the way on stairs. */
+function rampClear(r: Ramp) {
+  return { climb: r.slope > 0 ? Math.max(r.slope * 0.8, r.top) : r.slope * 0.8, over: Math.max(Math.abs(r.slope) * 0.4, Math.min(0.35, r.top * 0.45)) };
+}
+/** The line's height where it is now, or null: none, or an old one. */
+function rampAt(A: OnRamp): number | null {
+  const r = A.ramp;
+  return r && frame - r.f <= 3 ? Math.max(r.base, r.y + r.slope * ((A.x - r.x) * r.dx + (A.z - r.z) * r.dz)) + RAMP_OVER : null;
+}
+function airAlong(link: any, A: NonNullable<typeof air>, line: number) {
+  const r = A.ramp!, go = A.vx * r.dx + A.vz * r.dz;
+  A.slope = (A.slope ?? 0) + (r.slope - (A.slope ?? 0)) * 0.2;
+  const step = Math.max(r.slope * go > 0 ? 0 : -0.2, Math.min(0.2, A.slope * go / 60 + (line - A.y) * 0.15));
+  A.low = true; A.over = -100; A.vy = 0;
+  A.x += A.vx / 60; A.y += step; A.z += A.vz / 60; A.base = A.y;
+  if (A.floor !== null && A.y < A.floor - 0.2) A.y = Math.min(A.floor - 0.2, A.y + 0.1);
+  lastLevel = A.y; floorBelow = A.floor;
+  try { setPosition(link.actor, { x: A.x, y: A.y, z: A.z }); } catch (e) { /* */ }
+  if (airVel) { try { (actorsNs as any).setVelocity?.(link.actor, { x: A.vx, y: step * 60, z: A.vz }); } catch (e) { airVel = false; log.info(`bryblee: form ${form}: Link's own speed is not set in flight: ${e}`); } }
   airLook(A);
 }
 // (v0.14.2) Over the ground at `hover` metres, on an even line: the ground under it and three metres ahead, whichever is
@@ -4793,7 +4915,8 @@ function airLook(A: NonNullable<typeof air>, way?: { x: number; z: number }) {
     const sp = Math.hypot(A.vx, A.vz), st = pad.state(), sx = st.left?.x ?? 0, sy = st.left?.y ?? 0;
     // (the way it is pushed, not only the way it goes: against a wall it goes along it)
     const d = way ?? (Math.hypot(sx, sy) > 0.2 ? stickWorld(sx, sy) : sp > 0.3 ? { x: A.vx / sp, z: A.vz / sp } : null);
-    if (d) void ray({ x: A.x + d.x * 1.7, y: A.y + 1.0, z: A.z + d.z * 1.7 }, { x: A.x + d.x * 1.7, y: A.y - 3, z: A.z + d.z * 1.7 }, dry).then((h: any) => {
+    const uphill = rampAt(A) !== null ? Math.max(0, A.ramp!.slope) * 1.7 : 0;   // (v1.0.2: steep stairs are higher there than where it looked from)
+    if (d) void ray({ x: A.x + d.x * 1.7, y: A.y + 1.0 + uphill, z: A.z + d.z * 1.7 }, { x: A.x + d.x * 1.7, y: A.y - 3, z: A.z + d.z * 1.7 }, dry).then((h: any) => {
       if (air === A && !h?.hit) A.edge = frame;
     }).catch(nothing);
     if (FORMS[form!]?.float?.fly?.hover) {   // (v0.14.2)
@@ -4802,15 +4925,23 @@ function airLook(A: NonNullable<typeof air>, way?: { x: number; z: number }) {
         if (air === A) A.ahead = h?.hit && !h.inside && (h.normal?.y ?? 1) > 0.5 ? h.position.y : null;
       }).catch(nothing);
     }
+    const fly = FORMS[form!]?.float?.fly;   // (v1.0.2: the ground along its way)
+    let climb = 0, over = 0;
+    if (!d || !fly || fly.hover || sea || skate) A.ramp = null;
+    else {
+      rampAsk(A, d, o, () => air === A);
+      const line = way ? null : rampAt(A);
+      if (line !== null && A.y < line + Math.max(0, A.ramp!.slope) * 0.8 + 0.5) ({ climb, over } = rampClear(A.ramp!));   // (what is in its way is looked for along the stairs, clear of their edges)
+    }
     if (d) for (const up of [0.5, 1.35]) {
-      void sphereCast({ x: A.x, y: A.y + up, z: A.z }, { x: A.x + d.x * 0.8, y: A.y + up, z: A.z + d.z * 0.8 }, 0.33, dry).then((h: any) => {
+      void sweep({ x: A.x, y: A.y + up + over, z: A.z }, { x: A.x + d.x * 0.8, y: A.y + up + over + climb, z: A.z + d.z * 0.8 }, 0.33, dry).then((h: any) => {
         if (air !== A || !h?.hit || (h.normal?.y ?? 0) > 0.6 || (h.distance ?? 0) > 0.45) return;
         if (up > 1) A.head = frame; else A.knee = frame;
         const l = Math.hypot(h.normal?.x ?? 0, h.normal?.z ?? 0);
         A.wall = l > 0.1 && !h.inside ? { nx: h.normal.x / l, nz: h.normal.z / l, f: frame } : { nx: -d.x, nz: -d.z, f: frame };
       }).catch(nothing);
     }
-    if (st.buttons.x || A.vy > 0) void sphereCast({ x: A.x, y: A.y + 1.2, z: A.z }, { x: A.x, y: A.y + 2.2, z: A.z }, 0.3, dry).then((h: any) => {
+    if (st.buttons.x || A.vy > 0) void sweep({ x: A.x, y: A.y + 1.2, z: A.z }, { x: A.x, y: A.y + 2.2, z: A.z }, 0.3, dry).then((h: any) => {
       if (air === A && h?.hit && (h.distance ?? 0) < 0.5) A.roof = frame;
     }).catch(nothing);
   } catch (e) { /* (no rays: no walls) */ }
@@ -5791,6 +5922,7 @@ export function tick(maskWorn: boolean, chosen: string | null) {
   }
   if (sinking) yaw = before;   // (v0.13.2)
   if (FORMS[form].tank || air) faceLink(link);   // (v0.16.1)
+  treadTick(link);   // (v1.0.3)
   wallWatch(link);
   grabWatch(link);
   // a climb undone (not in a carried attack, which places Link itself): the fallback, if one begins all the same
@@ -5848,7 +5980,7 @@ export function tick(maskWorn: boolean, chosen: string | null) {
   if (body) {
     const lift = !carried() ? FORMS[form].float?.lift ?? 0 : 0;   // (a flier drawn floating; a carried attack sets its own height)
     placedLift = lift;
-    placed = lift ? { x: body.x, y: body.y + lift, z: body.z } : body;
+    placed = lift ? { x: body.x, y: (tread && !carried() ? treadLevel(link, body.y) : body.y) + lift, z: body.z } : body;   // (v1.0.3)
     setPosition(p.actor, placed);
   }
   let spinOff = 0;   // (v0.10.19: an attack's spin, eased in and out)

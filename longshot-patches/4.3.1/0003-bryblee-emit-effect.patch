@@ -1,0 +1,354 @@
+diff --git a/docs/dev/reference/actors.md b/docs/dev/reference/actors.md
+index 65fe6f6df296faaea1fade72599eb7c694086bfe..766a430a17e87cec52191ac415786bc83d95dde8 100644
+--- a/docs/dev/reference/actors.md
++++ b/docs/dev/reference/actors.md
+@@ -572,6 +572,16 @@ Runs (2026-12-01, `dev.py game-tests` of a probe mod, headless from `kokiri-star
+ - **A variable.** `setAnimVar` of an integer the game's data does not have was refused by the game (the setter answered 0): the
+   call and the answer are confirmed, an effect on a face or a body is not.
+ 
++### Effects (Bryblee local change)
++
++`emitEffect` is one more ask of the same queue (`actors.animOps`), made at the actor's update by `actors.animate`. It does
++what the game's `OneShotXLinkSearchAndEmit` behaviour node does (its enter, f_8297b740): from the actor's components
++(+0x270), their +0x68 the link component, its +0x70 the effect link's user instance (+0x78 the sound link's); the key
++found by name in the key table at the instance's +0x58, +0x18 (`effects.search`, f_8045db00: 1 and the key's record
++written to its out) and emitted (`effects.emit`, f_80460630: the instance, the key, a handle or 0, 0; a null handle is
++only written after a check). The emit checks itself that the link is set up and that effects run now. Read from the
++game's code with a small reader of the work image (not the code index); not yet confirmed by a run.
++
+ ## Spawning
+ 
+ `actors.spawn`, `actors.remove` and `actors.despawn` use the spawner taken from
+diff --git a/docs/modding/actors.md b/docs/modding/actors.md
+index 8e0ac6b6d1951ba2535eb5812718fda23e1df3d3..1d7fa7dff1be818f56d9bbbaa2c1c3d764f482f2 100644
+--- a/docs/modding/actors.md
++++ b/docs/modding/actors.md
+@@ -719,6 +719,10 @@ clearAnimRate(link.actor);
+   boolean, a whole number (an integer variable, or else a float one) or another number (a float one). It is set
+   once; the game sets many variables again every frame, and an event (a face's emotion) sets its own when it fires.
+   A name the controller has no variable of is ignored by the game.
++- **`emitEffect(actor, key)`** (Bryblee local change) emits one key of the actor's effect link (its ELink: the particle
++  effects its data names) at its next update, as the game's own `OneShotXLinkSearchAndEmit` node does. The key is named
++  as the game's data has it (Japanese names too). A looping effect stays until the game ends it or the actor goes; a key
++  the link does not have does nothing and is logged once. Not yet confirmed by a run.
+ - **`setAnimationRules(rules)`** says what happens to the plays the game asks for: each rule names the plays it is for
+   (`type`, `file` or `key` of the actor, `slot`, `name`) and what to do (`cancel` it, play `replace` instead, another
+   `blend` or `rate`). The first rule that matches a play applies, a mod's before the next mod's (load order); a rule for an
+diff --git a/game/crates/api/src/services/actors.rs b/game/crates/api/src/services/actors.rs
+index 123fcc01fc5ddbd42a47b7aba0304f9ce3a32167..6c6c2008a8313ee41465c2d1923805b626169798 100644
+--- a/game/crates/api/src/services/actors.rs
++++ b/game/crates/api/src/services/actors.rs
+@@ -1928,6 +1928,10 @@ impl ActorsApi for Services {
+         self.anim_set_var(cx, actor, name, value)
+     }
+ 
++    fn emit_effect(&self, cx: &mut CallCx<'_>, actor: Handle, key: &str) -> ApiResult<bool> {
++        self.anim_emit_effect(cx, actor, key)
++    }
++
+     fn set_animation_rules(&self, cx: &mut CallCx<'_>, rules: &[AnimationRule]) -> ApiResult<bool> {
+         self.anim_set_rules(cx, rules)
+     }
+diff --git a/game/crates/api/src/services/animations.rs b/game/crates/api/src/services/animations.rs
+index 21933f52831eaa1ea75d8507d0f13e0c8f53aa6a..59f383beb7b8d43f3b1b1c300619839142f2449b 100644
+--- a/game/crates/api/src/services/animations.rs
++++ b/game/crates/api/src/services/animations.rs
+@@ -240,6 +240,29 @@ impl Services {
+         }
+     }
+ 
++    /// `emitEffect`: one key of the actor's effect link emitted at its next update, the game's own way. Bryblee local
++    /// change.
++    pub(crate) fn anim_emit_effect(&self, cx: &mut CallCx<'_>, actor: Handle, key: &str) -> ApiResult<bool> {
++        if !game_core::anim::effect_name_ok(key) {
++            return Err(ApiError::argument("key is 1 to 63 bytes of text, no control character"));
++        }
++        let Some(a) = self.anim_actor(cx, actor)? else { return Ok(false) };
++        let main = cx.main()?;
++        let id = cx.mod_id.clone();
++        {
++            let mut s = self.actors.borrow_mut();
++            let mine = s.anims.names.entry(id.clone()).or_default();
++            if !mine.contains(key) && mine.len() >= NAMES_PER_MOD {
++                return Err(ApiError::limit(format!(
++                    "a mod has at most {NAMES_PER_MOD} different animation and effect names kept"
++                )));
++            }
++        }
++        let holder = game_core::anim::intern_effect(main, key).map_err(Self::name_error)?;
++        self.actors.borrow_mut().anims.names.entry(id).or_default().insert(key.to_owned());
++        Ok(game_core::anim::emit_effect(main, a.address, holder))
++    }
++
+     pub(crate) fn anim_set_var(&self, cx: &mut CallCx<'_>, actor: Handle, name: &str, value: &Json) -> ApiResult<bool> {
+         name_arg("name", name)?;
+         let value = match value.to_value()? {
+diff --git a/game/crates/api/src/services/features.rs b/game/crates/api/src/services/features.rs
+index 51ff4a7c831e0089e248416ab78d60f5bc85fce9..a600d7516a9b914f0a39ab734927b92f629f2446 100644
+--- a/game/crates/api/src/services/features.rs
++++ b/game/crates/api/src/services/features.rs
+@@ -301,7 +301,9 @@ fn sites_of(name: &str) -> &'static [&'static str] {
+         "player.setSpeedRate" | "player.clearSpeedRate" | "player.state.gait" => &SPEED_SITES,
+         // (the mods' preferred target is taken where the attention system picks Link's lock-on)
+         "player.preferTarget" | "player.clearPreferredTarget" => &["player.lockOnPick"],
+-        "actors.play" | "actors.expression" | "actors.setAnimVar" | "actors.stopAnimation" => &["actors.animate"],
++        "actors.play" | "actors.expression" | "actors.setAnimVar" | "actors.stopAnimation" | "actors.emitEffect" => {
++            &["actors.animate"]
++        }
+         "actors.setAnimRate" | "actors.clearAnimRate" => &["actors.animAdvance"],
+         "actors.setAnimationRules" | "actors.clearAnimationRules" | "actors.animated" => &["actors.animPlay"],
+         // (the spawner works from Link's update, player.update: not the actors' own site)
+@@ -531,6 +533,7 @@ fn named_with(name: &str, kind: FeatureKind, audio_groups: bool, drawn: Drawn, p
+         "actors.play" | "actors.expression" | "actors.setAnimVar" | "actors.stopAnimation" => {
+             game_core::anim::features().ask && actors_have(Actors::LIST)
+         }
++        "actors.emitEffect" => game_core::anim::effects_features() && actors_have(Actors::LIST),
+         "actors.setAnimRate" | "actors.clearAnimRate" => game_core::anim::features().rate && actors_have(Actors::LIST),
+         "actors.setAnimationRules" | "actors.clearAnimationRules" | "actors.animated" => {
+             game_core::anim::features().hook && actors_have(Actors::LIST)
+diff --git a/game/crates/game-core/src/anim.rs b/game/crates/game-core/src/anim.rs
+index 7c9e75a70a6a3a741a9161281fc415a54717e385..0d254dcec0615012cfa0678d9027848d6bdece44 100644
+--- a/game/crates/game-core/src/anim.rs
++++ b/game/crates/game-core/src/anim.rs
+@@ -94,6 +94,13 @@ pub fn features() -> Features {
+     }
+ }
+ 
++/// Whether an effect key's name is one the API takes: 1 to 63 bytes of UTF-8 with no control character (the game's
++/// keys are often Japanese). Bryblee local change.
++#[must_use]
++pub fn effect_name_ok(s: &str) -> bool {
++    !s.is_empty() && s.len() < NAME_MAX && !s.chars().any(char::is_control)
++}
++
+ /// Whether a name is one the API takes: 1 to 63 bytes of printable ASCII, no space.
+ #[must_use]
+ pub fn name_ok(s: &str) -> bool {
+@@ -210,10 +217,22 @@ pub enum NameError {
+ 
+ /// The name kept for the session, as the game takes one: the address of the holder of a pointer to its text. The same
+ /// name again is the same address; nothing frees it, so it outlives the animation of any slot it was played in.
+-pub fn intern(_main: &MainThread, name: &str) -> Result<u64, NameError> {
++pub fn intern(main: &MainThread, name: &str) -> Result<u64, NameError> {
+     if !name_ok(name) {
+         return Err(NameError::Invalid);
+     }
++    keep(main, name)
++}
++
++/// An effect key's name kept as [`intern`] keeps an animation's ([`effect_name_ok`]: UTF-8 too). Bryblee local change.
++pub fn intern_effect(main: &MainThread, name: &str) -> Result<u64, NameError> {
++    if !effect_name_ok(name) {
++        return Err(NameError::Invalid);
++    }
++    keep(main, name)
++}
++
++fn keep(_main: &MainThread, name: &str) -> Result<u64, NameError> {
+     let mut p = lock(&POOL);
+     if let Some(i) = p.names.iter().position(|n| n == name) {
+         return Ok(p.base + i as u64 * NAME_SLOT);
+@@ -786,7 +805,12 @@ impl Animator {
+             return false;
+         }
+         let Some(components) = ptr(actor, actor_layout::COMPONENTS) else { return false };
+-        if controller(actor).is_none() {
++        // (an effect needs the actor's effect link, not its animation controller: Bryblee local change)
++        let needs_controller = !matches!(kind, OpKind::Effect { .. });
++        if needs_controller && controller(actor).is_none() {
++            return false;
++        }
++        if !needs_controller && effects_user(actor).is_none() {
+             return false;
+         }
+         let op = Arc::new(Op { actor, components, kind, state: AtomicU8::new(WAITING) });
+@@ -977,6 +1001,28 @@ pub fn set_var(main: &MainThread, actor: u64, holder: u64, value: VarValue) -> b
+     ANIMATOR.borrow(main).queue(actor, OpKind::Var { holder, value })
+ }
+ 
++/// Asks that one key of the actor's effect link be emitted at its next update, as the game's own
++/// OneShotXLinkSearchAndEmit node emits one: `holder` a kept name ([`intern_effect`]). False when this build cannot, the
++/// actor is no GameActor or has no effect link, or [`OPS_MAX`] asks wait. A key the link does not have is logged once
++/// and does nothing. Bryblee local change.
++pub fn emit_effect(main: &MainThread, actor: u64, holder: u64) -> bool {
++    effects_features() && ANIMATOR.borrow(main).queue(actor, OpKind::Effect { holder })
++}
++
++/// Whether this build can emit an actor's effects: the actors' update site and both named functions. Bryblee local change.
++#[must_use]
++pub fn effects_features() -> bool {
++    features().ask && Location::effects_search.addr() != 0 && Location::effects_emit.addr() != 0
++}
++
++/// The actor's effect link's user instance, `None` when it has none. Bryblee local change.
++#[must_use]
++pub fn effects_user(actor: u64) -> Option<u64> {
++    let components = ptr(actor, actor_layout::COMPONENTS)?;
++    let xlink = ptr(components, layout::COMPONENTS_XLINK)?;
++    ptr(xlink, layout::XLINK_EFFECTS)
++}
++
+ /// Asks that a slot's animation be removed with a cross-fade at the actor's next update (`game_anim_stop`).
+ pub fn stop(main: &MainThread, actor: u64, slot: u32, blend: Option<f32>) -> bool {
+     ANIMATOR.borrow(main).queue(actor, OpKind::Stop { slot, blend })
+@@ -1162,6 +1208,11 @@ pub enum OpKind {
+         /// The value.
+         value: VarValue,
+     },
++    /// Emits a key of the actor's effect link (Bryblee local change).
++    Effect {
++        /// The key's name's holder ([`intern_effect`]).
++        holder: u64,
++    },
+     /// Removes a slot's animation with a cross-fade.
+     Stop {
+         /// The slot.
+@@ -1220,6 +1271,9 @@ fn below_stack(g: &GuestCtx<'_>, bytes: &[u8]) -> Option<u64> {
+ }
+ 
+ fn make(g: &mut GuestCtx<'_>, o: &Op) -> bool {
++    if let OpKind::Effect { holder } = o.kind {
++        return emit(g, o.actor, holder);
++    }
+     let Some(c) = controller(o.actor) else { return false };
+     let slot_ok = |slot: u32| slot_count(c).is_some_and(|n| slot < n);
+     match o.kind {
+@@ -1252,6 +1306,7 @@ fn make(g: &mut GuestCtx<'_>, o: &Op) -> bool {
+                 }
+             }
+         }
++        OpKind::Effect { .. } => false,
+         OpKind::Stop { slot, blend } => {
+             g.set_vreg_f32(0, blend.unwrap_or(-1.0));
+             call::at(g, Location::anim_remove, &[c, u64::from(slot), 0]).is_ok_and(|x| x & 1 != 0)
+@@ -1259,6 +1314,41 @@ fn make(g: &mut GuestCtx<'_>, o: &Op) -> bool {
+     }
+ }
+ 
++/// The names of keys an actor's effect link did not have, each logged once (Bryblee local change).
++static EFFECT_MISSES: Mutex<Vec<u64>> = Mutex::new(Vec::new());
++
++fn effect_miss(holder: u64, why: &str) {
++    let mut m = EFFECT_MISSES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
++    if m.contains(&holder) || m.len() >= 256 {
++        return;
++    }
++    m.push(holder);
++    let name = read_text(holder + 8).unwrap_or_default();
++    host_sys::log::warn(&format!("actors: emitEffect {name:?}: {why}"));
++}
++
++/// One key of the actor's effect link emitted, as the game's OneShotXLinkSearchAndEmit node does (f_8297b740): the key
++/// found by its name in the link's key table (`effects.search`), then emitted with no handle (`effects.emit`), each on
++/// a stack below the caller's, the found key's slot at its top. Bryblee local change.
++fn emit(g: &mut GuestCtx<'_>, actor: u64, holder: u64) -> bool {
++    let Some(user) = effects_user(actor) else {
++        effect_miss(holder, "the actor has no effect link");
++        return false;
++    };
++    let Some(keys) = ptr(user, layout::EFFECTS_RESOURCE).and_then(|r| ptr(r, layout::RESOURCE_KEYS)) else {
++        effect_miss(holder, "the actor's effect link has no keys loaded");
++        return false;
++    };
++    let Some(text) = mem::read::<u64>(holder, 0) else { return false };
++    let Some(slot) = below_stack(g, &[0u8; 16]) else { return false };
++    let found = call::at_sp(g, Location::effects_search, slot, &[keys, slot, text]).is_ok_and(|x| x & 1 != 0);
++    if !found || mem::read::<u64>(slot, 0).unwrap_or(0) == 0 {
++        effect_miss(holder, "the actor's effect link has no key of that name");
++        return false;
++    }
++    call::at_sp(g, Location::effects_emit, slot, &[user, slot, 0, 0]).is_ok()
++}
++
+ /// The work of the site `actors.animate` (`hos_actor_animate`, the inline C's call): each ask of this actor taken once,
+ /// by one thread, and made as the game's own animation nodes make it, on the thread about to update the actor.
+ pub fn site_animate(g: &mut GuestCtx<'_>, table: &OpTable, actor: u64) {
+diff --git a/game/crates/game-core/src/layout/anim.rs b/game/crates/game-core/src/layout/anim.rs
+index 276cc050c5ec0321a9878d8d6c56231f71efa81f..e478d28b7ebb3d088d4a9ceffab7b93183548529 100644
+--- a/game/crates/game-core/src/layout/anim.rs
++++ b/game/crates/game-core/src/layout/anim.rs
+@@ -25,6 +25,21 @@ use crate::mem::Field;
+ /// The one game build whose animation controller this is.
+ pub const BUILD: &str = "e0f3ccfaf50065ae4ea01eb5aeb13b1a45da3348";
+ 
++// ---- from an actor to its effect link (Bryblee local change) ----
++//
++// As the game's OneShotXLinkSearchAndEmit node reaches it (f_8297b740): the actor's components, their +0x68 the link
++// component, its +0x70 the effect link's user instance (+0x78 the sound link's); the instance's +0x58 its resource, whose
++// +0x18 is the key table the search takes.
++
++/// Of the components: the effect and sound link component.
++pub const COMPONENTS_XLINK: Field<u64> = Field::new(0x68);
++/// Of the link component: the effect link's user instance.
++pub const XLINK_EFFECTS: Field<u64> = Field::new(0x70);
++/// Of the user instance: its resource.
++pub const EFFECTS_RESOURCE: Field<u64> = Field::new(0x58);
++/// Of the resource: the key table the search takes.
++pub const RESOURCE_KEYS: Field<u64> = Field::new(0x18);
++
+ // ---- from an actor to its controller ----
+ 
+ /// Of the components: the animation sequence component.
+diff --git a/game/crates/game-core/src/locations.rs b/game/crates/game-core/src/locations.rs
+index a2bb90309de2bdbc63f9f5ceb5d2ecbadb45c631..9b7949f7bcccf15409cf685b35f51661b67166fc 100644
+--- a/game/crates/game-core/src/locations.rs
++++ b/game/crates/game-core/src/locations.rs
+@@ -135,6 +135,12 @@ locations! {
+     anim_graph = "anim.graph",
+     /// A composite state graph's class.
+     anim_graphParts = "anim.graphParts",
++    /// An effect link's key found by its name (the key table, the found key's out, the name): 1 when found. Bryblee local
++    /// change.
++    effects_search = "effects.search",
++    /// An effect link's key emitted (the user instance, the found key, a handle or 0, 0), as the game's
++    /// OneShotXLinkSearchAndEmit node does. Bryblee local change.
++    effects_emit = "effects.emit",
+     /// GameActor's vtable: an actor is a GameActor when its first word is this.
+     actors_vtable = "actors.vtable",
+     /// A model unit's material visibility setter (its virtual +0x1c8): the unit, the material's index, shown.
+diff --git a/game/modapi/schema/actors.toml b/game/modapi/schema/actors.toml
+index f2612dc871b80f7ef65bfff1ececcc376e9a5a19..25eebc326563482f244f877356466e2ee1ee9d62 100644
+--- a/game/modapi/schema/actors.toml
++++ b/game/modapi/schema/actors.toml
+@@ -584,6 +584,24 @@ params = [
+ returns = { type = "bool", doc = "True when the value is taken (made at the actor's next update); false when it cannot be now." }
+ throws = ["ArgumentError", "LimitError"]
+ 
++[[function]]
++name = "emitEffect"
++since = "0.1"
++permission = "actors.animate"
++contexts = ["mod"]
++method = true
++doc = """Emits one key of the actor's effect link (its ELink: the particle effects its data names), at the actor's next \
++update, the way the game's own `OneShotXLinkSearchAndEmit` behaviour node does: the key found by its name, then emitted. \
++A key's name is as the game's data has it (1 to 63 bytes, Japanese ones too). What the key does is the game's: a looping \
++effect stays on the actor until the game ends it or the actor goes. A key the link does not have does nothing and is \
++logged once. In play only: false outside it. Bryblee local change. **Preview**: not confirmed by a run."""
++params = [
++  { name = "actor", type = "Actor", doc = "The actor." },
++  { name = "key", type = "string", doc = "The effect link's key." },
++]
++returns = { type = "bool", doc = "True when the request is taken (made at the actor's next update); false when it cannot be now (no effect link, or not in play)." }
++throws = ["ArgumentError", "LimitError"]
++
+ [[function]]
+ name = "setAnimationRules"
+ since = "0.1"
+diff --git a/game/sites/sites.toml b/game/sites/sites.toml
+index 0dd8f4fd9256ebc5a53a374c8c3b35c722c707b7..355393557daddbaec67a2711fc263f4563e67aed 100644
+--- a/game/sites/sites.toml
++++ b/game/sites/sites.toml
+@@ -4450,6 +4450,12 @@ builds.e0f3ccfa = { fn = "f_837d9d00" }
+ name = "anim.setBool"             # (the same, a boolean)
+ builds.e0f3ccfa = { fn = "f_80463ba0" }
+ [[location]]
++name = "effects.search"           # (an effect link's key found by name: the game's OneShotXLinkSearchAndEmit node's search; Bryblee local change)
++builds.e0f3ccfa = { fn = "f_8045db00" }
++[[location]]
++name = "effects.emit"             # (an effect link's found key emitted: that node's emit; Bryblee local change)
++builds.e0f3ccfa = { fn = "f_80460630" }
++[[location]]
+ name = "anim.graph"               # (the state graph's class: a simple one's vtable)
+ builds.e0f3ccfa = { data = 0x84c49bf0 }
+ [[location]]

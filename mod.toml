@@ -1,5 +1,8 @@
 #:schema https://longshot.magicbean.dev/schemas/mod.schema.json
 # Bryblee for Longshot 4.x: a standalone mod (no Longshot source changes).
+# v1.0.3: every other floating creature (Phantom Ganon, Ganondorf, Twinrova, Kotake, Koume, Poe, Biri, Stinger) is even over stairs too.
+# v1.0.2: a creature talks to nobody; the Keese, Guay and Peahat fly evenly over stairs.
+# v1.0.1: works on Longshot 4.3.1 too (its sphere cast has another name since 4.3).
 # v1.0.0: the first release: v0.17.0 with its installer in the repository.
 # v0.17.0: made for players: the settings for testing are gone, but for "Unlock every Soul".
 # v0.16.5: a Soul's rest runs only in play, not in menus, cutscenes or loadings.
@@ -112,7 +115,7 @@
 id = "spyderweeb/bryblee"
 name = "Bryblee"
 author = "SpyderWeeb"
-version = "1.0.0"
+version = "1.0.3"
 api = "0.1"
 runtime = "js"
 entry = "src/main.ts"

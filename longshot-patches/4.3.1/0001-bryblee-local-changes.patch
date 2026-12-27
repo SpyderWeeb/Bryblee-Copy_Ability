@@ -1,0 +1,38 @@
+diff --git a/game/crates/api/src/services/animations.rs b/game/crates/api/src/services/animations.rs
+index ec9d2e6e85617adfd62cb975ae34ca49aa1044ba..21933f52831eaa1ea75d8507d0f13e0c8f53aa6a 100644
+--- a/game/crates/api/src/services/animations.rs
++++ b/game/crates/api/src/services/animations.rs
+@@ -161,14 +161,10 @@ impl Services {
+         let Some(a) = self.anim_actor(cx, actor)? else { return Ok(false) };
+         Self::slot_there(a.address, slot)?;
+         let main = cx.main()?;
+-        if let Some(names) = game_core::anim::names(a.address)
+-            && !names.iter().any(|n| n == name)
+-        {
+-            return Err(ApiError::argument(format!(
+-                "the actor's animation set has no state named {name:?} (it has {} of them: `faceNames` lists the face's)",
+-                names.len()
+-            )));
+-        }
++        // (Bryblee local change: a name outside the list read from the graph is not refused. The list misses states the
++        // game's own lookup finds, as `Wait` and `WeaponAttack` of the Stalfos and Lizalfos graphs; `play` goes through
++        // the request path, where a name the game's lookup does not find does nothing, so letting it through is safe.)
++        let _known = game_core::anim::names(a.address).is_some_and(|names| names.iter().any(|n| n == name));
+         let holder = self.anim_keep(main, &cx.mod_id.clone(), name)?;
+         Ok(game_core::anim::play(main, a.address, slot, holder, blend, rate))
+     }
+diff --git a/host/pad_mods.c b/host/pad_mods.c
+index 301dfba4e8cbbec9e9504ccfa92362c434e6ae9c..581e0e69bcb6bca9c2ffae76dd36df1b1b8726c5 100644
+--- a/host/pad_mods.c
++++ b/host/pad_mods.c
+@@ -362,7 +362,9 @@ void hos_pad_hook(int connected, int played, uint64_t *buttons, int32_t stick[4]
+     if (!played) menu_button_read(buttons, dir_pushed(*buttons, stick));   /* (a playback: the recording's A, hos_pad_menu_played; after the presses: a mod's, a test's and the mouse's clicks are A as the pad's is) */
+     unsigned use = __atomic_load_n(&item_use, __ATOMIC_ACQUIRE);
+     if (use) {
+-        const uint64_t triggers = (1ull << 8) | (1ull << 9);
++        /* (Bryblee local change: only ZR is reserved for a custom item; ZL stays the game's, its lock-on and shield.
++           Reserving both kept Link from locking on whenever a usable item was selected.) */
++        const uint64_t triggers = 1ull << 9;
+         int released = !((raw_buttons | *buttons) & triggers);
+         *buttons &= ~triggers;
+         if (use == 2 && released && __atomic_compare_exchange_n(&item_use, &use, 0u, 0, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))

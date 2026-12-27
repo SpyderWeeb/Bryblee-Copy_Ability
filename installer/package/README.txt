@@ -1,9 +1,9 @@
-BRYBLEE 1.0.0 for Longshot 4.x (Ocarina of Time remake, game version 1.1.1)
+BRYBLEE 1.0.3 for Longshot 4.3.1 (Ocarina of Time remake, game version 1.1.1)
 
 Wear the Bryblee Mask, choose an enemy's Soul in Quick Select, and press ZR to become that enemy.
 
 BEFORE YOU START
-  - Longshot 4.x, already built from your own copy of the game (it has started at least once).
+  - Longshot 4.3.1, already built from your own copy of the game (it has started at least once).
   - About 400 MB free, and 12 GB more for "Longshot for Bryblee" below. Close the game.
 
 INSTALL
@@ -22,12 +22,13 @@ HOW TO PLAY
   - Souls: a beaten enemy drops its Soul until you have it. A beaten boss gives you his. The Great Fairy near Ganon's
     castle gives Ganondorf's and Ganon's. There are 32.
   - Put the mask on, choose a Soul in Quick Select, press ZR. B turns you back into Link.
+  - A creature talks to nobody: turn back to talk.
   - What each one can do: pause, System, "Bryblee Souls". It also says so as you get the Soul.
   - A creature can take two hearts of damage. Then you turn back, and its Soul must rest for three minutes of play.
   - Settings (Longshot's menu, Mods, Bryblee): how hard the creatures hit, and "Unlock every Soul", for fun.
 
 LONGSHOT FOR BRYBLEE
-  The official Longshot 4.1 can't play about half of each creature's animations: several creatures would not move at all.
+  The official Longshot can't play about half of each creature's animations: several creatures would not move at all.
   So this installer can make a second copy of Longshot with Bryblee's changes. It tells you what it does and asks first.
   - Your own Longshot, its launcher and your saves stay as they are. The copy has a folder of its own, Bryblee-Longshot.
   - It is NOT an official Longshot, and Longshot's team has not checked it. Do not report its problems to them.
@@ -53,6 +54,7 @@ CHECK, REMOVE
 
 IF IT SAYS "NOT DONE", OR A LINE IS RED
   - "Longshot for Bryblee could not be made": its message says why, and names a file with all that was said.
+  - "Your Longshot is newer than this Bryblee installer knows": get the newest Bryblee installer.
   - No game found: start the game from the Longshot launcher once, so that Longshot builds it. Then come back.
   - "not the version of the game": the mod is made for 1.1.1, unchanged by other mods.
   - "not where Longshot was built from": the .nup was moved. Put it back, or build Longshot again.

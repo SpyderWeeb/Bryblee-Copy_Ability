@@ -93,6 +93,7 @@ def make(game,profile,say=lambda t:None,tick=lambda part:None,stop=lambda:False,
         log=os.path.join(d,'making.log'); why=run([l[0],'from-source','--archive',SOURCE,'--commit',s['commit'],'--out',d,'--name',s['name'],'--output','json'],log,say,tick,stop)
         if why is not None or not whole(d):
             if stop(): raise BuildError('Stopped. Your own Longshot was not touched.')
+            if why and 'too old to build' in why: raise BuildError(f'Your Longshot is newer than this Bryblee installer knows ({s["name"].split("-")[-1]}), and will not make the changed copy: {why}\n\nGet the newest Bryblee installer, then try again. Your own Longshot was not touched.')
             raise BuildError(f'Longshot for Bryblee could not be made: {why or "its folder is not whole."}\n\nBryblee itself is installed, and your own Longshot was not touched. All of what was said is in {log}')
     note=os.path.join(profile,NOTE); json.dump({'folder':d},open(note+'.new','w',encoding='utf-8')); os.replace(note+'.new',note); starter(d,profile); return d
 def run(cmd,log,say,tick,stop):
@@ -121,7 +122,7 @@ def run(cmd,log,say,tick,stop):
                 elif t=='error': error=str(e.get('text') or e.get('code') or 'it did not say why.')
             c=p.wait()
         finally: over.set()
-    if c==2: return 'this Longshot is too old for it. Get Longshot 4.1 or later with its launcher, start the game once, then try again.'
+    if c==2: return 'this Longshot is too old for it. Get Longshot 4.3.1 or later with its launcher, start the game once, then try again.'
     return None if c==0 else error or f'the builder ended with code {c}.'
 def starter(d,profile):
     """How to start it: a file in its folder, and on Windows a shortcut on the desktop."""

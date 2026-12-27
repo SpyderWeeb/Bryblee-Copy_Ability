@@ -1,0 +1,302 @@
+diff --git a/docs/modding/audio.md b/docs/modding/audio.md
+index 9a6d31ecdbaa2fd0736f4dec4889cb6bf81e6ff3..0f4ea30dca59f8cf947650874c87044c65c92da2 100644
+--- a/docs/modding/audio.md
++++ b/docs/modding/audio.md
+@@ -189,6 +189,19 @@ sound by its name: the routes are the mods'. The Controller speaker system mod (
+ one Longshot ships, its rows the page's kinds of sound. In the fake game, `game.audio.padRouteOf(archive, asset)` says
+ which route has a sound.
+ 
++### Silencing the game's own sounds (Bryblee local change)
++
++`mode: "silent"` plays a route's sounds nowhere, with or without a DualSense: a mod that silences one kind of the
++game's sounds for a while (Link's voice and steps while he is hidden) routes them so and releases the route after.
++While some route is silent the mixer finds each sound's route with no pad too (the archives the routes want are read
++as for the speaker); a silent route alone never opens the pad's endpoint.
++
++```js
++const quiet = audio.routeToPad("Player|Player_Child|Player_Adult", "*", { mode: "silent" });
++// ...
++quiet.release();   // heard again from the next sound that starts
++```
++
+ ## Releasing a sound
+ 
+ A `Sound` is the mod's resource: `sound.release()` (or the end of a `using` block, or the mod stopping) gives its memory
+diff --git a/docs/modding/reference.md b/docs/modding/reference.md
+index 66b0ad1f3c2ee95076ef0a50380a7d01b7b54117..397842b8476aef96c3956dd7d3867bae87e6cc38 100644
+--- a/docs/modding/reference.md
++++ b/docs/modding/reference.md
+@@ -8854,6 +8854,7 @@ An enum: one of these strings. Where the sounds of a controller speaker route (`
+ | `tv` | With the rest of the game's sound, not on the controller: the route stands. |
+ | `pad` | On the controller's speaker, and no longer on the TV. |
+ | `both` | On the controller's speaker and on the TV. |
++| `silent` | Not played at all: neither on the TV nor on the controller, with or without a DualSense (a mod that silences the game's own sounds of one kind for a while). Bryblee local change. |
+ 
+ ### StatsDetail (enum)
+ 
+diff --git a/game/crates/api/src/services/pad_routes.rs b/game/crates/api/src/services/pad_routes.rs
+index 8ad5451ebabf6294daa4ef477555249106ca6131..6aeac57fd90e39090153aaa5e816a700f47e4555 100644
+--- a/game/crates/api/src/services/pad_routes.rs
++++ b/game/crates/api/src/services/pad_routes.rs
+@@ -92,8 +92,8 @@ pub struct PadRoute {
+     pub archive: Pattern,
+     /// The sounds' names in them.
+     pub asset: Pattern,
+-    /// Where they play: 0 with the rest of the game's sound, 1 the controller alone, 2 both (`host/pad_speaker.h`'s
+-    /// `HOS_PAD_SPEAKER_*`).
++    /// Where they play: 0 with the rest of the game's sound, 1 the controller alone, 2 both, 3 nowhere: silent, with or
++    /// without a pad (`host/pad_speaker.h`'s `HOS_PAD_SPEAKER_*`).
+     pub mode: u8,
+     /// The pad's vibration while one of them plays there, in percent.
+     pub rumble: u8,
+@@ -106,6 +106,7 @@ pub fn mode_code(m: PadMode) -> u8 {
+         PadMode::Tv => 0,
+         PadMode::Pad => 1,
+         PadMode::Both => 2,
++        PadMode::Silent => 3,
+     }
+ }
+ 
+diff --git a/game/crates/modtool/src/testing_game/hooks.rs b/game/crates/modtool/src/testing_game/hooks.rs
+index 324adb38a759eee8a4fb0f1be28097db44fa325a..ad2009cdbb968ad82aa631d8553f9e520e7ef0aa 100644
+--- a/game/crates/modtool/src/testing_game/hooks.rs
++++ b/game/crates/modtool/src/testing_game/hooks.rs
+@@ -643,7 +643,7 @@ fn call(g: &mut Game, services: Option<&Services>, main: Option<&MainThread>, op
+             let Some(s) = services else { return Ok(J::Null) };
+             let routes = s.pad_routes();
+             let slot = api::services::pad_routes::route_of(&routes, archive, asset);
+-            let mode = |m: u8| ["tv", "pad", "both"].get(usize::from(m)).copied().unwrap_or("tv");
++            let mode = |m: u8| ["tv", "pad", "both", "silent"].get(usize::from(m)).copied().unwrap_or("tv");
+             Ok(routes
+                 .iter()
+                 .find(|r| r.slot == slot && slot != 0)
+diff --git a/game/modapi/schema/types.toml b/game/modapi/schema/types.toml
+index d27478640fd8cfb4e47900a71ab62e7653272c9f..400f259320046534c2d32a522ea7be4341071e0c 100644
+--- a/game/modapi/schema/types.toml
++++ b/game/modapi/schema/types.toml
+@@ -2722,6 +2722,7 @@ values = [
+   { name = "tv", doc = "With the rest of the game's sound, not on the controller: the route stands." },
+   { name = "pad", doc = "On the controller's speaker, and no longer on the TV." },
+   { name = "both", doc = "On the controller's speaker and on the TV." },
++  { name = "silent", doc = "Not played at all: neither on the TV nor on the controller, with or without a DualSense (a mod that silences the game's own sounds of one kind for a while). Bryblee local change." },
+ ]
+ 
+ [[record]]
+@@ -2747,7 +2748,7 @@ since = "0.1"
+ permission = "audio.pad"
+ contexts = ["mod"]
+ doc = "Where the route's sounds play from now on (within a second): the player's row for them, as it changes."
+-params = [{ name = "mode", type = "PadMode", doc = "`tv`, `pad` or `both`." }]
++params = [{ name = "mode", type = "PadMode", doc = "`tv`, `pad`, `both` or `silent`." }]
+ 
+ [[handle.function]]
+ name = "release"
+diff --git a/game/modapi/testing/longshot-testing.d.ts b/game/modapi/testing/longshot-testing.d.ts
+index 756a459fae2ef423def3f55bbb54e14872efed71..de04efc0d41d8a2c59c69d7b1f306e56e147f5ad 100644
+--- a/game/modapi/testing/longshot-testing.d.ts
++++ b/game/modapi/testing/longshot-testing.d.ts
+@@ -622,7 +622,7 @@ declare module "longshot/testing" {
+     readonly soundGain: number;
+     /** The controller speaker's route (audio.routeToPad, every mod's) that has the game's sound `asset` of the archive
+      *  `archive`, as the host asks when it reads the player's sound archives; null for none. */
+-    padRouteOf(archive: string, asset: string): { readonly mod: string; readonly mode: "tv" | "pad" | "both";
++    padRouteOf(archive: string, asset: string): { readonly mod: string; readonly mode: "tv" | "pad" | "both" | "silent";
+       readonly rumble: number } | null;
+   }
+ 
+diff --git a/host/audio_source.h b/host/audio_source.h
+index 7cd1de0fffa2dc132a7b2d924ddb2cfd90deaf7e..1df7b10875ac40223333197da3a51134f8c3df29 100644
+--- a/host/audio_source.h
++++ b/host/audio_source.h
+@@ -27,15 +27,16 @@ enum {
+    metadata before it: it is found as the last name-like run in it). 0: none */
+ typedef int (*AudioSourceRouteOf)(const char *archive, const char *asset);
+ 
+-/* ---- the table: a BWAV's checksum -> its route (open addressing; the routed assets are a few hundred) */
+-enum { AUDIO_SOURCE_SLOTS = 4096, AUDIO_SOURCE_MAX = AUDIO_SOURCE_SLOTS / 2 };
++/* ---- the table: a BWAV's checksum -> its route (open addressing; the routed assets are a few hundred, or a few
++   thousand with a silent route over Link's own archives: Bryblee local change, 4096 slots were 2048 sounds, full) */
++enum { AUDIO_SOURCE_BITS = 16, AUDIO_SOURCE_SLOTS = 1 << AUDIO_SOURCE_BITS, AUDIO_SOURCE_MAX = AUDIO_SOURCE_SLOTS / 2 };
+ typedef struct {
+     uint32_t crc[AUDIO_SOURCE_SLOTS];
+     uint8_t cls[AUDIO_SOURCE_SLOTS];   /* (the route; 0: the slot is free) */
+     int count, full;                   /* (full: assets left out because the table had no room) */
+ } AudioSourceTable;
+ 
+-static inline uint32_t audio_source_slot(uint32_t crc) { return (crc * 2654435761u) >> 20; }   /* (12 bits) */
++static inline uint32_t audio_source_slot(uint32_t crc) { return (crc * 2654435761u) >> (32 - AUDIO_SOURCE_BITS); }
+ 
+ /* Two assets with one checksum (the same sound in two languages) keep the first's route: they are routed alike. */
+ static inline void audio_source_put(AudioSourceTable *t, uint32_t crc, int cls) {
+diff --git a/host/nn_audio.c b/host/nn_audio.c
+index c505116587b8badeab392803099c8fcfb5c7e110..55fe5887438ce40f56c56baef0117707d3bde38f 100644
+--- a/host/nn_audio.c
++++ b/host/nn_audio.c
+@@ -1200,6 +1200,7 @@ static void biquad_frame(float *samples, const float b[3], const float a[2], flo
+ /* ---- the controller speaker (host/pad_speaker.c): the frame's sounds of the routes sent there, mono ---- */
+ static float speaker_frame[FRAME];
+ static int speaker_on;   /* this frame: the pad plays (hos_pad_speaker_active when the frame began) */
++static int routes_on;    /* this frame: the routes apply (the pad plays, or some route is silent: Bryblee local change) */
+ 
+ /* How loud a voice's channel reaches its destination: the largest of its volumes to the destination's buffers (a
+    sound placed in the world keeps its distance on the pad; where it is, left or right, a single speaker cannot say). A sound of several channels plays as their mean.
+@@ -1233,7 +1234,8 @@ static void speaker_voice(const Voice *v, float out[][FRAME], const int *pad) {
+         }
+         if (g == 0.0f) continue;
+         g /= (float)v->channels;   /* (a stereo sound's two sides are one sound: their mean, not their sum) */
+-        for (int i = 0; i < FRAME; i++) if (pad[i] != HOS_PAD_SPEAKER_OFF) speaker_frame[i] += out[ch][i] * g;
++        for (int i = 0; i < FRAME; i++)
++            if (pad[i] == HOS_PAD_SPEAKER_ONLY || pad[i] == HOS_PAD_SPEAKER_BOTH) speaker_frame[i] += out[ch][i] * g;
+     }
+ }
+ 
+@@ -1330,10 +1332,11 @@ static void render_voice(Voice *v) {
+             if (n > 0) {
+                 v->played += run.pos - v->pos;
+                 v->pos = run.pos, v->frac = run.frac, v->yn1 = run.yn1, v->yn2 = run.yn2;
+-                if (speaker_on && v->source != last_source) {
++                if (routes_on && v->source != last_source) {
+                     last_source = v->source;
+                     pad_mode = last_source > AUDIO_SOURCE_NONE ? hos_pad_speaker_mode(last_source) : HOS_PAD_SPEAKER_OFF;
+-                    if (pad_mode != HOS_PAD_SPEAKER_OFF) {
++                    if (!speaker_on && pad_mode != HOS_PAD_SPEAKER_SILENT) pad_mode = HOS_PAD_SPEAKER_OFF;   /* (as below) */
++                    if (pad_mode == HOS_PAD_SPEAKER_ONLY || pad_mode == HOS_PAD_SPEAKER_BOTH) {
+                         const int r = hos_pad_speaker_route_rumble(last_source);
+                         if (r < quiet) quiet = r;
+                     }
+@@ -1353,10 +1356,12 @@ static void render_voice(Voice *v) {
+             if (!next_source_frame(v)) memset(v->cur, 0, sizeof v->cur);
+             else any = 1;
+         }
+-        if (speaker_on && v->source != last_source) {
++        if (routes_on && v->source != last_source) {
+             last_source = v->source;
+             pad_mode = last_source > AUDIO_SOURCE_NONE ? hos_pad_speaker_mode(last_source) : HOS_PAD_SPEAKER_OFF;
+-            if (pad_mode != HOS_PAD_SPEAKER_OFF) {
++            /* (no pad playing: a route to it plays on the TV as without one; a silent route stays silent) */
++            if (!speaker_on && pad_mode != HOS_PAD_SPEAKER_SILENT) pad_mode = HOS_PAD_SPEAKER_OFF;
++            if (pad_mode == HOS_PAD_SPEAKER_ONLY || pad_mode == HOS_PAD_SPEAKER_BOTH) {
+                 const int r = hos_pad_speaker_route_rumble(last_source);
+                 if (r < quiet) quiet = r;
+             }
+@@ -1392,14 +1397,14 @@ static void render_voice(Voice *v) {
+ #ifdef HOS_AUDIO_DSP_H
+                 if (au_native && zeros < 0) zeros = hos_audio_dsp_silent(out[ch], FRAME);
+                 if (zeros > 0 && fabsf(g0) < 1e30f && fabsf(dg) < 1e30f) continue;   /* (a gain that is a number: 0 x it is 0) */
+-                if (au_native && !speaker_on) {
++                if (au_native && !routes_on) {
+                     hos_audio_dsp_mix_ramp(m->buf[b], out[ch], FRAME, g0, dg);
+                     continue;
+                 }
+ #endif
+-                if (!speaker_on) {
++                if (!routes_on) {
+                     for (int i = 0; i < FRAME; i++) m->buf[b][i] += out[ch][i] * (g0 + dg * (float)(i + 1));
+-                } else for (int i = 0; i < FRAME; i++) if (pad[i] != HOS_PAD_SPEAKER_ONLY)
++                } else for (int i = 0; i < FRAME; i++) if (pad[i] != HOS_PAD_SPEAKER_ONLY && pad[i] != HOS_PAD_SPEAKER_SILENT)
+                     (delayed && pad[i] == HOS_PAD_SPEAKER_BOTH ? delayed : m->buf)[b][i] += out[ch][i] * (g0 + dg * (float)(i + 1));
+             }
+         }
+@@ -1444,14 +1449,14 @@ static void render_voice(Voice *v) {
+                         if (samples != filtered) plain_zeros[ch] = zeros;
+                     }
+                     if (zeros > 0 && fabsf(g0) < 1e30f && fabsf(dg) < 1e30f) continue;
+-                    if (au_native && !speaker_on) {
++                    if (au_native && !routes_on) {
+                         hos_audio_dsp_mix_ramp(m->buf[b], samples, FRAME, g0, dg);
+                         continue;
+                     }
+ #endif
+-                    if (!speaker_on) {
++                    if (!routes_on) {
+                         for (int i = 0; i < FRAME; i++) m->buf[b][i] += samples[i] * (g0 + dg * (float)(i + 1));
+-                    } else for (int i = 0; i < FRAME; i++) if (pad[i] != HOS_PAD_SPEAKER_ONLY)
++                    } else for (int i = 0; i < FRAME; i++) if (pad[i] != HOS_PAD_SPEAKER_ONLY && pad[i] != HOS_PAD_SPEAKER_SILENT)
+                         (delayed && pad[i] == HOS_PAD_SPEAKER_BOTH ? delayed : m->buf)[b][i] += samples[i] * (g0 + dg * (float)(i + 1));
+                 }
+             }
+@@ -1476,6 +1481,7 @@ static void render_frame(int16_t *pcm, int channels) {   /* 240 frames of the de
+             memset(mixes[m].buf, 0, (size_t)rows * sizeof mixes[m].buf[0]);
+         }
+     speaker_on = hos_pad_speaker_active();
++    routes_on = speaker_on || hos_pad_speaker_silent_any();
+     if (speaker_on) memset(speaker_frame, 0, sizeof speaker_frame);
+     {
+         static int tvd_on = -1;
+@@ -2868,7 +2874,7 @@ HLE(_ZN2nn5audio17SetVoicePlayStateEPNS0_9VoiceTypeENS1_9PlayStateE) {
+     au_unlock();
+ }
+ HLE(_ZN2nn5audio16AppendWaveBufferEPNS0_9VoiceTypeEPKNS0_10WaveBufferE) {
+-    if (hos_pad_speaker_active()) hos_audio_source_load_async();
++    if (hos_pad_speaker_active() || hos_pad_speaker_silent_any()) hos_audio_source_load_async();
+     au_lock();
+     Voice *v = voice_of(ARG(0));
+     int ok = 0;
+@@ -2894,7 +2900,7 @@ HLE(_ZN2nn5audio16AppendWaveBufferEPNS0_9VoiceTypeEPKNS0_10WaveBufferE) {
+         }
+         Cmd k = {.op = OP_VOICE_APPEND, .idx = (int)(v - voices), .wbp = ARG(1), .wb = checked};   /* (as checked) */
+         uint32_t crc = 0;
+-        k.i0 = !hos_pad_speaker_active() ? -1 : !hos_audio_source_ready() ? AUDIO_SOURCE_NONE
++        k.i0 = !hos_pad_speaker_active() && !hos_pad_speaker_silent_any() ? -1 : !hos_audio_source_ready() ? AUDIO_SOURCE_NONE
+                  : hos_audio_source_of(k.wb.buffer, &crc);   /* (the sound's route, by the archive its samples lie in) */
+         if (k.i0 > AUDIO_SOURCE_NONE && hos_audio_source_trace())
+             hos_log("audio: voice %d plays %08x: route %d", k.idx, crc, k.i0);
+diff --git a/host/pad_speaker.c b/host/pad_speaker.c
+index 778bf483a40d6de3b82281a91ef6d1cc1a1e1171..82feca4e4147164b85dcd762047ddc1859d714b7 100644
+--- a/host/pad_speaker.c
++++ b/host/pad_speaker.c
+@@ -99,7 +99,7 @@ static volatile LONG modes[AUDIO_SOURCE_ROUTES + 1];   /* each route's HOS_PAD_S
+ static volatile LONG rumbles[AUDIO_SOURCE_ROUTES + 1];   /* each route's rumble percent */
+ static volatile LONG route_state;       /* 0 off, 1 routed sounds, 2 all sound */
+ static LONG atomic_read(volatile LONG *p) { return InterlockedCompareExchange(p, 0, 0); }
+-static volatile LONG volume = 100, any_route;
++static volatile LONG volume = 100, any_route, any_silent;
+ static volatile LONG target = HOS_PAD_SPEAKER_RATE * 20 / 1000;   /* (the ring's, in samples: see "the ring") */
+ static volatile LONG tv_delay;                                     /* (the Controller sync below 0, in samples) */
+ static volatile LONG hp_mode = HOS_PAD_HEADPHONES_ALL, hp_volume = 80;   /* (the menu's Headphones rows) */
+@@ -118,14 +118,16 @@ static int low_latency(void) {
+ int hos_pad_speaker_frames(void) { return low_latency() ? 256 : 0; }
+ 
+ static void settings(void) {
+-    int any = 0;
++    int any = 0, silent = 0;
+     for (int i = 1; i <= AUDIO_SOURCE_ROUTES; i++) {
+         const int mode = game_pad_route_mode(i), rumble = game_pad_route_rumble(i);
+-        const int value = mode < 0 || mode > 2 ? HOS_PAD_SPEAKER_OFF : mode;
++        const int value = mode < 0 || mode > HOS_PAD_SPEAKER_SILENT ? HOS_PAD_SPEAKER_OFF : mode;
+         InterlockedExchange(&modes[i], value);
+         InterlockedExchange(&rumbles[i], rumble < 0 ? 0 : rumble > 100 ? 100 : rumble);
+-        any |= value != HOS_PAD_SPEAKER_OFF;
++        any |= value == HOS_PAD_SPEAKER_ONLY || value == HOS_PAD_SPEAKER_BOTH;   /* (a silent route plays nothing there) */
++        silent |= value == HOS_PAD_SPEAKER_SILENT;
+     }
++    InterlockedExchange(&any_silent, silent);
+     const int v = HOS_SETTING(pad_speaker_volume, 100);
+     InterlockedExchange(&volume, v < 0 ? 0 : v > 200 ? 200 : v);
+     int sync = HOS_SETTING(pad_speaker_sync, 0);
+@@ -140,6 +142,8 @@ static void settings(void) {
+     InterlockedExchange(&any_route, any);
+ }
+ 
++int hos_pad_speaker_silent_any(void) { return (int)atomic_read(&any_silent); }
++
+ int hos_pad_speaker_mode(int route) {
+     if (route <= AUDIO_SOURCE_NONE || route > AUDIO_SOURCE_ROUTES) return HOS_PAD_SPEAKER_OFF;
+     return (int)atomic_read(&modes[route]);
+diff --git a/host/pad_speaker.h b/host/pad_speaker.h
+index 10dfc7b2de36a4aabfd8f64c17543e539765220d..b2b3de9b7d4ae85b2dd5c42ca88b7fb5f5f92d23 100644
+--- a/host/pad_speaker.h
++++ b/host/pad_speaker.h
+@@ -11,7 +11,11 @@
+ enum { HOS_PAD_SPEAKER_RATE = 48000 };
+ 
+ /* what a route's sounds do (game.h game_pad_route_mode: the player's rows, through the controller-speaker mod) */
+-enum { HOS_PAD_SPEAKER_OFF = 0, HOS_PAD_SPEAKER_ONLY = 1, HOS_PAD_SPEAKER_BOTH = 2 };
++enum { HOS_PAD_SPEAKER_OFF = 0, HOS_PAD_SPEAKER_ONLY = 1, HOS_PAD_SPEAKER_BOTH = 2, HOS_PAD_SPEAKER_SILENT = 3 };
++/* (Bryblee local change) HOS_PAD_SPEAKER_SILENT: the route's sounds are not played at all, pad or no pad. While some
++   route is silent, hos_pad_speaker_silent_any is 1: the mixer finds each sound's route without a pad too, and leaves
++   the silent ones out of the game's mixes (a silent route alone never opens the pad's endpoint). */
++int hos_pad_speaker_silent_any(void);
+ 
+ /* host/pad_sdl.c, once a second: the DualSense that is open now (NULL: none), and whether it is on a cable (1 wired,
+    0 wireless, -1 when SDL cannot say: tried as wired). Opens, checks and closes the pad's endpoint as needed. */

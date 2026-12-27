@@ -1,13 +1,13 @@
-# Bryblee 1.0.0 (Longshot 4.1 mod)
+# Bryblee 1.0.3 (Longshot 4.3 mod)
 
-A Longshot 4.1 mod for the Ocarina of Time remake (game 1.1.1). With the Bryblee Mask worn and an enemy's Soul chosen in Quick
+A Longshot 4.1 to 4.3 mod for the Ocarina of Time remake (game 1.1.1). With the Bryblee Mask worn and an enemy's Soul chosen in Quick
 Select, ZR turns Link into that enemy, with its own idle, moves and attacks; B turns him back. There are 32 Souls, found in play:
 beaten enemies drop theirs, beaten bosses give theirs to Link. What each can do is told as it is found, and in the pause menu
 (System, Bryblee Souls). The mask is in a chest in Mido's house.
 
 ## Install, as a player
 
-Download `Bryblee-v1.0.0.zip`, take out `Install Bryblee.exe` and run it. It makes the mod on your PC from your own copy of the
+Download `Bryblee-v1.0.3.zip`, take out `Install Bryblee.exe` and run it. It makes the mod on your PC from your own copy of the
 game and puts it in your Longshot profile. `installer/package/README.txt` says all of it.
 
 It is a download and nothing more: neither the installer nor the mod goes online, looks for updates or sends anything. One step
@@ -25,7 +25,11 @@ does, and only on a yes: "Longshot for Bryblee", for which Longshot's own builde
 - `src/`, `patches/`, `mod.toml` are the mod itself; `tools/` are what its game files were first made with, written for the
   author's folders; `docs/adding-souls.md` tells how a Soul is added.
 
-## Needs a patched Longshot 4.1
+## Needs a patched Longshot
+
+The installer makes it, from Longshot 4.3.1 with `longshot-patches/4.3.1/0001` to `0008`. What follows was written for 4.1; the
+changes are the same, but for the Quick Select filter, which in 4.3 works through Longshot's own.
+
 
 Bryblee is built for Longshot 4.1 with two small local changes to Longshot's own source (branch `bryblee-4.1-port`,
 based on Longshot commit `0c8e4125`; the change is commit `521698f2` there):
@@ -68,6 +72,31 @@ the uncommitted Souls work), as changes to the game's code at its hook sites. Th
 | Mask worn, hand item and Souls held, logged | `src/main.ts`, setting **Log mask and hand changes** | New: replaces the SP1 state shell |
 
 `romfs-manifest.txt` lists every game file with its size and SHA-256.
+
+## v1.0.3: stairs, for the rest that float
+
+- Phantom Ganon, Ganondorf, Twinrova, Kotake, Koume, the Poe, Biri and Stinger float over Link as he walks. Up stairs they were
+  jerked up at every step, and steep steps were flown over as walls, one hop after another; down stairs they floated out at the
+  height of the first step and dropped. They are drawn along the line through the stairs now, no step is a wall to them, and no
+  float begins while the stairs go on. Walls, ledges, gaps and level ground are as they were.
+
+## v1.0.2: nobody to talk to, and stairs
+
+- A creature talks to nobody. Near someone who does (3.5 m, or whom Navi points out), A is kept from the game and "Talk" is not
+  shown, as near a pot or a chest. A door ahead of Link still opens.
+- The Keese, Guay and Peahat fly evenly up and down stairs. Each step was a wall at their knees: held there, lifted over it, set
+  down, and again. They follow a line through the ground at five places along their way.
+
+## v1.0.1: Longshot 4.3.1
+
+- The installer's changed Longshot is made from 4.3.1. A 4.3.1 builder refused the 4.1.0 source of v1.0.0 ("too old to build: its
+  tools.lock names no openxr").
+- The eight Longshot changes are in `longshot-patches/4.3.1/`. Two are not as they were: Link's sounds are left out on Longshot's
+  new, faster mixing path too, and the Quick Select filter goes through Longshot's own filter, at the same place in the game.
+- The mod runs on 4.1 and 4.3: `sphereCast` of `longshot/world` is gone in 4.3 (`cast` took its place), and its import alone would
+  have kept the mod from starting.
+- The installer: the third button says "Press Install first" until Bryblee is installed, and a Longshot newer than the installer
+  knows is told so.
 
 ## v1.0.0: the first release
 
