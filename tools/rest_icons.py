@@ -5,7 +5,7 @@ grey_souls.py on Windows, each Soul's icon and the game's zstd dictionary into w
 usage: rest_icons.py <tree romfs (dictionaries, Item_Bottle)> <mod romfs> <profile romfs> <id>[,<id>...]"""
 import os,sys,subprocess
 T,MOD,PROF,IDS=sys.argv[1],sys.argv[2],sys.argv[3],sys.argv[4].split(',')
-sys.path[:0]=[os.path.expanduser('~/mnt/LongShot3.0/New_Ivan_Build/work/Souls-staging/tools'),next((p for p in map(os.path.expanduser,('~/mnt/reference/OoT-Character-Select/tools','~/mnt/LongShot3.0/New_Ivan_Build/reference/OoT-Character-Select/tools')) if os.path.isdir(p)),'')]
+sys.path[:0]=[os.path.expanduser(os.path.dirname(os.path.abspath(__file__))+'/../../from-3.0/work/Souls-staging/tools'),next((p for p in map(os.path.expanduser,('~/mnt/reference/OoT-Character-Select/tools',os.path.dirname(os.path.abspath(__file__))+'/../../from-3.0/reference/OoT-Character-Select/tools')) if os.path.isdir(p)),'')]
 import gamefs,bntxwrite
 fs=gamefs.RomFS(T)
 WORD='M034d9bfb'

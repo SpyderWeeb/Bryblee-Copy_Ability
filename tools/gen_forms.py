@@ -5,8 +5,8 @@ effect/sound links in place of the Dinolfos's. Its rows in ActorInfo and GameAct
 creature's model fields. usage: gen_forms.py <tree romfs (game files, dictionaries)> <mod romfs (its RSDB tables)> <out romfs>"""
 import os,sys,copy
 T,MOD,OUT=sys.argv[1:4]
-CS=next((p for p in map(os.path.expanduser,('~/mnt/reference/OoT-Character-Select/tools','~/mnt/LongShot3.0/New_Ivan_Build/reference/OoT-Character-Select/tools')) if os.path.isdir(p)),'')   # (bfres.py, npcrig.py: OoT Character Select, MIT)
-sys.path[:0]=[os.path.expanduser('~/mnt/LongShot3.0/New_Ivan_Build/work/Souls-staging/tools'),CS]
+CS=next((p for p in map(os.path.expanduser,('~/mnt/reference/OoT-Character-Select/tools',os.path.dirname(os.path.abspath(__file__))+'/../../from-3.0/reference/OoT-Character-Select/tools')) if os.path.isdir(p)),'')   # (bfres.py, npcrig.py: OoT Character Select, MIT)
+sys.path[:0]=[os.path.expanduser(os.path.dirname(os.path.abspath(__file__))+'/../../from-3.0/work/Souls-staging/tools'),CS]
 import gamefs,byml2,subprocess
 import numpy as np
 from make_body import swap_hands   # (the 3.0 Soul bodies' weapon swap: a rigid weapon bone moved to the other hand, mirrored)

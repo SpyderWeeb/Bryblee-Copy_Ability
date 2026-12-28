@@ -12,7 +12,7 @@ that shows where a Leever will come up) the game never ended.
 usage: gen_mates.py <game romfs> <mod romfs (its RSDB tables, read)> <out romfs>"""
 import os,sys,copy,subprocess,math
 T,MOD,OUT=sys.argv[1:4]
-sys.path[:0]=[os.path.expanduser('~/mnt/LongShot3.0/New_Ivan_Build/work/Souls-staging/tools'),os.path.dirname(os.path.abspath(__file__))]
+sys.path[:0]=[os.path.expanduser(os.path.dirname(os.path.abspath(__file__))+'/../../from-3.0/work/Souls-staging/tools'),os.path.dirname(os.path.abspath(__file__))]
 import gamefs,byml2,survey
 fs=gamefs.RomFS(T)
 def read_mod(rel):

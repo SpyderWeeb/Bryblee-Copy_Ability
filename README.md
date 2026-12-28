@@ -25,6 +25,34 @@ does, and only on a yes: "Longshot for Bryblee", for which Longshot's own builde
 - `src/`, `patches/`, `mod.toml` are the mod itself; `tools/` are what its game files were first made with, written for the
   author's folders; `docs/adding-souls.md` tells how a Soul is added.
 
+## Version numbers
+
+`1.0.7`: the first number is a full release, the second a revision, the third a bug-fix release. Each set of changes put into the
+game gets the next number.
+
+## v1.0.4 to v1.0.7 (installed on the author's PC; the release package is still 1.0.3)
+
+- **Under water** (Stinger, Biri): Link needs no air and loses no hearts, his bubbles are not drawn, and the two Souls stay
+  lit in Quick Select (`IsUsableSelectItemInWater`).
+- **A first find under water** ("You got the ...") is carried along unseen and put on Link once he is himself again, where the
+  game shows it (`src/later.ts`). It is taken then, not before: leave the place first and it lies where it lay.
+- **Soul icons show their creature**, over the game's bottled Poe (`tools/soul_icons`, from the player's own game).
+- **People are frightened** of a creature that comes by (`src/fear.ts`).
+- **The big ones need room** (`src/room.ts`; the sizes are `ROOM` in `src/transform.ts`): Volvagia 18 m, King Dodongo, Gohma,
+  Ganon and Twinrova 15, the Peahat 14, the Moblin 10, the Dodongo 6, each with a height; three fifths of that under open sky.
+- **The mask is on the D-pad's up** as soon as Link has it, once for each save (`src/maskSlot.ts`).
+- **The Baby Dodongo's blast** (v1.0.5): its bomb is in front of it from the start, the fuse's flame hidden, no longer
+  4 m under the ground, where it was lost by the hidden grotto of Hyrule Field; one lost early is replaced once.
+- **v1.0.6**: the bomb is never seen (hidden before it is brought up); ZL shots go to whom the game's own lock-on holds
+  (`player.target`), hand-aimed ones to the very point the reticle shows; tall enemies are hit by their whole body (`TALL`), the
+  Peahat's root for double, and an enemy a shot hits flashes red. In a scene Link is there and seen: his materials are hidden, not
+  his model (`veil`), and the creature makes way; after a short scene he is the creature again. Ruto's bottle waits too.
+- **v1.0.7**: the creature is not seen in a scene (a first look at a place, the owl, a first find): the game hides its
+  stand-in itself (`patches/Scenes`, made by `tools/gen_scenes.py`; keys only). The Baby Dodongo's bomb waits out its fuse high
+  over it and no longer knocks against it and the ground. Under water Deku Sticks, Nuts, bombs and arrows new to Link wait too
+  (their mark is the item's, `Item_DekuStick`), and Ruto's bottle is taken away with its bubbles.
+- New permissions: `gfx.particles` (hides the bubbles) and `actors.sound` (people's own cries).
+
 ## Needs a patched Longshot
 
 The installer makes it, from Longshot 4.3.1 with `longshot-patches/4.3.1/0001` to `0008`. What follows was written for 4.1; the

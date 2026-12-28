@@ -4,7 +4,7 @@ game's own again but for the space and memory its moving hair needs; its texts a
 language, as the Souls'. The model, textures and icons are make_mask.py's.
 usage: mask_files.py <game romfs> <mod romfs> <out romfs>"""
 import os,sys,copy,subprocess
-T,MOD,OUT=sys.argv[1:4]; B=os.path.expanduser('~/mnt/LongShot3.0/New_Ivan_Build/'); sys.path[:0]=[B+'work/Souls-staging/tools',B+'reference/OoT-Character-Select/tools']
+T,MOD,OUT=sys.argv[1:4]; B=os.path.expanduser(os.path.dirname(os.path.abspath(__file__))+'/../../from-3.0/'); sys.path[:0]=[B+'work/Souls-staging/tools',B+'reference/OoT-Character-Select/tools']
 import gamefs,byml2
 fs=gamefs.RomFS(T)
 def rd(rel,root):

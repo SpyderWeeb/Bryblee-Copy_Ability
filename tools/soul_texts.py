@@ -4,7 +4,7 @@ and the description (_Caption) of the picked-up items, Item_Soul_<id>, from CONT
 Run it after soul_pickups.py (which copies the Tektite's texts to a new Soul).
 usage: soul_texts.py <game romfs> <mod romfs> <src/souls.ts> <out romfs>"""
 import os,sys,re,json,subprocess
-T,MOD,SRC,OUT=sys.argv[1:5]; sys.path[:0]=[os.path.expanduser('~/mnt/LongShot3.0/New_Ivan_Build/work/Souls-staging/tools')]
+T,MOD,SRC,OUT=sys.argv[1:5]; sys.path[:0]=[os.path.expanduser(os.path.dirname(os.path.abspath(__file__))+'/../../from-3.0/work/Souls-staging/tools')]
 import gamefs
 fs=gamefs.RomFS(T); LINES,WIDE=3,44   # (what the game's own texts there keep to)
 def rd(rel,root): return subprocess.run(['zstd','-dqc','-D',fs.dict_for(rel),os.path.join(root,rel)],capture_output=True,check=True).stdout

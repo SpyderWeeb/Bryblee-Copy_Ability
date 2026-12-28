@@ -6,7 +6,7 @@ usage: soul_bottles.py <tree romfs (dictionaries)> <mod romfs> <profile romfs> <
 Compressed in ~/restic (gamefs.compress writes temp files beside its output), then copied into both romfs folders."""
 import os,sys,subprocess,copy
 T,MOD,PROF,IDS=sys.argv[1],sys.argv[2],sys.argv[3],sys.argv[4].split(',')
-sys.path[:0]=[os.path.expanduser('~/mnt/LongShot3.0/New_Ivan_Build/work/Souls-staging/tools')]
+sys.path[:0]=[os.path.expanduser(os.path.dirname(os.path.abspath(__file__))+'/../../from-3.0/work/Souls-staging/tools')]
 import gamefs,byml2
 fs=gamefs.RomFS(T)
 BOTTLE='Item_Bottle_Poe'

@@ -31,7 +31,7 @@ def fix(g):
     return changed
 if __name__=='__main__':
     T,MOD,OUT=sys.argv[1:4]
-    sys.path[:0]=[os.path.expanduser('~/mnt/LongShot3.0/New_Ivan_Build/work/Souls-staging/tools')]
+    sys.path[:0]=[os.path.expanduser(os.path.dirname(os.path.abspath(__file__))+'/../../from-3.0/work/Souls-staging/tools')]
     import gamefs,byml2
     fs=gamefs.RomFS(T)
     def rd(root): return subprocess.run(['zstd','-dqc','-D',fs.dict_for(GDL),os.path.join(root,GDL)],capture_output=True,check=True).stdout

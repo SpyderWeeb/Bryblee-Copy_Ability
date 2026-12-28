@@ -5,7 +5,7 @@ this writes is made from the player's game: never commit or share it. The mask's
 usage: make_mask.py <game romfs> <source/<id>.npz> <out romfs> [<source/<id>_icon.npz>]"""
 import sys,os,struct,subprocess
 import numpy as np
-H=os.path.expanduser('~'); sys.path[:0]=[H+'/rel',H+'/mnt/LongShot3.0/New_Ivan_Build/work/Souls-staging/tools']
+H=os.path.expanduser('~'); sys.path[:0]=[H+'/rel',os.path.dirname(os.path.abspath(__file__))+'/../../../from-3.0/work/Souls-staging/tools']
 import gamefs,bfres
 GAME,SRC,OUT=sys.argv[1:4]; ICON=sys.argv[4] if len(sys.argv)>4 else None; SLOT='Armor_Child_Mask_Zora'; fs=gamefs.RomFS(GAME); P=struct.pack_into; U=struct.unpack_from
 def rd(rel): return subprocess.run(['zstd','-dqc','-D',fs.dict_for(rel),os.path.join(GAME,rel)],capture_output=True,check=True).stdout

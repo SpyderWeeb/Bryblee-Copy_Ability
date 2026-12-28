@@ -7,7 +7,7 @@ creature's own model. Nothing that exists is changed: entries are only added, an
 usage: soul_pickups.py <game romfs> <mod romfs> <out romfs> <Id>:<Actor>:<Name>[:one] [...]     (:one: a named creature, no "a" before it; then copy <out> into both romfs/)"""
 import os,sys,copy,subprocess
 T,MOD,OUT=sys.argv[1:4]; NEW=[a.split(':')[:3] for a in sys.argv[4:]]; ONE={a.split(':')[0] for a in sys.argv[4:] if a.endswith(':one')}
-B=os.path.expanduser('~/mnt/LongShot3.0/New_Ivan_Build/')
+B=os.path.expanduser(os.path.dirname(os.path.abspath(__file__))+'/../../from-3.0/')
 sys.path[:0]=[B+'work/Souls-staging/tools',B+'reference/OoT-Character-Select/tools']
 import gamefs,byml2,bntxwrite
 fs=gamefs.RomFS(T); FROM='Tektite'; FROM_MODEL='Enemy_Tektite_Red'; F=f'Soul_{FROM}'

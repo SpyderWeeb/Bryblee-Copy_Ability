@@ -7,7 +7,7 @@ Its middle at its point, so the mod moves the point with the ball.
 usage: gen_light_hit.py <game romfs> <mod romfs (its RSDB tables and the Floormaster's stand-in, read)> <out romfs>"""
 import os,sys,copy,subprocess
 T,MOD,OUT=sys.argv[1:4]
-sys.path[:0]=[os.path.expanduser('~/mnt/LongShot3.0/New_Ivan_Build/work/Souls-staging/tools')]
+sys.path[:0]=[os.path.expanduser(os.path.dirname(os.path.abspath(__file__))+'/../../from-3.0/work/Souls-staging/tools')]
 import gamefs,byml2
 fs=gamefs.RomFS(T); SRC='Enemy_Floormaster_BrybleeForm'; NAME='Bryblee_LightHit'
 def raw(root,rel): return subprocess.run(['zstd','-dqc','-D',fs.dict_for(rel),os.path.join(root,rel)],capture_output=True,check=True).stdout

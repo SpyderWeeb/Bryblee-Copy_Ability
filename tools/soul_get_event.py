@@ -5,7 +5,7 @@ here, with GetType Large, in each Soul's pickup (Obj_Soul_<Id>) and item (Item_S
 usage: soul_get_event.py <game romfs (dictionaries)> <mod romfs> <out romfs> [<Id> ...]     (none: every Soul)"""
 import os,sys,re,subprocess
 T,MOD,OUT=sys.argv[1:4]; ONLY=sys.argv[4:]
-sys.path[:0]=[os.path.expanduser('~/mnt/LongShot3.0/New_Ivan_Build/work/Souls-staging/tools')]
+sys.path[:0]=[os.path.expanduser(os.path.dirname(os.path.abspath(__file__))+'/../../from-3.0/work/Souls-staging/tools')]
 import gamefs,byml2
 fs=gamefs.RomFS(T); n=0
 rd=lambda p,rel: subprocess.run(['zstd','-dqc','-D',fs.dict_for(rel),p],capture_output=True,check=True).stdout

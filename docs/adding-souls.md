@@ -1,5 +1,11 @@
 # Bryblee handoff: adding a Soul (v0.9.28)
 
+> **Moved on 2026-12-28.** Everything is in `D:\LongShot4.0\Bryblee-Complete` now, on Longshot 4.3.1. Where this file or an older note names
+> another folder, read: the mod `Dev\Bryblee`; the installed copy `Profile\mods\bryblee`; the old 3.0 tools `Dev\from-3.0`; the
+> clean game files `Dev\game-files\romfs` (made by `Dev\unpack_game_files.py`); Longshot's source `Dev\Longshot-4.3.1` with the
+> patches of `longshot-patches\4.3.1`; the run `Play Bryblee.bat`; its log `Longshot\builds\default\diagnostics\logs\longshot_log.txt`.
+> The build and run commands below that use `mise` and `D:\LongShot4.0\Longshot` are the old 4.1 ones.
+
 How a Soul (a transformation) is put together in Bryblee, and what a new one needs, so that it gets everything the
 current three have: Stalfos, Lizalfos and Phantom Ganon. That covers the Quick Select tile and icons, the stand-in,
 animations, inputs, the game's own weapon hits, sounds, the red flash, the two-heart limit with its three-minute
@@ -691,3 +697,13 @@ about 300 more than the file). The next Soul needs that entry raised.
   "was not made (the game gave it up)". Start from an actor that is made (Bryblee_TwinrovaFire) and change its effect link.
   A type refused once is not asked again until the next change (`refusedFx`).
 - **A flier over stairs**: `fly.hover`. **A guard that is one still pose**: `slotAs`, on the slots that need it only.
+
+**What v1.0.4 to v1.0.7 needed**
+
+- **A new Soul's icon**: add its creature to `B` and its framing to `faces.py` in `tools/soul_icons`, and run `soul_icons.py`.
+- **A new big creature** gets a line in `ROOM` (transform.ts): from about 5 m, its width with some room round it, and its height.
+- **A new stand-in** must be named in the scenes' lists, or it stands about in them: run `tools/gen_scenes.py`.
+- **The game's "You got" scene** is the event GetPouchContent: once an item (its flag `HavePlayedGetEvent.<item>`), or each time
+  where its PouchContentParam says PlayGetEventManyTimes (heart pieces, keys, masks, shields, Souls).
+- **What people can play**: 304 of 379 `Npc_` actors have Stagger, Act_Surprise_Wait and Crouch. The game's own play of the
+  body comes back at the next update, so a rule must keep it out (sixteen rules in all, shared with the stand-in).

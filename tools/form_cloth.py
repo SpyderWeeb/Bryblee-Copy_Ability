@@ -7,7 +7,7 @@ the stand-in's ActorParam naming that component. The cloth resource (Phive/Cloth
 game's, by path.
 usage: form_cloth.py <game romfs> <mod romfs> <out romfs> [soul...]   (write to a scratch folder, then copy the packs in)"""
 import os,sys,subprocess
-sys.path[:0]=[os.path.expanduser('~/mnt/LongShot3.0/New_Ivan_Build/work/Souls-staging/tools'),os.path.expanduser('~')]
+sys.path[:0]=[os.path.expanduser(os.path.dirname(os.path.abspath(__file__))+'/../../from-3.0/work/Souls-staging/tools'),os.path.expanduser('~')]
 import gamefs,byml2,byml5
 T,MOD,OUT=sys.argv[1:4]
 fs=gamefs.RomFS(T)

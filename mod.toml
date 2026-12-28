@@ -1,5 +1,8 @@
 #:schema https://longshot.magicbean.dev/schemas/mod.schema.json
 # Bryblee for Longshot 4.x: a standalone mod (no Longshot source changes).
+# v1.0.7: the creature is not seen in scenes; the Baby Dodongo's bomb knocks against nothing; every first find under water waits.
+# v1.0.6: Link is seen in scenes; no bomb seen; shots go where they are aimed. v1.0.5: the Baby Dodongo's blast by the hidden grotto.
+# v1.0.4: the Stinger and Biri breathe water (no hearts lost, no bubbles of Link's) and their Souls stay lit in Quick Select there; a first find under water is shown once Link is himself again; each Soul's icon shows its creature; people are frightened of a creature that comes by; the big ones need a large place; the mask is on the D-pad as soon as Link has it. New permissions: gfx.particles, actors.sound.
 # v1.0.3: every other floating creature (Phantom Ganon, Ganondorf, Twinrova, Kotake, Koume, Poe, Biri, Stinger) is even over stairs too.
 # v1.0.2: a creature talks to nobody; the Keese, Guay and Peahat fly evenly over stairs.
 # v1.0.1: works on Longshot 4.3.1 too (its sphere cast has another name since 4.3).
@@ -115,13 +118,13 @@
 id = "spyderweeb/bryblee"
 name = "Bryblee"
 author = "SpyderWeeb"
-version = "1.0.3"
+version = "1.0.7"
 api = "0.1"
 runtime = "js"
 entry = "src/main.ts"
 content = "src/content.ts"
 description = "Wear the Bryblee Mask, choose an enemy's Soul in Quick Select, and press ZR to become that enemy."
-permissions = ["state.read", "items.read", "input.read", "input.write", "content.add", "actors.read", "actors.write", "actors.spawn", "actors.remove", "actors.animate", "actors.pose", "state.write", "gfx.world", "ui.settings", "camera.write", "audio.pad", "audio", "ui.hud", "ui.window", "ui.pausemenu", "storage"]
+permissions = ["state.read", "items.read", "input.read", "input.write", "content.add", "actors.read", "actors.write", "actors.spawn", "actors.remove", "actors.animate", "actors.pose", "actors.sound", "state.write", "gfx.world", "gfx.particles", "ui.settings", "camera.write", "audio.pad", "audio", "ui.hud", "ui.window", "ui.pausemenu", "storage"]
 requires = ["content.item", "content.item.independentSlot", "items.registerUsable"]
 multiplayer = "all"
 claims = ["input.pad"]   # (the controller filter: Link's B kept from the game while transformed)

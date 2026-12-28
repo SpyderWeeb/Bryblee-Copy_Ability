@@ -2,7 +2,7 @@
 bone's height, and how far the Root moves ahead (docs/adding-souls.md section 2). Read-only; game data, never committed.
 usage: poses.py <game romfs> <actor> [clip,clip,...]"""
 import os,sys
-B=os.path.expanduser('~/mnt/LongShot3.0/New_Ivan_Build/'); HERE=os.path.dirname(os.path.abspath(__file__))
+B=os.path.expanduser(os.path.dirname(os.path.abspath(__file__))+'/../../from-3.0/'); HERE=os.path.dirname(os.path.abspath(__file__))
 sys.path[:0]=[HERE,B+'work/Souls-staging/tools',B+'reference/OoT-Character-Select/tools',B+'reference/NupExplorer']
 import numpy as np, gamefs, byml2, bfres, survey
 import convert_anim as ca

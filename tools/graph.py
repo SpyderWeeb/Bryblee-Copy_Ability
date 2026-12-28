@@ -5,7 +5,7 @@ AtCollision, the weapon's sensors on, with its frames). A baev container belongs
 written out, has the container's key as its FNV-1a hash. Read-only; its output is game data, so it is never committed.
 usage: graph.py <game romfs> <actor> [<state regex>]"""
 import os,sys,struct,re
-sys.path[:0]=[os.path.expanduser('~/mnt/LongShot3.0/New_Ivan_Build/work/Souls-staging/tools'),os.path.dirname(os.path.abspath(__file__))]
+sys.path[:0]=[os.path.expanduser(os.path.dirname(os.path.abspath(__file__))+'/../../from-3.0/work/Souls-staging/tools'),os.path.dirname(os.path.abspath(__file__))]
 import gamefs,byml2,survey
 KIND={1:'by',2:'by',3:'clip',6:'blend',7:'seq',8:'int',9:'together',11:'mat',12:'ctl',14:'random',16:'state'}
 def baev(b):

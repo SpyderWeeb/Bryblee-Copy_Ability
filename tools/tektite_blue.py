@@ -2,7 +2,7 @@
 sounds with it) with the game's blue Tektite's model and effects. The two share their bones, animations and moves in the game.
 usage: tektite_blue.py <game romfs> <mod romfs> <out romfs>"""
 import os,sys,copy,subprocess
-T,MOD,OUT=sys.argv[1:4]; B=os.path.expanduser('~/mnt/LongShot3.0/New_Ivan_Build/'); sys.path[:0]=[B+'work/Souls-staging/tools',os.path.dirname(os.path.abspath(__file__))]
+T,MOD,OUT=sys.argv[1:4]; B=os.path.expanduser(os.path.dirname(os.path.abspath(__file__))+'/../../from-3.0/'); sys.path[:0]=[B+'work/Souls-staging/tools',os.path.dirname(os.path.abspath(__file__))]
 import gamefs,byml2
 fs=gamefs.RomFS(T); OLD,NEW='Enemy_Tektite_BrybleeForm','Enemy_TektiteBlue_BrybleeForm'
 def rd(rel,root=MOD): return subprocess.run(['zstd','-dqc','-D',fs.dict_for(rel),os.path.join(root,rel)],capture_output=True,check=True).stdout

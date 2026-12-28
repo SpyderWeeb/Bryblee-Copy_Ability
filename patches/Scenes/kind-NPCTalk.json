@@ -1,0 +1,11 @@
+{
+ "target": "Event/EventSetting/EventSettingComponentList/NPCTalk.engine__event__EventSettingComponentList.bgyml",
+ "description": "The creatures' stand-ins are not seen in this kind of scene",
+ "ops": [
+  {
+   "op": "add",
+   "path": "Components/ExceptionalActorSetting",
+   "value": "?Event/EventSetting/EventSettingComponent/ExceptionalActorSetting/Dm_WaterTemple_BossIn.engine__event__ExceptionalActorSetting.bgyml"
+  }
+ ]
+}

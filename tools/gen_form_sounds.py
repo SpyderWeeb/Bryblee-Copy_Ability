@@ -6,7 +6,7 @@ prefetch wave, its whole in Sound/Resource/Stream/<asset>.bwav; a short one whol
 usage: gen_form_sounds.py <game romfs> <out mod folder> [<another out mod folder> ...]"""
 import os,sys,struct,wave
 T=sys.argv[1]; OUTS=sys.argv[2:]
-sys.path[:0]=[os.path.expanduser('~/mnt/LongShot3.0/New_Ivan_Build/work/Souls-staging/tools')]
+sys.path[:0]=[os.path.expanduser(os.path.dirname(os.path.abspath(__file__))+'/../../from-3.0/work/Souls-staging/tools')]
 import gamefs
 fs=gamefs.RomFS(T)
 STREAM=os.path.join(T,'Sound','Resource','Stream')

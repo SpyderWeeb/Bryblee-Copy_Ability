@@ -5,7 +5,7 @@ needs one) and how many 3.0 icons / pickups its Soul has. Read-only: it writes n
 it is never committed.
 usage: survey.py <game romfs> [--brief] <actor> [<actor> ...]     e.g. survey.py ~/.../romfs Enemy_Keese Enemy_Guay"""
 import os,sys,struct
-sys.path[:0]=[os.path.expanduser('~/mnt/LongShot3.0/New_Ivan_Build/work/Souls-staging/tools')]
+sys.path[:0]=[os.path.expanduser(os.path.dirname(os.path.abspath(__file__))+'/../../from-3.0/work/Souls-staging/tools')]
 import gamefs,byml2
 def cstr(b,o): return b[o:b.index(b'\0',o)].decode('latin1')
 def commands(b):

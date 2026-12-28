@@ -1,0 +1,301 @@
+{
+ "target": "Event/EventSetting/EventSettingComponent/ExceptionalActorSetting/AllHideEventForKaepora.engine__event__ExceptionalActorSetting.bgyml",
+ "description": "The creatures' stand-ins are not seen in these scenes",
+ "ops": [
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Bryblee_GanondorfBall.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Bryblee_GanondorfShockwave.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Bryblee_GanondorfShockwaveFx.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Bryblee_KingDodongoFire.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Bryblee_LeeverSand.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Bryblee_LightHit.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Bryblee_PhantomGanonBall.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Bryblee_PoeLantern.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Bryblee_SlugFlame.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Bryblee_TwinrovaFire.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Bryblee_TwinrovaIce.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Bryblee_VolvagiaFire.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Enemy_BabyDodongo_BrybleeForm.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Enemy_BabyDodongo_BrybleeFormP.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Enemy_Biri_BrybleeForm.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Enemy_DarkLink_BrybleeForm.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Enemy_Dinolfos_BrybleeForm.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Enemy_Dodongo_BrybleeForm.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Enemy_Floormaster_BrybleeForm.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Enemy_Floormaster_BrybleeFormP.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Enemy_Freezard_BrybleeForm.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Enemy_Ganon_BrybleeForm.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Enemy_Ganondorf_BrybleeForm.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Enemy_GerudoThief_BrybleeForm.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Enemy_GohmaEgg_BrybleeForm.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Enemy_GohmaLarva_BrybleeForm.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Enemy_GohmaLarva_BrybleeFormP.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Enemy_Gohma_BrybleeForm.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Enemy_Gohma_BrybleeFormP.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Enemy_Guay_BrybleeForm.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Enemy_Guay_BrybleeFormP.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Enemy_IronKnuckle_BrybleeForm.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Enemy_Keese_BrybleeForm.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Enemy_KingDodongo_BrybleeForm.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Enemy_Kotake_BrybleeForm.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Enemy_Koume_BrybleeForm.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Enemy_Leever_BrybleeForm.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Enemy_Leever_BrybleeFormQ.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Enemy_Lizalfos_BrybleeForm.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Enemy_Moblin_BrybleeForm.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Enemy_PeahatLarva_BrybleeForm.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Enemy_Peahat_BrybleeForm.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Enemy_PhantomGanon_BrybleeForm.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Enemy_Poe_BrybleeForm.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Enemy_Poe_BrybleeFormP.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Enemy_SkullKidNut_BrybleeForm.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Enemy_SkullKid_BrybleeForm.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Enemy_Stalchild_BrybleeForm.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Enemy_Stalchild_BrybleeFormP.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Enemy_Stalfos_BrybleeForm.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Enemy_Stinger_BrybleeForm.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Enemy_TektiteBlue_BrybleeForm.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Enemy_Tektite_BrybleeForm.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Enemy_Tektite_BrybleeFormP.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Enemy_TorchSlug_BrybleeForm.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Enemy_TorchSlug_BrybleeFormP.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Enemy_Twinrova_BrybleeForm.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Enemy_Volvagia_BrybleeForm.engine__actor__ActorParam.gyml"
+  },
+  {
+   "op": "add",
+   "path": "ForceHideActors/-",
+   "value": "Work/Actor/Enemy_Wolfos_BrybleeForm.engine__actor__ActorParam.gyml"
+  }
+ ]
+}

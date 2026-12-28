@@ -16,7 +16,11 @@ import { restNotice } from "./restNotice";
 import { soulBookStart } from "./soulBook";
 import { hairGone, hairTick } from "./hair";
 import { dropsTick, hasSoul } from "./drops";
-import { aliveAgain, cutsceneStarts, end as endForm, linkFell, looseDrop, maskHeldByForm, noteDeath, onRest, restTick, setInPlay, tick as formTick, transformed } from "./transform";
+import { aliveAgain, cutsceneStarts, end as endForm, linkFell, looseDrop, maskHeldByForm, noteDeath, onRest, onNoRoom, restTick, setInPlay, tick as formTick, transformed, underWater } from "./transform";
+import { fearForget } from "./fear";
+import { laterTick } from "./later";
+import { maskSlotTick } from "./maskSlot";
+import { roomNotice } from "./roomNotice";
 import { mapLoading } from "longshot/game";
 import log from "longshot/log";
 
@@ -133,13 +137,14 @@ function watchChosen() {
   }
 }
 
-mapLoading.on(() => { looseDrop(); endForm("a map change"); hairGone(); });
+mapLoading.on(() => { looseDrop(); endForm("a map change"); hairGone(); fearForget(); });
 
-log.info("bryblee: v1.0.3 loaded");
+log.info("bryblee: v1.0.7 loaded");
 
 let modeWas = "", aliveSeen = false, frameNo = 0;
 soulBookStart();   // (v0.16.3)
 onRest(restNotice);   // (v0.16.4)
+onNoRoom(roomNotice);   // (v1.0.4)
 try { restHudStart(); } catch (e) { log.warn(`bryblee: the resting Souls' HUD: ${e}`); }
 update.on((now) => {
   frameNo++;
@@ -166,5 +171,7 @@ update.on((now) => {
   if (wornForm !== selectWorn || (wornForm && !chosenNow && frameNo % 30 === 0)) { selectWorn = wornForm; selectSoul(wornForm); }
   watchSelector(wornForm);
   formTick(wornNow || maskHeldByForm(), chosenNow);   // (the mask lowered while transformed counts as worn)
+  laterTick(underWater(), transformed());   // (v1.0.4)
+  if (!transformed()) maskSlotTick(frameNo);   // (v1.0.4)
   hairTick(wornNow && !transformed(), now.dt);   // (v0.15.0; transformed, the mask is hidden with him)
 });

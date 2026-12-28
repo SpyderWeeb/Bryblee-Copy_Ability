@@ -43,7 +43,7 @@ def repair(data):
     return bytes(b),f'{where}: {(end-line)//8} entries were not read{", the map among them (it crashed)" if lost else ""}; {reset} arrays reset'
 def main():
     a=[x for x in sys.argv[1:] if not x.startswith('--')]; check='--check' in sys.argv
-    root=os.path.abspath(a[0] if a else r'D:\LongShot4.0\profile\saves\save')
+    root=os.path.abspath(a[0] if a else r'D:\LongShot4.0\Bryblee-Complete\Profile\saves\save')
     if not os.path.isdir(root): sys.exit(f'No such folder: {root}')
     if os.name=='nt' and not check:
         t=subprocess.run(['tasklist','/FI','IMAGENAME eq longshot-game.exe'],capture_output=True,text=True).stdout

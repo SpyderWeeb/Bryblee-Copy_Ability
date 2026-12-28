@@ -5,15 +5,15 @@ encoded again by the reference repo's texrecolor.py (texture2ddecoder, astc-enco
 renamed. Written into the mod's romfs and the profile's, over the bottle that rest_icons.py put there meanwhile.
 
     pip install numpy zstandard texture2ddecoder astc-encoder-py
-    python D:\\LongShot4.0\\mods\\Bryblee\\tools\\grey_souls.py   (not -I: pip put the packages in the user site, which -I leaves out)
+    python D:\\LongShot4.0\\Bryblee-Complete\\Dev\\Bryblee\\tools\\grey_souls.py   (not -I: pip put the packages in the user site, which -I leaves out)
 """
 import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MOD = os.path.dirname(HERE)
-PROFILE = r"D:\LongShot4.0\profile\mods\bryblee"
-REF = r"D:\LongShot3.0\New_Ivan_Build\reference\OoT-Character-Select\tools"
+PROFILE = r"D:\LongShot4.0\Bryblee-Complete\Profile\mods\bryblee"
+REF = r"D:\LongShot4.0\Bryblee-Complete\Dev\from-3.0\reference\OoT-Character-Select\tools"
 SOULS = ["Stalfos", "PhantomGanon", "Lizalfos",   # (v0.10.0: and the new forms)
          "Moblin", "GreatMoblin", "Dinolfos", "SkullKid", "Wolfos", "DarkLink", "GerudoThief", "IronKnuckle", "Kotake", "Koume",
          "Twinrova", "Ganondorf", "Ganon", "Stalchild", "KingDodongo", "Dodongo", "Tektite",
