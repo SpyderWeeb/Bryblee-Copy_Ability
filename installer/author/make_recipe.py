@@ -17,6 +17,9 @@ for a,l in index.items():
 files=sorted(os.path.relpath(os.path.join(r,f),MOD).replace(os.sep,'/') for r,_,fs in os.walk(MOD) for f in fs)
 MASK=re.compile(r'Mask_Zora|^Tex/Bryblee_Mask_'); OWN=bytearray()   # (Bryblee's own mask: what is not the game's in its files goes in recipe/own.bin, whole)
 PIC=[0x1000,0x1000+180224]   # (where an icon's picture is in its file)
+sys.path.insert(0,os.path.join(HERE,'..','package')); import build
+FACES={f for l in build.face_icons({f:0 for f in files}).values() for f in l}   # (drawn on the player's PC, over the plain icon: never the mod's own, which has the drawing in it)
+KEPT=json.load(open(os.path.join(HERE,'..','package','recipe','romfs.json'),encoding='utf-8'))['files']
 R={}; literal=collections.Counter(); notes=[]
 def tree(b):
     try: y,e,v=byml.load(b)
@@ -50,6 +53,9 @@ def like(rel,s):
 ROWS={'RSDB/ActorInfo.Product.111.rstbl.byml.zs','RSDB/GameActorInfo.Product.111.rstbl.byml.zs','RSDB/PouchActorInfo.Product.111.rstbl.byml.zs'}
 dropped=collections.defaultdict(list)
 for rel in files:
+    if rel in FACES:
+        if rel not in KEPT: raise SystemExit(f'{rel}: no recipe of its plain icon. Make the plain one (tools/soul_bottles.py, rest_icons.py), and the recipe from that, first.')
+        R[rel]=KEPT[rel]; continue
     w=why(rel)
     if w is None and G.has(rel) and G.read(rel)==mod(rel): w='same as the game\'s own'
     grey=w and w.startswith('grey icon')

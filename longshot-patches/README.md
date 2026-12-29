@@ -134,7 +134,23 @@ git apply D:\LongShot4.0\mods\Bryblee\longshot-patches\0008-bryblee-player-invin
 
 (Already applied in `D:\LongShot4.0\Longshot`: rebuild only.)
 
-## `4.3.1/`: the same eight on Longshot 4.3.1 (Bryblee v1.0.1)
+## 0009: a Soul's icon dimmed or lit as the mod asks (Bryblee v1.0.9; 4.3.1 only)
+
+`4.3.1/0009-bryblee-usable-look.patch`: `items.setUsableLook(item, "lit" | "dimmed" | "")`. The game dims and lights an item's icon in one
+place, `f_80f40400` (Quick Select's tiles as they are made and at a confirmation, the HUD's icon each tick), and asks for dim
+for every item while Link swims, whatever the item's row says. The site `items.usableDimmed` there gives the mod's answer for its own
+items. Presentation only.
+
+| Files | Change |
+|---|---|
+| `game/sites/sites.toml`, `builder/crates/sites/tests/site_owners.txt` | The site |
+| `game/crates/game-core/src/{equipment,engine}.rs` | The item's `dimmed`, `set_dimmed`, the site's answer |
+| `game/modapi/schema/items.toml`, `game/crates/api/src/services/{items,features}.rs`, `docs/modding/items.md` | The function (`input.write`) |
+
+`Dev\Longshot-build\Build Longshot.bat` makes Longshot with all nine and puts it in `Bryblee-Complete\Longshot` (the one before is kept in
+`Longshot\before`; `"Build Longshot.bat" -Undo` puts it back). Its `source.tar.gz` is made by `Bryblee-Release/author/make_longshot.py`.
+
+## `4.3.1/`: the first eight on Longshot 4.3.1 (Bryblee v1.0.1)
 
 Made on tag `v4.3.1` (`d5018a96`), each on top of the one before; apply in order with `git apply` in a 4.3.1 checkout. The patches
 beside this folder are for 4.1 and do not fit 4.3.1. What is not the same:

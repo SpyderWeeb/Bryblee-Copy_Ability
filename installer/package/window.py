@@ -127,7 +127,7 @@ class Window:
         ready=bool(self.game.good and self.profile.good) and not self.busy; on=lambda b,c:b.configure(state='normal' if c else 'disabled'); mine=getattr(self.profile,'found',None)=='ours' and self.profile.good
         on(self.go,ready); on(self.check_b,mine and not self.busy); on(self.remove_b,mine and not self.busy); on(self.search_b,not self.busy and not self.searching)
         n=getattr(self.game,'needs',None) if self.game.good else None; made=I.L.made(self.profile.good) if self.profile.good else None; on(self.own_b,ready and mine and n and not made); self.own_b.configure(text='Press Install first' if n and not mine and not made else 'Make it...')
-        self.own_l.configure(text='Checked once your game and profile are chosen.' if not (self.game.good and self.profile.good) else f'Made: {short(made)}. Start the game with "{I.L.PLAY}".' if made else 'Not needed: your Longshot has the changes already.' if n is False else 'It can\'t be told if your Longshot needs it: its program was not found.' if n is None else 'Needed: the official Longshot can\'t play about half of the animations.'+('' if mine else ' Press Install first: it asks about this at the end.'),foreground=GREEN if made or n is False and self.profile.good else GREY)
+        self.own_l.configure(text='Checked once your game and profile are chosen.' if not (self.game.good and self.profile.good) else f'Made: {short(made)}. Start the game with "{I.L.PLAY}".' if made else 'Not needed: your Longshot has the changes already.' if n is False else 'It can\'t be told if your Longshot needs it: its program was not found.' if n is None else ('Yours was made for an older Bryblee: it plays, but this one has more in it.' if n=='older' else 'Needed: the official Longshot can\'t play about half of the animations.')+('' if mine else ' Press Install first: it asks about this at the end.'),foreground=GREEN if made or n is False and self.profile.good else GREY)
         for r in (self.game,self.profile): on(r.button,not self.busy); r.box.configure(state='disabled' if self.busy else 'readonly')
         if not self.busy and not self.done:
             k=[n for r,n in ((self.game,'your game'),(self.profile,'your profile')) if not r.good]; wait=any(r.turn and r.value() and r.line['text']=='Checking ...' for r in (self.game,self.profile)); self.say('One moment: checking ...' if wait else 'Choose '+' and '.join(k)+' above.' if k else 'Everything is ready. Close the game if it is running, then press Install.')
@@ -183,8 +183,8 @@ class Window:
         self.say('Installed. Now open the Longshot launcher: Mods, Bryblee, Enable. '+('Then start it with "'+I.L.PLAY+'".' if made else 'Then start the game.'),GREEN); self.go.configure(text='Install again'); messagebox.showinfo('Bryblee is installed',t,parent=self.root)
     def longshot(self,first=False):
         game,profile=self.game.good,self.profile.good or self.profile.value()
-        if not messagebox.askyesno('Make a changed Longshot?',('Bryblee is installed. One more thing:\n\n' if first else '')+I.L.WARNING.format(where=I.L.folder(game)),default='no',icon='warning',parent=self.root):
-            self.done=True; self.refresh(); return self.say('Bryblee is installed, but many creatures will not move as they should in the official Longshot. "Make it..." above asks again.' if first else 'Nothing was changed.',INK)
+        if not messagebox.askyesno('Make a changed Longshot?',('Bryblee is installed. One more thing:\n\n' if first else '')+I.L.warning(game),default='no',icon='warning',parent=self.root):
+            self.done=True; self.refresh(); return self.say(('Bryblee is installed. Your Longshot is left as it is; "Make it..." above asks again.' if I.L.needs(game)=='older' else 'Bryblee is installed, but many creatures will not move as they should in the official Longshot. "Make it..." above asks again.') if first else 'Nothing was changed.',INK)
         def part(x): self.post(lambda:self.bar.configure(maximum=1000,value=int(1000*x)))
         self.making=True
         self.run('Longshot for Bryblee: starting ...',lambda:I.longshot(game,profile,say=lambda t:self.post(lambda:self.say(f'Longshot for Bryblee: {t} ...\nThis can take up to half an hour. You can go on using your PC.')),tick=part,stop=lambda:self.stop),self.longshot_made)
@@ -213,6 +213,7 @@ def selftest():
     """Does the window open, and is all there that the work needs? (Run on the finished .exe by make_installer.ps1.)"""
     root=tk.Tk(); w=Window(root,search=False); root.update(); assert w.art and w.go.winfo_ismapped()
     z=I.g.Zstd(); assert z.unpack(z.pack(b'Bryblee'*99))==b'Bryblee'*99 and I.B.load('romfs.json')['files'] and I.B.load('sounds.json') and I.L.hashlib.sha256(open(I.L.SOURCE,'rb').read()).hexdigest()==I.L.about()['sha256']
+    import icons,io; from PIL import Image; b=icons.bc3(icons.np.full((8,8,4),200,'uint8')); assert abs(int(icons.dds(b,16,77)[0,0,0,3])-200)<2   # (what the Souls' pictures need)
     import concurrent.futures as cf,multiprocessing
     with cf.ProcessPoolExecutor(2,mp_context=multiprocessing.get_context('spawn')) as ex: assert list(ex.map(I.B.sha,[b'a',b'b']))==[I.B.sha(b'a'),I.B.sha(b'b')]
     root.destroy(); return 0

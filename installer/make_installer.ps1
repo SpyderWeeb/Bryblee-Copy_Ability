@@ -1,5 +1,5 @@
 # Makes "Install Bryblee.exe" from the package folder, on Windows. Double-click "Make Installer.bat" to run it.
-# Needs Python 3.10 or later and the internet (once, for two Python packages, kept in a folder of their own beside this
+# Needs Python 3.10 or later and the internet (once, for four Python packages, kept in a folder of their own beside this
 # script). Everything it says is also written to make_installer.log.
 param([switch]$NoPause)
 $ErrorActionPreference = "Continue"
@@ -26,7 +26,7 @@ try {
     Set-Content -LiteralPath $log -Value "Started $(Get-Date), PowerShell $($PSVersionTable.PSVersion), $($Host.Name)" -Encoding UTF8
     if (-not (Test-Path -LiteralPath $py)) { Run "Setting up Python" "python" @("-m", "venv", $venv) }
     Run "Checking Python" $py @("-c", "import sys, tkinter; print(sys.version)")
-    Run "Getting the two packages" $py @("-m", "pip", "install", "--quiet", "--disable-pip-version-check", "zstandard==0.25.0", "pyinstaller")
+    Run "Getting the packages" $py @("-m", "pip", "install", "--quiet", "--disable-pip-version-check", "zstandard==0.25.0", "pyinstaller", "numpy", "pillow")
     if (Test-Path -LiteralPath $exe) {
         try { Remove-Item -LiteralPath $exe -Force -ErrorAction Stop }
         catch { throw "The old Install Bryblee.exe is still open. Close it and run this again." }
@@ -35,7 +35,7 @@ try {
         "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile", "--windowed",
         "--name", "Install Bryblee", "--icon", "$pkg\art\bryblee.ico",
         "--paths", "$pkg\builder", "--paths", "$pkg",
-        "--hidden-import", "zstandard", "--hidden-import", "window", "--hidden-import", "install", "--hidden-import", "longshot",
+        "--hidden-import", "zstandard", "--hidden-import", "window", "--hidden-import", "install", "--hidden-import", "longshot", "--hidden-import", "icons",
         "--add-data", "$pkg\builder;builder", "--add-data", "$pkg\recipe;recipe",
         "--add-data", "$pkg\mod;mod", "--add-data", "$pkg\longshot-source;longshot-source", "--add-data", "$pkg\art;art",
         "--distpath", "$here\release", "--workpath", "$here\exe-work", "--specpath", "$here\exe-work",
@@ -52,7 +52,10 @@ try {
     $ver = [regex]::Match([IO.File]::ReadAllText("$pkg\mod\mod.toml"), '(?m)^version = "([0-9.]+)"').Groups[1].Value
     if (-not $ver) { throw "The mod's version was not found in package\mod\mod.toml." }
     $zip = Join-Path $here "release\Bryblee-v$ver.zip"
-    Compress-Archive -LiteralPath $exe, "$here\release\README.txt" -DestinationPath $zip -Force -ErrorAction Stop
+    for ($try = 1; ; $try++) {   # (Windows may hold the new .exe a moment after its test: its virus check)
+        try { Compress-Archive -LiteralPath $exe, "$here\release\README.txt" -DestinationPath $zip -Force -ErrorAction Stop; break }
+        catch { if ($try -ge 12) { throw }; Start-Sleep -Seconds 5 }
+    }
     $sum = (Get-FileHash -LiteralPath $zip -Algorithm SHA256 -ErrorAction Stop).Hash
     $ok = $true
     Say ""

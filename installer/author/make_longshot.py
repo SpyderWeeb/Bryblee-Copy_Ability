@@ -7,10 +7,10 @@ CHECKOUT,PATCHES,PKG,W=map(os.path.abspath,sys.argv[1:5]); ON='4.3.1'; BASE='d50
 def git(*a,at=None,**k): return subprocess.run(['git',*a],cwd=at,check=True,stdout=subprocess.PIPE,**k).stdout
 C=os.path.join(W,'longshot-clone'); shutil.rmtree(C,ignore_errors=True); os.makedirs(W,exist_ok=True)
 git('clone','-q','-n','--no-hardlinks','-c','core.autocrlf=false',CHECKOUT,C); git('checkout','-q',BASE,at=C)
-l=sorted(glob.glob(os.path.join(PATCHES,ON,'000*.patch'))); assert len(l)==8,l
+l=sorted(glob.glob(os.path.join(PATCHES,ON,'000*.patch'))); assert len(l)==9,l
 for p in l: git('apply','--index',p,at=C)
 when=git('log','-1','--format=%cI',at=C).decode().strip(); e={**os.environ,**{f'GIT_{w}_{k}':v for w in ('AUTHOR','COMMITTER') for k,v in (('NAME','SpyderWeeb'),('EMAIL','323376538+SpyderWeeb@users.noreply.github.com'),('DATE',when))}}   # (the same files: the same commit)
-git('commit','-q','--no-verify','-m',"Bryblee's changes to Longshot (0001 to 0008)\n\nOn Longshot v4.3.1 (d5018a96). GPL-3.0-or-later, as Longshot. Not an official Longshot.",at=C,env=e)
+git('commit','-q','--no-verify','-m',"Bryblee's changes to Longshot (0001 to 0009)\n\nOn Longshot v4.3.1 (d5018a96). GPL-3.0-or-later, as Longshot. Not an official Longshot.",at=C,env=e)
 commit=git('rev-parse','HEAD',at=C).decode().strip(); out=os.path.join(PKG,'longshot-source'); os.makedirs(out,exist_ok=True); f=os.path.join(out,'source.tar.gz')
 git('archive','--format=tar.gz','-9','--prefix=longshot/','-o',f,'HEAD',at=C)
 # what Longshot's builder asks of an archive (builder/crates/build-tools/src/source.rs)

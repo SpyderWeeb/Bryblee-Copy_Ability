@@ -1,4 +1,4 @@
-BRYBLEE 1.0.3 for Longshot 4.3.1 (Ocarina of Time remake, game version 1.1.1)
+BRYBLEE 1.1.0 for Longshot 4.3.1 (Ocarina of Time remake, game version 1.1.1)
 
 Wear the Bryblee Mask, choose an enemy's Soul in Quick Select, and press ZR to become that enemy.
 
@@ -6,11 +6,28 @@ BEFORE YOU START
   - Longshot 4.3.1, already built from your own copy of the game (it has started at least once).
   - About 400 MB free, and 12 GB more for "Longshot for Bryblee" below. Close the game.
 
+IF YOU HAVE AN OLDER BRYBLEE
+  Run this installer over it, with the game closed: choose the same game and profile, and press Install. Your saves, the
+  Souls you have and your settings stay. Say yes when it asks to make "Longshot for Bryblee" again: this version uses
+  something new in it. (You can say no: only the greyed and lit Souls will be missing.) Then look at Bryblee in the
+  launcher's Mods once: it asks for two new things (hiding Link's bubbles, people's own cries). Allow them.
+
+NEW IN 1.1.0 (SINCE 1.0.3)
+  - Water: as the Biri or the Stinger, Link needs no air and loses no hearts, and they drop into the water and swim off its
+    banks. Their Souls and the Tektite's are lit in Quick Select in water. What you find under water is kept until Link is back.
+  - Each Soul's icon shows its creature.
+  - The big ones need room: Volvagia, Gohma, King Dodongo, Ganon, Twinrova, the Peahat, the Moblin and the Dodongo can't be
+    used in a house or a narrow place, and their Souls are greyed out there.
+  - People are frightened of a creature that comes near.
+  - Cutscenes: the creature is hidden and Link is seen, in the short ones too.
+  - The D-pad and the mask on it show as soon as Link has the mask.
+  - Better aim for ZL and hand-aimed shots, and tall enemies are hit all over. The Baby Dodongo's blast always goes off.
+
 INSTALL
   1. Double-click "Install Bryblee.exe". It finds your game and your Longshot profile by itself. If it can't, press
      Browse and choose the folder, or any folder it is in: it looks inside. Nothing has to be typed.
   2. When both have a green line under them, press Install. It copies your saves first, then makes the mod's files from
-     your own game (under a minute) and checks every one.
+     your own game (a minute or two) and checks every one.
   3. It then asks to make "Longshot for Bryblee" (below). Say yes, unless it says that yours needs none.
   4. In the Longshot launcher: Mods, choose Bryblee, Enable. It lists what the mod may do: allow it, or it stays off.
   5. Start the game with "Play Bryblee" on your desktop, not from the launcher. The first start builds the game.
@@ -43,6 +60,7 @@ GOOD TO KNOW
   - This package holds no files of the game. What the installer makes on your PC does: do not share your mods\bryblee
     folder. Share this package instead.
   - The mod plays in a save folder of its own. Your own saves do not show while it is on, and are not changed.
+  - Navi's own lesson on the D-pad is skipped, so that the D-pad shows as soon as Link has the mask.
   - The Bryblee Mask takes the place of the game's Zora Mask, also where someone in the game speaks of that one.
   - Download it and run it: that is all. The installer and the mod never go online. They do not look for updates, and send
     nothing. The one exception is yours to choose: if you say yes to "Longshot for Bryblee", Longshot's own builder

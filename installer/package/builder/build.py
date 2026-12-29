@@ -4,7 +4,7 @@
 
 The game's folder is only read. Everything is made in the --out folder, which must be new or one this program made. What
 it makes holds parts of the player's own game: it is for that player, not for sharing."""
-import argparse,hashlib,json,multiprocessing,os,shutil,sys,time,binascii,concurrent.futures as cf
+import argparse,hashlib,json,multiprocessing,os,re,shutil,sys,time,binascii,concurrent.futures as cf
 HERE=getattr(sys,'_MEIPASS',None) or os.path.dirname(os.path.dirname(os.path.abspath(__file__))); sys.path.insert(0,os.path.join(HERE,'builder'))
 import byml,changes as c,gamefiles as g,sounds,astc
 from gamefiles import BuildError
@@ -74,6 +74,21 @@ def _sound(a):
         b=GAME._packs[k].get(wave)
         if b is None: raise BuildError(f'{rel}: no {wave} in this copy of the game')
     w=sounds.decode(b,name); return 'sounds/'+name,sha(w),w
+def _icons(a):
+    """A Soul's icons, with its creature's face if that can be drawn. (What is checked is the plain icon under it.)"""
+    soul,files=a; plain={f:make(GAME,f,r) for f,r in files.items()}; new=plain; why=None
+    try: import icons; new=icons.icons(GAME,soul,plain)
+    except Exception as x: why=f'{soul}: {x!r}'   # (only looks: the plain ones stay)
+    return [(f,sha(plain[f]),GAME.z.pack(new[f],files[f]['z'],LEVEL)) for f in files],why
+def face_icons(files):
+    """The recipe's icons that get a face, by Soul."""
+    try: from icons import FACES
+    except ImportError: return {}   # (no numpy or Pillow here: the plain icons)
+    o={}
+    for f in files:
+        m=re.match(r'UI/Tex/Icon/Item_(?:M034d9bfb_(?:Soul|Grey)|Soul_)(\w+)\.bntx\.zs$',f)
+        if m and m[1] in FACES: o.setdefault(m[1],{})[f]=files[f]
+    return o
 def check_game(G,known):
     """Is it the game version the recipe was made from? (A few of its tables, by their fingerprints.)"""
     for rel,h in known.items():
@@ -92,22 +107,27 @@ def build(game,out,say=print,level=19,workers=None,expected=True,only=None,tick=
     def put(rel,b):
         p=os.path.join(tmp,*rel.split('/')); os.makedirs(os.path.dirname(p),exist_ok=True)
         with open(p,'wb') as f: f.write(b)
-    jobs=[('files',_file,[a for a in recipe['files'].items() if not only or only(a[0])]),('sounds',_sound,[tuple(s) for s in snd if not only or only('sounds/'+s[0])])]
-    total=sum(len(l) for _,_,l in jobs); tick(0,total)
+    faces={s:l for s,l in face_icons(recipe['files']).items() if not only or all(only(f) for f in l)}; drawn={f for l in faces.values() for f in l}; os.environ.setdefault('OPENBLAS_NUM_THREADS','1')
+    jobs=[('files',_file,[a for a in recipe['files'].items() if a[0] not in drawn and (not only or only(a[0]))]),('Soul icons',_icons,list(faces.items())),('sounds',_sound,[tuple(s) for s in snd if not only or only('sounds/'+s[0])])]
+    total=sum(len(l) for _,f,l in jobs if f is not _icons)+len(drawn); no_face=[]; tick(0,total)
     try:
         # (started anew, not forked, on every system: as Windows does it)
         with cf.ProcessPoolExecutor(workers or min(os.cpu_count() or 1,16),mp_context=multiprocessing.get_context('spawn'),initializer=_start,initargs=(game,level)) as ex:
             for name,fn,l in jobs:
                 if not l: continue
                 say(f'Making {len(l)} {name} ...')
-                for rel,h,b in ex.map(fn,l,chunksize=max(1,min(8,len(l)//40))):
-                    rel=rel if fn is _sound else 'romfs/'+rel; put(rel,b); got[rel]=h; tick(len(got),total)
-                    if want['files'] and want['files'].get(rel)!=h: bad.append(rel)
+                for a in ex.map(fn,l,chunksize=1 if fn is _icons else max(1,min(8,len(l)//40))):
+                    if fn is _icons: a,why=a; no_face+=[why] if why else []
+                    else: a=[a]
+                    for rel,h,b in a:
+                        rel=rel if fn is _sound else 'romfs/'+rel; put(rel,b); got[rel]=h; tick(len(got),total)
+                        if want['files'] and want['files'].get(rel)!=h: bad.append(rel)
         if bad: raise BuildError(f'{len(bad)} files came out other than they should (first: {bad[0]}). Nothing was kept.')
     except BaseException: shutil.rmtree(tmp,ignore_errors=True); raise
     src=os.path.join(HERE,'mod')
     if os.path.isdir(src): shutil.copytree(src,tmp,dirs_exist_ok=True,copy_function=shutil.copyfile)
-    json.dump({'version':want['version'],'files':got},open(os.path.join(tmp,MARK),'w'),indent=0)
+    if no_face: say(f'{len(no_face)} Souls keep the plain icon ({no_face[0]}).')
+    json.dump({'version':want['version'],'files':got,'plain_icons':no_face},open(os.path.join(tmp,MARK),'w'),indent=0)
     if os.path.exists(out): shutil.rmtree(out)
     os.replace(tmp,out); say(f'Done in {time.time()-t0:.0f} seconds: {len(got)} files made, all checked.' if want['files'] else f'Done in {time.time()-t0:.0f} seconds: {len(got)} files (not checked).'); return got
 def main():

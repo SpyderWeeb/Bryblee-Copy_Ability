@@ -17,7 +17,7 @@ open(out+'/Longshot','w').write('new'); json.dump({'commit':g('--commit'),'versi
 '''%sys.executable
 def world(T,how='works',refuses=True):
     shutil.rmtree(T,ignore_errors=True); v=T+'/Games/Longshot/data/versions/4.1.0'; g=v+'/builds/default'; p=T+'/Games/Longshot/data/profiles/default'; os.makedirs(g); os.makedirs(p+'/saves/save'); os.makedirs(p+'/mods'); open(p+'/saves/save/a','w').write('save'); open(p+'/profile.json','w').write('{"v":1,"name":"Ana"}')
-    shutil.copy(IDX,g+'/longshot_romfs.idx'); open(g+'/image.bin','w').close(); open(g+'/longshot-game.exe','wb').write(b'x'*5000+(b'the actor\'s animation set has no state named ' if refuses else b'')+b'y'*5000); open(g+'/longshot_build.json','w').write('{"builder":"v4.1.0"}'); open(v+'/Longshot','w').write(BUILDER); os.chmod(v+'/Longshot',0o755); open(v+'/how','w').write(how); return v,g,p
+    shutil.copy(IDX,g+'/longshot_romfs.idx'); open(g+'/image.bin','w').close(); open(g+'/longshot-game.exe','wb').write(b'x'*5000+(b'the actor\'s animation set has no state named ' if refuses else b'' if refuses is None else b'items.usableDimmed')+b'y'*5000); open(g+'/longshot_build.json','w').write('{"builder":"v4.1.0"}'); open(v+'/Longshot','w').write(BUILDER); os.chmod(v+'/Longshot',0o755); open(v+'/how','w').write(how); return v,g,p
 snap=lambda p:{os.path.relpath(os.path.join(d,f),p):hashlib.sha256(open(os.path.join(d,f),'rb').read()).hexdigest() for d,_,fs in os.walk(p) for f in fs}
 if __name__=='__main__':
     os.environ['HOME']=T+'/home'; [os.environ.pop(k,None) for k in ('LOCALAPPDATA','LONGSHOT_CACHE','LONGSHOT_PROFILE')]; import longshot as L; from gamefiles import BuildError
@@ -30,6 +30,7 @@ if __name__=='__main__':
         try: L.make(g,p,**k); return False,'no error'
         except BuildError as x: return word in str(x) and L.made(p) is None and {a:b for a,b in snap(T).items() if 'Bryblee-Longshot' not in a}==s,str(x)
     v,g,p=world(T,refuses=False); ok('a Longshot with the changes needs none',L.needs(g) is False)
+    v,g,p=world(T,refuses=None); ok('one made for an older Bryblee is told so',L.needs(g)=='older' and 'older Bryblee' in L.warning(g)); d=T+'/Games/Bryblee-Longshot'; os.makedirs(d+'/builds/default'); json.dump({'bryblee':True},open(d+'/'+L.MARK,'w')); ok('and is made anew in its own folder',L.folder(d+'/builds/default')==d)
     v,g,p=world(T); s=snap(T); ok('the official one needs it',L.needs(g) is True); d=L.folder(g); ok('it goes beside the player\'s Longshot',d==T+'/Games/Bryblee-Longshot',d)
     said=[]; bar=[]; r=L.make(g,p,say=said.append,tick=bar.append); ok('made, and known for this profile',r==d==L.made(p) and L.whole(d)); ok('its steps are said, its bar never goes back',said[0]=='Step source' and bar==sorted(bar) and bar[-1]==1,bar)
     new={a:b for a,b in snap(T).items() if 'Bryblee-Longshot' not in a}; ok('nothing else changed but the note in the profile',set(new)-set(s)=={'Games/Longshot/data/profiles/default/bryblee-longshot.json'} and all(new[k]==s[k] for k in s))

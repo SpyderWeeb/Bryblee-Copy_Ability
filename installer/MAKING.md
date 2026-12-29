@@ -18,20 +18,21 @@ the mod's `tools/mask/`: nothing of the game's (no run of 24 bytes in it is in t
 ## Commands (PowerShell)
 
 ```powershell
-cd installer                     # (this folder)
+cd D:\LongShot4.0\Bryblee-Complete\Dev\Bryblee-Release
 
-# 1. make the .exe, test that it opens, and make the zip to upload, release\Bryblee-v<version>.zip (once needs the internet, for two
-#    Python packages; also makes exe-tools, a Python with what the others need)
-& ".\Make Installer.bat"         # (or double-click it; what it said is in make_installer.log)
+# 1. make the .exe, test that it opens, and make the zip to upload, release\Bryblee-v<version>.zip (once needs the internet;
+#    also makes exe-tools, a Python with what the others need)
+& ".\Make Installer.bat"     # (or double-click it; what it said is in make_installer.log)
 
 # 2. try the one build command: makes the mod's files in a new folder, installs nothing
-.\exe-tools\Scripts\python.exe package\builder\build.py --game <the game folder Longshot built> --out scratch\try
+.\exe-tools\Scripts\python.exe package\builder\build.py --game D:\LongShot4.0\Bryblee-Complete\Longshot\builds\default --out scratch\try
 
 # 3. after the mod changes: make the package again and compare every file with the mod's
-.\exe-tools\Scripts\python.exe author\remake.py --game <the game's unpacked romfs> --mod .. --longshot <a Longshot checkout> --work scratch\remake
+$romfs = "D:\LongShot4.0\Bryblee-Complete\Dev\game-files\romfs"      # make it first, once (25 GB): .\exe-tools\Scripts\python.exe ..\unpack_game_files.py
+.\exe-tools\Scripts\python.exe author\remake.py --game $romfs --mod D:\LongShot4.0\Bryblee-Complete\Dev\Bryblee --longshot D:\LongShot4.0\Bryblee-Complete\Dev\Longshot-4.3.1 --work scratch\remake
 
 # 4. the installer against made-up profiles (15 checks; needs Developer Mode for the last one's links)
-.\exe-tools\Scripts\python.exe author\test_install.py <the game's unpacked romfs> scratch\test
+.\exe-tools\Scripts\python.exe author\test_install.py $romfs scratch\test
 ```
 
 The installer's window is `package/window.py`; the work is `package/install.py`, which also takes a command line
@@ -49,6 +50,16 @@ its own, and names no page of its own. Only Longshot's own builder downloads (it
 - Nothing kept names anything left out (every archive, table and the mod's code searched).
 - The whole build from the `.nup`: 1,031 files made and checked in 13 seconds.
 - The Bongo Bongo's Soul item is kept, as the Great Moblin's: a v0.14.0 save may hold it. The mod takes the Soul away.
+
+## What was compared at v1.1.0
+
+- The recipe is v1.0.3's: of the mod's game files only the 96 pictures of the 32 Souls have changed since. A build from the `.nup`: 1,031 files,
+  each checked against v1.0.3's fingerprints (the pictures: the plain ones under them), 38 seconds on four cores.
+- The pictures are drawn on the player's PC (`package/builder/icons.py`, numpy and Pillow; no compiler): each creature's face from its own model
+  and textures, over the game's bottled Poe. 48 of the 96 come out as the mod's byte for byte, the others less than 2 steps of 255 away
+  (`author/compare.py`). One that can't be drawn keeps the plain icon, and the installer goes on.
+- **The mod's own pictures must never get into the recipe** (they hold the drawing): `make_recipe.py` keeps the plain icons' recipe for them.
+- `install.py` against made-up profiles: 14 checks; the Longshot step with a made-up builder: 26.
 
 ## Left out of the release
 
@@ -84,10 +95,10 @@ changed. `package/longshot-source/source.tar.gz` is Longshot v4.3.1 (`d5018a96`)
 4.1.0's: "tools.lock names no openxr"), so a new release may need the patches moved onto it: clone its tag, port, put them in
 `longshot-patches/<version>`, set `ON` and `BASE` in `author/make_longshot.py`, run command 3.
 
-`author/test_longshot.py` tries the step with a made-up builder (24 checks), `author/test_window.py` the window.
-For real: set `BRYBLEE_BUILDER` to a Longshot builder of your own, then open the installer.
+`author/test_longshot.py` tries the step with a made-up builder (26 checks), `author/test_window.py` the window.
+**`old-4.1\Test Longshot Step.bat` tried it for real on 4.1 (its paths are the old ones)**: the installer, with the builder of your checkout.
 
-## Longshot's 8 changes: what a player without them loses
+## Longshot's 9 changes: what a player without them loses
 
 Read from the code, not tried on an unchanged Longshot. **Corrected at v0.14.2: worse than was written here before.**
 Longshot's list of a creature's states is read 192 bytes a step (`STATE_STRIDE`, `game/crates/game-core/src/layout/anim.rs`)
@@ -107,6 +118,7 @@ Tektite, King Dodongo, Poe and others) nothing plays at all; the rest lose their
 | 0006 action ring | "Pick Up" and "Open" show while transformed |
 | 0007 camera distance | Large forms use a wide view instead |
 | 0008 invincible | A flier high up can be hit from the ground |
+| 0009 a Soul's look | Too-big Souls have the grey icon of a resting one, and the water ones stay dim in water |
 
 Suggested order to offer them: 0001 (two small fixes), 0007, 0002, 0006, then 0003, 0004, 0005, 0008, which add to the
 mod API and need more talk.

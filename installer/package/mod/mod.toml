@@ -2,13 +2,13 @@
 id = "spyderweeb/bryblee"
 name = "Bryblee"
 author = "SpyderWeeb"
-version = "1.0.3"
+version = "1.1.0"
 api = "0.1"
 runtime = "js"
 entry = "src/main.ts"
 content = "src/content.ts"
 description = "Wear the Bryblee Mask, choose an enemy's Soul in Quick Select, and press ZR to become that enemy."
-permissions = ["state.read", "items.read", "input.read", "input.write", "content.add", "actors.read", "actors.write", "actors.spawn", "actors.remove", "actors.animate", "actors.pose", "state.write", "gfx.world", "ui.settings", "camera.write", "audio.pad", "audio", "ui.hud", "ui.window", "ui.pausemenu", "storage"]
+permissions = ["state.read", "items.read", "input.read", "input.write", "content.add", "actors.read", "actors.write", "actors.spawn", "actors.remove", "actors.animate", "actors.pose", "actors.sound", "state.write", "gfx.world", "gfx.particles", "ui.settings", "camera.write", "audio.pad", "audio", "ui.hud", "ui.window", "ui.pausemenu", "storage"]
 requires = ["content.item", "content.item.independentSlot", "items.registerUsable"]
 multiplayer = "all"
 claims = ["input.pad"]   # (the controller filter: Link's B kept from the game while transformed)

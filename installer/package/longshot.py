@@ -9,8 +9,11 @@ from gamefiles import BuildError
 HERE=getattr(sys,'_MEIPASS',None) or os.path.dirname(os.path.abspath(__file__)); SOURCE=os.path.join(HERE,'longshot-source','source.tar.gz')
 WIN=os.name=='nt'; PROGRAM='Longshot.exe' if WIN else 'Longshot'; MARK='bryblee-longshot.json'; NOTE='bryblee-longshot.json'; PLAY='Play Bryblee'
 REFUSES=b'animation set has no state named'   # (what the official one answers for a name it did not find; gone with the change)
+NEWEST=b'items.usableDimmed'   # (in a program with the newest of Bryblee's changes: patch 0009, v1.0.9)
 FREE=6<<30   # (on the folder's drive, and as much again for the builder's cache)
-WARNING='''The official Longshot can't play about half of each creature's animations: several creatures would not move at all.
+OFFICIAL='The official Longshot can\'t play about half of each creature\'s animations: several creatures would not move at all.'
+OLDER='Your Longshot was made for an older Bryblee. This one also greys out the Souls that are too big for a place, and lights the ones for the water.'
+WARNING='''{why}
 
 This installer can make a second copy of Longshot, with Bryblee's changes in it.
 
@@ -24,6 +27,7 @@ It goes in this folder:
 {where}
 
 Make it now?'''
+def warning(game): return WARNING.format(why=OLDER if needs(game)=='older' else OFFICIAL,where=folder(game))
 def about(): return json.load(open(os.path.join(HERE,'longshot-source','source.json')))
 def program_of(game):
     for d in (game,os.path.dirname(game)):
@@ -31,13 +35,13 @@ def program_of(game):
             if os.path.isfile(os.path.join(d,n)): return os.path.join(d,n)
 _seen={}
 def needs(game):
-    """Does this game refuse the animations? None when it can't be told (no program there)."""
+    """Does this game refuse the animations (True), or was its Longshot made for an older Bryblee ('older')? None when it can't be told (no program there)."""
     if os.environ.get('BRYBLEE_BUILDER'): return True   # (the maker's test: offered whatever the game is)
     p=program_of(game)
     if not p or not os.path.getsize(p): return None
     s=os.stat(p); k=(p,s.st_size,s.st_mtime_ns)
     if k not in _seen:
-        with open(p,'rb') as f, mmap.mmap(f.fileno(),0,access=mmap.ACCESS_READ) as m: _seen[k]=m.find(REFUSES)>=0
+        with open(p,'rb') as f, mmap.mmap(f.fileno(),0,access=mmap.ACCESS_READ) as m: _seen[k]=True if m.find(REFUSES)>=0 else False if m.find(NEWEST)>=0 else 'older'
     return _seen[k]
 def ups(d,n=6):
     d=os.path.abspath(d)
@@ -52,7 +56,9 @@ def builders(game,data=()):
     for v in [d for d in ups(game) if os.path.basename(d).lower()=='versions']+[os.path.join(d,'versions') for d in data]: o+=sorted(glob.glob(os.path.join(glob.escape(v),'*',PROGRAM)),key=os.path.getmtime,reverse=True)
     return [p for p in dict.fromkeys(o) if os.path.isfile(p) and not os.path.exists(os.path.join(os.path.dirname(p),MARK))]
 def folder(game):
-    """Where it goes: beside the player's Longshot folder, else in the user's own."""
+    """Where it goes: beside the player's Longshot folder, else in the user's own. (Anew in its own folder, for a game it built.)"""
+    for d in ups(game):
+        if ours(d): return d
     own=os.environ.get('LOCALAPPDATA') or os.path.expanduser('~/.local/share')
     for d in ups(game):
         if os.path.basename(d).lower()=='versions':

@@ -22,7 +22,8 @@ import settings from "longshot/settings";
 import { save } from "longshot/storage";
 import { giftShow } from "./giftHud";
 import { RETIRED_SOULS, USABLE_SOULS, usableRef } from "./souls";
-import { transformed } from "./transform";
+import { transformed, underWater } from "./transform";
+import { laterBusy } from "./later";
 
 const oldItem = (id: string) => `Item_Soul_${id}`;
 const FORMS = new Set(USABLE_SOULS.map((s) => s.id));
@@ -228,6 +229,7 @@ function onLink(id: string) {
 function giveOwed() {
   if (!owed.size) { handing = null; return; }
   owedPlayFrames++;
+  if (underWater() || laterBusy()) return;   // (v1.0.4: not under water, and one thing at a time)
   if (!inHand() || owedPlayFrames < 60 || frameNow < owedTried) return;
   for (const id of owed) {
     const has = hasSoul(id);

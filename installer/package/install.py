@@ -235,10 +235,10 @@ def main(argv=None):
         if asked and input('Install? (y/n) ').strip().lower()[:1]!='y': print('Nothing was changed.'); return 0
         install(game,profile); start='Then start the game.'
         if L.needs(game) and not L.made(profile):
-            print('\n'+L.WARNING.format(where=L.folder(game)))
+            print('\n'+L.warning(game))
             if a.longshot or asked and input('(y/n) ').strip().lower()[:1]=='y':
                 d=longshot(game,profile,say=lambda t:print('  '+t,flush=True)); start=f'Then start the game with "{L.PLAY}" ({d}).'
-            else: start='Then start the game. Without Longshot for Bryblee many creatures will not move as they should: run this again to make it.'
+            else: start='Then start the game. '+('Your Longshot is left as it is: too-big Souls are not greyed out as they should be.' if L.needs(game)=='older' else 'Without Longshot for Bryblee many creatures will not move as they should: run this again to make it.')
         print('\nInstalled. In the Longshot launcher: Mods, choose Bryblee, Enable. '+start+'\nThe mod plays in a save folder of its own: your own saves do not show while it is on, and are not changed.'); return 0
     except BuildError as x: print(f'\nNot done: {x}'); return 1
     except KeyboardInterrupt: print('\nStopped. Nothing of the installed mod was changed.'); return 1

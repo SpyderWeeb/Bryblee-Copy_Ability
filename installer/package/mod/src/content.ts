@@ -12,6 +12,8 @@ import { CONTROLS, USABLE_SOULS } from "./souls";
 
 // Not the native equip: the shared carrier (SheikahWarp) is left out; selection is Longshot's (registerUsable)
 const pouch = { AssignableItem: "None" };
+// (v1.0.4) The two at home in water stay lit in Quick Select there, as the Hookshot does; the game dims the others
+const IN_WATER = new Set(["Biri", "Stinger"]);
 
 for (const s of USABLE_SOULS) {
   const made = item({
@@ -19,7 +21,7 @@ for (const s of USABLE_SOULS) {
     from: "Item_Boomerang",
     name: { en: `${s.name} Soul` },
     description: CONTROLS[s.id]?.join("\n") ?? `Wear the Bryblee Mask and press ZR to take the form of ${s.article} ${s.name}.`,
-    pouch,
+    pouch: IN_WATER.has(s.id) ? { ...pouch, IsUsableSelectItemInWater: true } : pouch,
     params: { PouchContent: pouch },
     slot: { id: `Soul${s.id}` },
   });

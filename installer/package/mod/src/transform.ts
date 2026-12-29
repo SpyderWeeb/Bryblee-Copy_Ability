@@ -29,6 +29,7 @@ import audio from "longshot/audio";
 import camera from "longshot/camera";
 import { flags } from "longshot/game";
 import { world } from "longshot/gfx";
+import * as gfxNs from "longshot/gfx";
 import { pad } from "longshot/input";
 import log from "longshot/log";
 import { ray } from "longshot/world";
@@ -42,6 +43,8 @@ import { GROUP2_SOULS, GROUP3_SOULS, USABLE_SOULS, usableRef } from "./souls";
 import settings from "longshot/settings";
 import rules from "longshot/rules";
 import { showActionPrompt } from "longshot/ui";
+import { fearDrop, fearRules, fearTick } from "./fear";
+import { fits, roomAt, type Room } from "./room";
 // (v1.0.1) A sphere swept from one point to another: `cast` since Longshot 4.3, `sphereCast` before it (gone in 4.3)
 function sweep(from: any, to: any, radius: number, options: any): Promise<any> {
   const w = worldNs as any;
@@ -1870,6 +1873,26 @@ let pending: { n: string; blend: number; rate?: number } | null = null;   // a s
 const linkInfo = () => list({ type: "Player", limit: 1 })[0] ?? null;
 let zlTarget: string | null = null;   // the enemy ZL holds the creature on
 // The enemy the game's lock-on holds, by Navi: she hovers over it (more than 1.5 m from Link), the enemy within 3 m of her
+const hasTarget = typeof (playerNs as any).target === "function";
+let zlLogs = 0;
+/** Whom the game's own lock-on holds, if an enemy. */
+function gameTarget(): any {
+  if (!hasTarget) return null;
+  try { const a = (playerNs as any).target(); return a?.position && isEnemy(a) ? a : null; } catch (e) { return null; }
+}
+// (v1.0.6) A tall creature, by the metres over its own point that its body goes from and to, and where a shot at it is
+// aimed: the Peahat's point is at its blades, its weak root under it, its fruit 3 m up. The rest: half a metre up, as before
+const TALL: [RegExp, { from: number; to: number; aim: number; weak?: number }][] = [
+  [/^Enemy_Peahat(_AircraftCarrier)?$/, { from: -0.8, to: 3, aim: -0.4, weak: 2 }], [/^Enemy_DungeonBoss_/, { from: 0, to: 3, aim: 0.5 }]];
+const tallOf = (a: any) => TALL.find(([re]) => re.test(a?.file || a?.type || ""))?.[1] ?? null;
+const aimAt = (a: any): V3 => ({ x: a.position.x, y: a.position.y + (tallOf(a)?.aim ?? 0.5), z: a.position.z });
+/** How far a point is from an enemy's body (its line, not its point). */
+function bodyDist(a: any, p: V3): number {
+  const k = tallOf(a), y = k ? Math.max(a.position.y + k.from, Math.min(a.position.y + k.to, p.y)) : a.position.y;
+  return Math.hypot(a.position.x - p.x, y - p.y, a.position.z - p.z);
+}
+const nearBody = (p: V3, r: number, limit: number): any[] => list({ near: { position: p, within: r + 3 }, nearest: true, limit: 64 })
+  .filter((a: any) => a.position && isEnemy(a) && bodyDist(a, p) <= r).sort((a: any, b: any) => bodyDist(a, p) - bodyDist(b, p)).slice(0, limit);
 function naviTarget(link: any) {
   if (!link?.position) return null;
   const all = list({ near: { position: link.position, within: 25 }, nearest: true, limit: 128 });
@@ -1963,7 +1986,11 @@ let placedLift = 0;   // (the float the creature was drawn with last frame: its 
 // (its step a frame before it left, or a lunge's), for the form's `gap` metres (or two seconds still), then sinking
 // 0.05 m a frame; a ray below it each frame (answered a frame later) lands it where ground is just under it, a ray
 // ahead stops its glide at a wall. Never fall damage while it floats (its fall is measured from where it lands).
-let glide: { x: number; y: number; z: number; vx: number; vz: number; run: number; still: number; afterAttack: boolean } | null = null;
+let glide: { x: number; y: number; z: number; vx: number; vz: number; run: number; still: number; afterAttack: boolean; drop?: boolean; vy?: number } | null = null;
+// (v1.0.8) The Biri and the Stinger over water, or turned into in the middle of a jump: no glide. It held them at the height
+// they left from and sank a hand's breadth at a time, took the water's surface for ground and began again on it, never in the
+// water. They drop (`drop`), faster and faster as Link falls, unhurt, until they swim or stand
+let floorWet = false, floorDry: number | null = null;
 let floatHeld = false, floorBelow: number | null = null, wallAhead = false;
 let lastStep = { x: 0, z: 0 }, lastAt: any = null, lastLevel: number | null = null, wasCarried = false;
 let floatLogs = 0, landedAt = -100;
@@ -2073,6 +2100,17 @@ function treadLevel(link: any, y: number): number {
   } else { T.slope = 0; T.drawn += (y - T.drawn) * 0.15; }
   return T.drawn;
 }
+/** What it drops beside stops its way over, not its fall. */
+function dropWall(G: NonNullable<typeof glide>) {
+  const sp = Math.hypot(G.vx, G.vz);
+  if (sp < 0.002) return;
+  try {
+    void ray({ x: G.x, y: G.y + 0.6, z: G.z }, { x: G.x + G.vx / sp * 0.6, y: G.y + 0.6, z: G.z + G.vz / sp * 0.6 },
+             { characters: false, water: false, ignore: puppetKey ?? undefined }).then((h: any) => {
+      if (glide === G && h?.hit && (h.normal?.y ?? 0) < 0.6) { G.vx = 0; G.vz = 0; }
+    }).catch(() => { /* */ });
+  } catch (e) { /* */ }
+}
 function floatTick(link: any) {
   floatHeld = false;
   if (air) { airTick(link); return; }   // (v0.13.0)
@@ -2089,7 +2127,9 @@ function floatTick(link: any) {
   const here = glide ?? at;
   try {
     void ray({ x: here.x, y: here.y + 0.3, z: here.z }, { x: here.x, y: here.y - 8, z: here.z },
-             { characters: false, ignore: puppetKey ?? undefined }).then((h: any) => { floorBelow = h?.hit ? h.position.y : null; }).catch(() => { /* */ });
+             { characters: false, ignore: puppetKey ?? undefined }).then((h: any) => { floorBelow = h?.hit ? h.position.y : null; floorWet = !!h?.hit && h.kind === "water"; }).catch(() => { /* */ });
+    if (FORMS[form!].water === "own") void ray({ x: here.x, y: here.y + 0.6, z: here.z }, { x: here.x, y: here.y - 6, z: here.z },
+             { characters: false, water: false, ignore: puppetKey ?? undefined }).then((h: any) => { floorDry = h?.hit && !h.inside ? h.position.y : null; }).catch(() => { /* */ });
   } catch (e) { /* */ }
   if (!glide) {
     const grounded = link.onGround !== false || swimming();   // (v0.13.1: a swimmer does not float off)
@@ -2108,16 +2148,37 @@ function floatTick(link: any) {
     if (frame - landedAt < 20 && floorBelow !== null && at.y - floorBelow < 1.2) { wasCarried = false; return; }
     // just off the ground (or a carried attack ended off it): the glide begins at the level he left
     const level = lastLevel ?? at.y;
-    if (fl.fly) {   // (v0.13.0: off a ledge it flies on, at its height)
+    if (FORMS[form!].water === "own" && !wasCarried && (floorWet || lastLevel === null)) {   // (v1.0.8)
+      const v = link.velocity ?? { x: 0, y: 0, z: 0 };
+      glide = { x: at.x, y: at.y, z: at.z, vx: v.x / 60, vz: v.z / 60, run: 0, still: 0, afterAttack: false, drop: true, vy: Math.max(0, -v.y) };
+      if (floatLogs++ < 60) log.info(`bryblee: form ${form}: dropping from ${at.y.toFixed(1)} m${floorWet ? `, water ${(at.y - (floorBelow ?? at.y)).toFixed(1)} m below` : ""}`);
+    } else if (fl.fly) {   // (v0.13.0: off a ledge it flies on, at its height)
       airStart({ x: at.x, y: level, z: at.z }, wasCarried ? { x: 0, z: 0 } : { x: lastStep.x * 60, z: lastStep.z * 60 }, "off the ground");
       wasCarried = false; floatHeld = true;
       return;
     }
-    glide = { x: at.x, y: level, z: at.z, vx: wasCarried ? 0 : lastStep.x, vz: wasCarried ? 0 : lastStep.z, run: 0, still: 0, afterAttack: wasCarried };
+    else glide = { x: at.x, y: level, z: at.z, vx: wasCarried ? 0 : lastStep.x, vz: wasCarried ? 0 : lastStep.z, run: 0, still: 0, afterAttack: wasCarried };
     wasCarried = false; wallAhead = false;
-    if (floatLogs++ < 20) log.info(`bryblee: form ${form}: floating off the ground at ${level.toFixed(1)} m`);
+    if (!glide.drop && floatLogs++ < 20) log.info(`bryblee: form ${form}: floating off the ground at ${level.toFixed(1)} m`);
   }
   const G = glide;
+  if (!G.drop && floorWet && FORMS[form!].water === "own") { G.drop = true; G.vy = 0; }   // (v1.0.8: out over water)
+  if (G.drop) {
+    G.vy = Math.min(12, (G.vy ?? 0) + 22 / 60);
+    const step = G.vy / 60;
+    floatHeld = true;
+    if (floorDry !== null && G.y - floorDry < Math.max(0.12, step + 0.05)) {   // (on the ground, or on the bed of a pool too shallow to swim in)
+      G.y = floorDry + 0.02;
+      try { setPosition(link.actor, { x: G.x, y: G.y, z: G.z }); } catch (e) { /* */ }
+      glide = null; lastAt = null; lastLevel = floorDry; landedAt = frame;
+      return;
+    }
+    if (++G.still > 600) { glide = null; return; }   // (nothing under it for ten seconds: the game's)
+    dropWall(G);
+    G.x += G.vx; G.z += G.vz; G.y -= step;
+    try { setPosition(link.actor, { x: G.x, y: G.y, z: G.z }); } catch (e) { /* */ }
+    return;
+  }
   // landing: ground just under it
   if (floorBelow !== null && G.y - floorBelow < 0.35) {
     glide = null; lastAt = null; lastLevel = floorBelow; landedAt = frame;
@@ -2229,6 +2290,8 @@ function bodyAt(link: any) {
 }
 const puppetInfo = () => (puppetKey ? list({ key: puppetKey, limit: 1 })[0] ?? null : null);
 export const transformed = () => form !== null;
+/** A creature at home in water, under it (later.ts: v1.0.4). */
+export const underWater = () => form !== null && sea !== null;
 
 // Link's own Y (his sword) and B kept from the game while he is a creature (and X for one that does not jump). The
 // filter is on only while he is one (and until the B and Y that turned him back are let go): any filter on the pad
@@ -2415,7 +2478,7 @@ const attacksOf = (f: Form) => (f.noMelee ? [] : fullPlay && f.fullAttacks ? f.f
 const idleCycleOn = (f: Form) => !!f.idleCycle?.length && (!!f.idleCycleAlways || !playable(f.roles.idle[0]));
 // The stand-in's own plays of its body slot are kept out (should it ask for any)
 function cancelOwn() {
-  if (puppetKey) setAnimationRules([puppetKey, ...(copy?.key && !(form && FORMS[form].fxActor) ? [copy.key] : []), ...broodKeys()].map((key) => ({ key, slot: 0, cancel: true })));   // (v0.13.0: and the effect copy's)
+  if (puppetKey) setAnimationRules([puppetKey, ...(copy?.key && !(form && FORMS[form].fxActor) ? [copy.key] : []), ...broodKeys()].map((key): any => ({ key, slot: 0, cancel: true })).concat(fearRules()));   // (v0.13.0: and the effect copy's; v1.0.4: and the frightened's)
 }
 // `restart`: when the slot already plays `n`, the game's play does nothing (v0.5.1: a Lizalfos slash, JumpWeaponAttack,
 // right after its leap, which ends in it, was lost), so the slot is emptied now and `n` played next frame
@@ -2478,14 +2541,69 @@ function keepAlive(p: any, r: Role) {
 }
 
 // ---- Link and the stand-in ----------------------------------------------------------------------------------------
+// (v1.0.6) A model's `visible` can be written in play only: a scene that began (the owl, a first look at a place, a first
+// find) had Link hidden to its end, and nobody was in it. His materials, held hidden one by one, can be let go in any mode. So
+// as he transforms both are done; once every one of his materials reads hidden, his model is shown again with nothing of it
+// drawn (`veilOk`), and as a scene begins he is there at once (cutsceneStarts). What does not fit (64 materials a mod) or does
+// not take stays hidden the old way. His own effects, drawn again with his model, are kept out (Ply_*)
+let veil: { actor: any; name: string }[] = [], veilGear: string[] = [], veilOk = false, veilAt = -1, veilTries = 0, veilBad = 0, veilLogs = 0, veilFx: any = null;
+const VEIL_MOST = 58;
+function veilAdd(actor: any): boolean {
+  const F = actorsNs as any;
+  if (typeof F.materials !== "function" || typeof F.setMaterialVisible !== "function") return false;
+  try {
+    const ms = F.materials(actor) as { name: string }[] | null, had = new Set(veil.filter((v) => v.actor === actor).map((v) => v.name));
+    if (!ms?.length) return false;
+    const more = ms.filter((m) => !had.has(m.name));
+    if (veil.length + more.length > VEIL_MOST) return false;
+    for (const m of more) { if (!F.setMaterialVisible(actor, m.name, false)) return false; veil.push({ actor, name: m.name }); }
+    return true;
+  } catch (e) { if (veilLogs++ < 5) log.warn(`bryblee: materials cannot be hidden: ${e}`); return false; }
+}
+function veilDrop() {
+  for (const v of veil) { try { (actorsNs as any).setMaterialVisible(v.actor, v.name, true); } catch (e) { /* (gone) */ } }
+  veil = []; veilGear = []; veilOk = false; veilAt = -1; veilTries = 0; veilBad = 0;
+  if (veilFx) { try { veilFx.release(); } catch (e) { /* */ } veilFx = null; }
+}
+const bare = (actor: any): boolean => { try { const ms = (actorsNs as any).materials(actor); return !!ms?.length && ms.every((m: any) => !m.visible); } catch (e) { return false; } };
+/** Each frame as a creature: the change from the one way to the other, and what he takes on meanwhile. */
+function veilTick(link: any) {
+  if (veilAt >= 0 && frame >= veilAt) {
+    if (bare(link.actor)) {
+      veilAt = -1;
+      const ps = (gfxNs as any).particles ?? (gfxNs as any).default?.particles;
+      try { veilFx = ps?.hide?.("Ply_*") ?? null; } catch (e) { /* */ }
+      veilOk = setVisible(link.actor, true) !== false;
+      for (const key of veilGear) { const a = list({ key, limit: 1 })[0]; if (a && bare(a.actor)) { setVisible(a.actor, true); hidden = hidden.filter((k) => k !== key); } }
+      if (veilLogs++ < 20) log.info(`bryblee: Link hidden by his materials (${veil.length}): a scene can show him`);
+    } else if (++veilTries > 6) {
+      log.warn("bryblee: Link's materials do not stay hidden: his model is hidden as before (a scene that begins will not show him)");
+      veilDrop(); setVisible(link.actor, false);
+    } else veilAt = frame + 10;
+    return;
+  }
+  if (frame % 30 !== 0) return;
+  if (veilOk) {
+    if (bare(link.actor)) veilBad = 0;
+    else if (!veilAdd(link.actor) || ++veilBad > 3) { log.warn("bryblee: a part of Link was shown again: his model is hidden as before"); veilDrop(); setVisible(link.actor, false); }
+  } else if (link.visible) setVisible(link.actor, false);   // (the game may show him again, and draw an item he takes out)
+  for (const a of list({ near: { position: link.position, within: 1.5 }, limit: 32 })) {
+    if (!/^(Weapon_|Armor_)/.test(a.file) || !a.visible || (veilGear.includes(a.key) && bare(a.actor))) continue;
+    if (setVisible(a.actor, false)) hidden.push(a.key);
+  }
+}
 function setLinkShown(link: any, shown: boolean) {
-  setVisible(link.actor, shown);
   if (!shown) {
+    setVisible(link.actor, false);
     // (his sword, shield and worn mask are actors of their own, bound to him: hide the ones on him)
-    hidden = [];
+    veilDrop(); hidden = [];
+    const him = veilAdd(link.actor);
     for (const a of list({ near: { position: link.position, within: 1.5 }, limit: 32 }))
-      if (/^(Weapon_|Armor_)/.test(a.file) && setVisible(a.actor, false)) hidden.push(a.key);
+      if (/^(Weapon_|Armor_)/.test(a.file)) { if (setVisible(a.actor, false)) hidden.push(a.key); if (him && veilAdd(a.actor)) veilGear.push(a.key); }
+    if (him) veilAt = frame + 8; else veilDrop();
   } else {
+    veilDrop();
+    setVisible(link.actor, true);
     for (const key of hidden) { const a = list({ key, limit: 1 })[0]; if (a) setVisible(a.actor, true); }
     hidden = [];
   }
@@ -2546,7 +2664,7 @@ function patch4Missing(what: string) {
 }
 function restIcon(soul: string, resting: boolean) {
   if (!setIconFn) return patch4Missing("items.setUsableIcon");
-  try { setIconFn(usableRef(soul), resting ? `Item_M034d9bfb_Grey${soul}` : ""); log.info(`bryblee: Soul ${soul}: ${resting ? "grey" : "its own"} icon`); }
+  try { setIconFn(usableRef(soul), resting || tooBig.has(soul) ? `Item_M034d9bfb_Grey${soul}` : ""); if (lookLogs++ < 90) log.info(`bryblee: Soul ${soul}: ${resting || tooBig.has(soul) ? "grey" : "its own"} icon`); }
   catch (e) { log.warn(`bryblee: Soul ${soul}: its icon: ${e}`); }
 }
 // The red flash (v0.9.23): the enemies' own, as the game runs it (EnemyCommonParam: DamageColorTime 12 frames,
@@ -2655,9 +2773,91 @@ export function restTick() {
   }
 }
 
+// (v1.0.4) The big ones only where there is room for them: not in a house, a shop or a narrow passage, where they stood through
+// the walls (Volvagia filled the lake's laboratory). What each needs, by its own model: the shorter side of the place and its
+// height, metres (houses and shops are 8 to 12 m across, the halls of the temples and the boss rooms 20 and more; under the
+// open sky three fifths of the side do). One that goes into a place clearly smaller than that turns back after two
+// seconds; the others go anywhere, as before
+const ROOM: Record<string, { side: number; high: number }> = {
+  Volvagia: { side: 18, high: 8 }, KingDodongo: { side: 15, high: 6 }, Gohma: { side: 15, high: 6 }, Ganon: { side: 15, high: 6.5 },
+  Twinrova: { side: 15, high: 6.5 }, Peahat: { side: 14, high: 5.5 }, Moblin: { side: 10, high: 4 }, Dodongo: { side: 6, high: 2 } };
+const isBig = (soul: string) => (ROOM[soul]?.side ?? 0) >= 13;
+let roomSay: ((soul: string) => void) | null = null, roomLogs = 0, roomAsked = false, tight = 0;
+export function onNoRoom(f: (soul: string) => void) { roomSay = f; }
+const roomText = (r: Room, n: { side: number; high: number }) => `${r.side.toFixed(1)} m across, ${r.high.toFixed(1)} m high${r.open ? ", open sky" : ""}; it needs ${n.side} and ${n.high}`;
+function roomTell(soul: string) { try { roomSay?.(soul); } catch (e) { log.warn(`bryblee: the notice of a place too small: ${e}`); } }
+/** Every half second while a big one is out: true once it has been in too small a place for two seconds. */
+function roomTick(link: any): boolean {
+  const need = form ? ROOM[form] : undefined;
+  if (!need) return false;
+  if (frame % 30 === 0 && !roomAsked && link.position) {
+    const was = puppetKey, soul = form!;
+    roomAsked = true;
+    roomAt({ ...link.position }).then((r) => {
+      roomAsked = false;
+      if (!r || puppetKey !== was) return;
+      tight = fits(r, need, 0.85) ? 0 : tight + 1;
+      if (tight === 1 && roomLogs++ < 40) log.info(`bryblee: form ${soul}: a small place (${roomText(r, need)})`);
+    }).catch(() => { roomAsked = false; });
+  }
+  return tight >= 4;
+}
+// (v1.0.9) What Quick Select and ZR's icon show of the Souls: one too big for the place he is in dimmed, as the game dims an item
+// that can't be used there; the water ones (Biri, Stinger, and the Tektite, blue on it) lit in water, where the game dims every item (it does so before it looks at the
+// item's own row, so the row's IsUsableSelectItemInWater, which the first two have, is not asked). Longshot patch 0009's
+// items.setUsableLook; without it a Soul too big has the grey icon of a resting one, and the water ones stay dim
+const lookFn: ((item: string, look: string) => void) | null =
+  typeof (itemsNs as any).setUsableLook === "function" ? (itemsNs as any).setUsableLook : null;
+const WET_SOULS = USABLE_SOULS.map((s) => s.id).filter((id) => FORMS[id]?.water === "own" || !!FORMS[id]?.blue);   // (the Tektite: blue there, it stands on the water)
+const lookOf = new Map<string, string>(), tooBig = new Set<string>();
+let lookFailed = false, lookLogs = 0, lookSaid = "", lookBusy = false, lookAt: V3 | null = null, lookAge = 0, lookWet = false, wetBusy = false;
+function look(soul: string, how: string) {
+  if ((lookOf.get(soul) ?? "") === how) return;
+  lookOf.set(soul, how);
+  if (lookFn) {
+    if (lookFailed) return;
+    try { lookFn(usableRef(soul), how); } catch (e) { lookFailed = true; log.warn(`bryblee: Soul ${soul}: its look (${how || "the game's"}) refused: ${e}`); }
+    return;
+  }
+  if (!lookFailed) { lookFailed = true; log.warn("bryblee: this Longshot has no items.setUsableLook (longshot-patches/0009): Souls too big for a place are shown grey, and the water ones dim in water"); }
+  if (how === "dimmed") tooBig.add(soul); else tooBig.delete(soul);
+  if (how !== "lit") restIcon(soul, restLeft(soul) > 0);
+}
+function lookTick(worn: boolean) {
+  if (!worn && !form) {   // (the mask off: no Soul is listed)
+    if (lookOf.size) { for (const s of [...lookOf.keys()]) look(s, ""); lookOf.clear(); lookAt = null; lookWet = false; }
+    return;
+  }
+  // The water: three times a second
+  if (frame % 20 === 7 && !wetBusy) {
+    const at = linkInfo()?.position;
+    const set = (wet: boolean) => {
+      if (wet !== lookWet && lookLogs++ < 60) log.info(`bryblee: Quick Select: ${wet ? `in water: ${WET_SOULS.join(", ")} lit` : "out of the water"}`);
+      lookWet = wet;
+      for (const s of WET_SOULS) look(s, wet ? "lit" : "");
+    };
+    if (form && FORMS[form].water === "own") set(!!sea || depth > 0.5);
+    else if (skate) set(true);
+    else if (at) { wetBusy = true; waterOver({ ...at }).then((d) => { wetBusy = false; set(d > 0.5); }).catch(() => { wetBusy = false; }); }
+  }
+  // The place: once he has gone a metre from where it was last measured, and every five seconds
+  if (frame % 45 === 22 && !lookBusy && !roomAsked) {
+    const at = linkInfo()?.position;
+    if (!at || (lookAt && Math.hypot(at.x - lookAt.x, at.y - lookAt.y, at.z - lookAt.z) < 1 && ++lookAge < 7)) return;
+    lookBusy = true; lookAge = 0; lookAt = { x: at.x, y: at.y, z: at.z };
+    roomAt({ ...at }).then((r) => {
+      lookBusy = false;
+      if (!r || !lookAt) return;
+      const small: string[] = [];
+      for (const s in ROOM) { const no = !fits(r, ROOM[s]); if (no) small.push(s); look(s, no ? "dimmed" : ""); }
+      const say = small.join(", ");
+      if (say !== lookSaid) { lookSaid = say; if (lookLogs++ < 60) log.info(`bryblee: Quick Select: ${r.side.toFixed(1)} m across, ${r.high.toFixed(1)} m high${r.open ? ", open sky" : ""}: ${say ? `too small for ${say}` : "room for all"}`); }
+    }).catch(() => { lookBusy = false; });
+  }
+}
 async function start(soul: string) {
   const f = FORMS[soul];
-  const link = linkInfo();
+  let link = linkInfo();
   if (!f || !link || !link.position || busy) return;
   if (SEIZED.test(linkState(link)) || holder(link, /^Attack_Loop$/)) return;   // (v0.13.2: not while a ReDead holds him)
   const resting = restLeft(soul);
@@ -2668,6 +2868,20 @@ async function start(soul: string) {
   }
   busy = true;
   try {
+    const need = ROOM[soul];   // (v1.0.4)
+    if (need) {
+      let r: Room | null = null;
+      try { r = await roomAt({ ...link.position }); } catch (e) { log.warn(`bryblee: the room round Link cannot be measured: ${e}`); }
+      if (r && !fits(r, need)) {
+        if (roomLogs++ < 40) log.info(`bryblee: no room for ${soul} here: ${roomText(r, need)}`);
+        roomTell(soul);
+        return;
+      }
+      if (r && roomLogs++ < 40) log.info(`bryblee: room for ${soul}: ${roomText(r, need)}`);
+      link = linkInfo();
+      if (!link?.position || form) return;
+      tight = 0;
+    }
     yaw = link.rotation?.yaw ?? 0;
     // (v0.16.0: red as he transforms; where he swims, blue: red it would be turned back at once)
     const types = f.blue && (await waterOver(link.position)) >= SWIM - 0.25 ? [f.blue, ...f.puppets] : f.puppets;
@@ -2855,6 +3069,7 @@ function viewTick() {
 }
 
 export function end(why: string) {
+  if (why === "a map change") sceneSoul = null;
   if (!form) return;
   grabNear = false; grabPrompt(false);
   raiseMask(why !== "the mask came off" && why !== "D-pad up");
@@ -2878,6 +3093,7 @@ export function end(why: string) {
   fxDropAll();   // (v0.10.38: its flames and landed shots gone with it: a breath cut short left one burning)
   damageRulesOff();   // (v0.10.40: Link's own blows at their full strength again)
   iceThawAll();  // (v0.10.39: nothing left frozen)
+  fearDrop(); tight = 0;   // (v1.0.4)
   clearAnimationRules();
   try { clearSpeedRate(); } catch (e) { /* */ }
   if (FORMS[form].view) { try { camera.setFovScale(1); } catch (e) { /* */ } viewNow = 1; }
@@ -3388,7 +3604,7 @@ function invincibleTick() {
   const h = f?.float ? flierHeight() : 0;
   const high = invOn ? h >= INV_DOWN : h >= INV_UP;
   const armor = !!f?.frontArmor && armorClear();
-  const want = high || armor || goneNow() || !!boom?.up || (!!sea && sea.under > 390 && !seaNear);   // (v0.12.0: under the ground, or vanished; v0.13.0: about to blow up)
+  const want = high || armor || goneNow() || !!boom?.up || (!!sea && !seaNear);   // (v0.12.0: under the ground, or vanished; v0.13.0: about to blow up)
   if (want === invOn) return;
   try {
     const ok = setInvincible(want);
@@ -3621,6 +3837,7 @@ export function looseDrop() {
 export function cutsceneStarts() {
   looseDrop();
   if (!form) return;
+  if (fearDrop()) cancelOwn();   // (v1.0.4: a scene has them to itself)
   const link = linkInfo();
   log.info(`bryblee: form ${form}: a cutscene begins: ${aim ? "its aiming view let go, " : ""}Link ${link?.visible ? "shown" : "hidden"} by the game`);
   try {
@@ -3629,6 +3846,19 @@ export function cutsceneStarts() {
     if (atk) stopAttack(false);
   } catch (e) { log.warn(`bryblee: form ${form}: its attack at a cutscene: ${e}`); }
   dropCharge(); aimEnd(); breathHush();
+  // (v1.0.6) Link has the scene to himself, seen; a short one (a thing held up) over, he is the creature again
+  // (v1.0.7) Longshot takes the stand-in away only once the scene is over: it stood there, and Link ran off without it. The game
+  // itself hides it until then: patches/Scenes names every stand-in in the scenes' own lists of actors to hide
+  if (veilOk) { const soul = form; end("a scene begins"); sceneSoul = soul; sceneAt = Date.now(); sceneN = 0; }
+}
+let sceneSoul: string | null = null, sceneAt = 0, sceneN = 0;
+/** As Link, in play again after a scene. */
+function sceneTick(maskWorn: boolean, chosen: string | null) {
+  if (sceneN++ === 0 && Date.now() - sceneAt > 12000) { sceneSoul = null; return; }
+  if (sceneN < 20) return;
+  const soul = sceneSoul!;
+  sceneSoul = null;
+  if (maskWorn && chosen === soul) { log.info(`bryblee: the scene is over: ${soul} again`); void start(soul); }
 }
 
 function swingHits(p: any, link: any) {
@@ -3758,7 +3988,7 @@ function aimStart(p: any, link: any, f: Form, drawn = false) {
   if (t && q) {
     const dx = t.position.x - q.x, dz = t.position.z - q.z;
     aim.yaw = Math.atan2(dx, dz) * 180 / Math.PI;
-    aim.pitch = Math.max(-70, Math.min(50, Math.atan2(t.position.y + 0.5 - hy, Math.max(0.5, Math.hypot(dx, dz))) * 180 / Math.PI));
+    aim.pitch = Math.max(-70, Math.min(50, Math.atan2(aimAt(t).y - hy, Math.max(0.5, Math.hypot(dx, dz))) * 180 / Math.PI));
   }
   yaw = aim.yaw;
   const a = f.aim!;
@@ -3800,9 +4030,9 @@ function aimTick(p: any, link: any) {
     if (q0) {
       const dx = lockT.position.x - q0.x, dz2 = lockT.position.z - q0.z, hy = q0.y + (aim.restY || bodyBoneY(p));
       aim.yaw = Math.atan2(dx, dz2) * 180 / Math.PI;
-      aim.pitch = Math.max(-70, Math.min(50, Math.atan2(lockT.position.y + 0.5 - hy, Math.max(0.5, Math.hypot(dx, dz2))) * 180 / Math.PI));
+      aim.pitch = Math.max(-70, Math.min(50, Math.atan2(aimAt(lockT).y - hy, Math.max(0.5, Math.hypot(dx, dz2))) * 180 / Math.PI));
     }
-    aim.enemyKey = lockT.key; aim.point = { x: lockT.position.x, y: lockT.position.y + 0.5, z: lockT.position.z };
+    aim.enemyKey = lockT.key; aim.point = aimAt(lockT);
     if (!aim.locked) {
       aim.locked = true;
       try { aim.view?.release(); } catch (e) { /* */ }
@@ -3874,7 +4104,8 @@ function aimTick(p: any, link: any) {
           mine.rayBusy = false;
           if (aim !== mine || !h || mine.locked) return;
           mine.point = h.hit ? { x: h.position.x, y: h.position.y, z: h.position.z } : null;
-          mine.enemyKey = h.hit && h.kind === "character" && h.actorKey ? h.actorKey : null;
+          mine.enemyKey = h.hit && h.actorKey && isEnemy(list({ key: h.actorKey, limit: 1 })[0] ?? {}) ? h.actorKey : null;
+          if (!mine.enemyKey && h.hit) mine.enemyKey = nearBody(h.position, 0.8, 1)[0]?.key ?? null;   // (v1.0.6)
         }).catch(() => { mine.rayBusy = false; });
     } catch (err) { aim.rayBusy = false; }
   }
@@ -3996,8 +4227,9 @@ function fire(p: any, link: any) {
     const e = aim.enemyKey ? list({ key: aim.enemyKey, limit: 1 })[0] ?? null : null;
     target = e && isEnemy(e) ? e : null;
   }
-  const to = aim ? (target ? { x: target.position.x, y: target.position.y + 0.5, z: target.position.z } : { ...aimPoint() })
-           : target ? { x: target.position.x, y: target.position.y + 0.5, z: target.position.z }
+  // (v1.0.6: aimed by hand it goes to the very point the reticle shows, not to its target's middle)
+  const to = aim ? (target && (aim.locked || !aim.point) ? aimAt(target) : { ...aimPoint() })
+           : target ? aimAt(target)
            : r.straight ? { x: from.x + fw.x * r.range, y: from.y, z: from.z + fw.z * r.range }   // (v0.10.1: a slingshot's)
                     : { x: from.x + fw.x * drop, y: ground, z: from.z + fw.z * drop };
   // (the held ball follows the creature by offsets: it is let go and the thrown one drawn where it was, in the world)
@@ -4025,6 +4257,18 @@ function fire(p: any, link: any) {
   sfx("throwvoice"); sfx(bank.shoot ? "shoot" : "attack");   // (v0.10.4: a form with no shot sound: its attack's)
   shot.hum = sfx("ballloop", { loop: true }, from);   // (its flight's hum, moved with it)
 }
+// (v1.0.6) A shot that lands is seen to: the enemy flashes red, as the game's own hits make it (the script's hit only lowered
+// its life: four nuts took four of the Peahat's six and nothing showed it). On its weak root it counts double
+const shotPower = (a: any, at: V3, power: number) => { const k = tallOf(a); return k?.weak && at.y < a.position.y + 0.3 ? power * k.weak : power; };
+const flashes: { actor: any; n: number }[] = [];
+function hitFlash(a: any) { if (tintFn && !flashes.some((x) => x.actor === a.actor)) flashes.push({ actor: a.actor, n: 0 }); }
+function flashesTick() {
+  for (let i = flashes.length - 1; i >= 0; i--) {
+    const x = flashes[i], over = x.n > FLASH_FRAMES;
+    try { tintFn!(x.actor, over ? 0 : flashValue(x.n / FLASH_FRAMES), 0, 0); } catch (e) { flashes.splice(i, 1); continue; }
+    if (over) flashes.splice(i, 1); else x.n++;
+  }
+}
 function flyShot(link: any) {
   if (!shot) return;
   const r = form ? rangedOf(FORMS[form]) : undefined;
@@ -4040,8 +4284,7 @@ function flyShot(link: any) {
   try { s.ball?.moveTo(at); } catch (e) { s.ball = null; }
   // (v0.10.31) an aimed shot bursts on the first enemy it passes within 1.5 m of
   if (s.aimed && t < 1 && s.frames % 2 === 0) {
-    for (const a of list({ near: { position: at, within: 1.5 }, nearest: true, limit: 8 })) {
-      if (!isEnemy(a)) continue;
+    for (const a of nearBody(at, 1.5, 1)) {   // (v1.0.6: by its body)
       s.target = a; s.to = { ...at }; s.travelled = s.length; break;
     }
   }
@@ -4050,14 +4293,16 @@ function flyShot(link: any) {
     if (core) { s.to = { x: core.position.x, y: core.position.y, z: core.position.z }; s.travelled = s.length; if (!s.aimed) s.target = null; s.aimed = true; }
   }
   if ((s.aimed && s.travelled >= s.length) || t >= 1 || s.frames > 180) {
-    if (s.target && s.target.actor.alive() && r && s.target.actor.damage(r.power, link.actor)) {
+    if (s.target && s.target.actor.alive() && r && s.target.actor.damage(shotPower(s.target, s.to, r.power), link.actor)) {
+      hitFlash(s.target);   // (v1.0.6)
       log.info(`bryblee: form ${form}: the shot hit ${s.target.file || s.target.type}`);
       if (s.element === "ice") iceHold(s.target);   // (v0.10.39)
     }
     // its burst where it lands: each enemy within 2 m of it takes the hit too (once)
-    if (r) for (const a of list({ near: { position: s.to, within: 2 }, nearest: true, limit: 64 })) {
-      if (!isEnemy(a) || a.key === s.target?.key) continue;
-      if (a.actor.damage(r.power, link.actor)) {
+    if (r) for (const a of nearBody(s.to, 2, 16)) {
+      if (a.key === s.target?.key) continue;
+      if (a.actor.damage(shotPower(a, s.to, r.power), link.actor)) {
+        hitFlash(a);
         log.info(`bryblee: form ${form}: the shot's burst hit ${a.file || a.type}`);
         if (s.element === "ice") iceHold(a);
       }
@@ -4666,21 +4911,52 @@ function beamHits(at: V3, link: any, b: NonNullable<Attack["beam"]>) {
 // BOOM_UP frames, then put in front of the creature (v0.13.1: v0.13.0 stood it there from the start, and laid the creature
 // on its back, its ExplosionSign). Link cannot be hurt from there until the blast is over. When it goes off the form ends
 // and its Soul rests. B before that: turned back, the bomb taken away
-let boom: { key: string | null; actor: any; gone: boolean; n: number; lit: number; heard: boolean; failed: boolean; lived: boolean; up: boolean } | null = null;
+// (v1.0.5) The ground is not empty: by the hidden grotto of Hyrule Field the bomb was gone in it 2 seconds after it was lit
+// (twice, run of 2026-12-28 13:33), the creature with it, and nothing above was touched. Now it is in front of the creature from
+// the start, its fuse's flame and smoke not played (gfx.particles; without that, under the ground as before). Should it still
+// go before its time with nobody hit by a blast, another is lit in its place, once
+// (v1.0.7) In front of the creature for its whole fuse it knocked against the ground, Link and the creature: a thud over and
+// over, and the creature pushed about. It has a body of its own, and fell a little faster each frame between two placings. Now
+// it waits out its fuse high over the creature, clear of everything (under a roof: just below it), its fall stopped each
+// frame, and is in front of the creature for its last BOOM_UP frames only
+let boom: { hi: boolean; over: number; key: string | null; actor: any; gone: boolean; n: number; lit: number; heard: boolean; failed: boolean; lived: boolean; up: boolean; again: boolean; dark: number; fuse: boolean } | null = null;
 let lastX = false, invAfter = 0;
+const FUSE_FX = ["Wpn_Bomb_Lit_Start_*", "Wpn_Bomb_Ignition_*"];   // (Item_Bomb's effect link: BombLit)
+let fuseFx: any[] = [], fuseOff = -1;
+function fuseHide(): boolean {
+  fuseOff = -1;
+  if (fuseFx.length) return true;
+  const ps = (gfxNs as any).particles ?? (gfxNs as any).default?.particles;
+  try { if (!ps?.hide) return false; for (const n of FUSE_FX) fuseFx.push(ps.hide(n)); return true; }
+  catch (e) { fuseShow(); log.warn(`bryblee: a bomb's fuse cannot be hidden: ${e}`); return false; }
+}
+function fuseShow() { for (const r of fuseFx) { try { r.release(); } catch (e) { /* */ } } fuseFx = []; fuseOff = -1; }
 const BOOM_UP = 284, BOOM_LAST = 420;   // (frames after it is lit; after the press: it goes off by itself, should the bomb not)
-function boomAt(link: any, up: boolean): V3 | null {
-  const q = bodyAt(link), fw = forward();
-  return q ? { x: q.x + fw.x * 0.55, y: q.y + (up ? 0.25 : -4), z: q.z + fw.z * 0.55 } : null;
+const BOOM_OVER = 7;   // (metres over the creature, until then)
+function boomAt(link: any, where: "under" | "over" | "front", over = BOOM_OVER): V3 | null {
+  const q = bodyAt(link), fw = forward(), d = where === "front" ? 0.75 : 0;
+  return q ? { x: q.x + fw.x * d, y: q.y + (where === "front" ? 0.3 : where === "over" ? over : -4), z: q.z + fw.z * d } : null;
+}
+/** How high over the creature there is room for it (a roof), asked again as it walks. */
+function boomRoof(B: NonNullable<typeof boom>, link: any) {
+  const q = bodyAt(link);
+  if (!q) return;
+  void ray({ x: q.x, y: q.y + 1, z: q.z }, { x: q.x, y: q.y + 1.6 + BOOM_OVER, z: q.z }, { characters: false, water: false, ignore: B.key ?? undefined }).then((h: any) => {
+    if (h) B.over = h.hit && !h.inside ? Math.max(2, Math.min(BOOM_OVER, 1 + h.distance - 0.6)) : BOOM_OVER;
+  }).catch(() => { /* */ });
 }
 function boomStart(p: any, link: any) {
-  const at = boomAt(link, false);
-  if (!at) return;
-  const mine = { key: null as string | null, actor: null as any, gone: false, n: 0, lit: 0, heard: false, failed: false, lived: false, up: false };
+  if (!bodyAt(link)) return;
+  const mine = { hi: false, over: BOOM_OVER, key: null as string | null, actor: null as any, gone: false, n: 0, lit: 0, heard: false, failed: false, lived: false, up: false, again: false, dark: 0, fuse: fuseHide() };
   boom = mine;
   queued = false; comboStep = 0;
   sfx("attack");
   log.info(`bryblee: form ${form}: X: about to blow up`);
+  boomRoof(mine, link);
+  boomLay(mine, boomAt(link, "under")!);
+}
+/** The bomb itself, made and hidden (lit by boomTick). */
+function boomLay(mine: NonNullable<typeof boom>, at: V3) {
   const lost = (why: string) => { mine.failed = true; log.warn(`bryblee: form ${form}: no bomb: ${why}: the mod's own blast`); };
   try {
     void spawn({ type: "Item_Bomb", position: at }).then((key: any) => {
@@ -4689,7 +4965,7 @@ function boomStart(p: any, link: any) {
       const a = list({ key, limit: 1 })[0];
       if (!a) { remove(key); return lost("gone at once"); }
       mine.key = key; mine.actor = a.actor;
-      try { setVisible(a.actor, false); } catch (e) { /* */ }
+      try { setVisible(a.actor, false); for (const m of (actorsNs as any).materials?.(a.actor) ?? []) (actorsNs as any).setMaterialVisible?.(a.actor, m.name, false); } catch (e) { /* */ }
     }).catch((e: any) => lost(String(e)));
   } catch (e) { lost(String(e)); }
 }
@@ -4701,17 +4977,30 @@ function boomTick(p: any, link: any): boolean {
     if (B.lit) log.info(`bryblee: form ${form}: its bomb lit, ${B.n} frames after the press`);
   }
   if ((B.lit && frame - B.lit >= BOOM_UP) || (B.failed && B.n >= 190)) B.up = true;
-  const a = B.key ? list({ key: B.key, limit: 1 })[0] : null, at = boomAt(link, B.up);
-  if (a && at) { try { setPosition(B.actor, at); } catch (e) { /* */ } }
+  const a = B.key ? list({ key: B.key, limit: 1 })[0] : null, where = B.up ? "front" : B.hi ? "over" : "under", at = boomAt(link, where, B.over);
+  if (B.n % 10 === 0 && !B.up) boomRoof(B, link);
+  // (v1.0.6: made 4 m down, and brought up only once it reads hidden, its materials too: it was seen for a few frames)
+  if (a) {
+    if (a.visible) { B.dark = 0; try { setVisible(B.actor, false); } catch (e) { /* */ } } else if (++B.dark === 4 && B.fuse) B.hi = true;
+  }
+  if (a && at) { try { setPosition(B.actor, at); (actorsNs as any).setVelocity?.(B.actor, { x: 0, y: 0, z: 0 }); } catch (e) { /* */ } }
   if (typeof a?.life === "number" && a.life > 0) B.lived = true;   // (its life counts only once it was seen to have one)
   if (B.n % (B.n < 120 ? 30 : B.n < 210 ? 20 : 13) === 1) flash();
   const real = !!B.key && !!B.lit && (!a || B.heard || (B.lived && a.life === 0));
+  if (real && !a && !B.heard && !B.again && frame - B.lit < BOOM_UP - 15 && at) {   // (v1.0.5)
+    log.warn(`bryblee: form ${form}: its bomb was gone ${frame - B.lit} frames after it was lit, at ${at.x.toFixed(1)} ${at.y.toFixed(1)} ${at.z.toFixed(1)}, and hit nobody: another`);
+    B.up = false; B.hi = false; B.dark = 0;
+    B.again = true; B.key = null; B.actor = null; B.lit = 0; B.lived = false; B.n = 1;
+    boomLay(B, boomAt(link, "under")!);
+    return true;
+  }
   if (!real && B.n < (B.failed ? 200 : BOOM_LAST)) return true;
   if (!real) {
     log.warn(`bryblee: form ${form}: its bomb did not go off (${B.failed ? "none made" : B.lit ? "lit" : "not lit"}): the mod's own blast`);
     if (B.actor) { emitKeys(B.actor, ["Chemical_Explosion"], `form ${form}: its blast`); if (B.key) leftover.push({ key: B.key, at: frame + 60 }); B.key = null; }
-  } else log.info(`bryblee: form ${form}: it blew up, ${B.n} frames after the press (${frame - B.lit} after it was lit)${B.up ? "" : ", still under the ground"}`);
-  if ((!real || !B.up) && at) for (const e of list({ near: { position: at, within: 3.5 }, nearest: true, limit: 32 })) if (isEnemy(e)) e.actor.damage(4, link.actor);
+  } else log.info(`bryblee: form ${form}: it blew up, ${B.n} frames after the press (${frame - B.lit} after it was lit)${B.up ? "" : `, still ${where} it`}${B.heard ? ", its blast hit something" : ""}`);
+  const front = boomAt(link, "front");
+  if ((!real || !B.up) && front) for (const e of list({ near: { position: front, within: 3.5 }, nearest: true, limit: 32 })) if (isEnemy(e)) e.actor.damage(4, link.actor);
   invAfter = frame + 60;
   const rest = FORMS[form!].bomb!.rest;
   if (real) B.key = null;   // (the game's to clear away)
@@ -4721,6 +5010,7 @@ function boomTick(p: any, link: any): boolean {
 function boomDrop() {
   if (!boom) return;
   boom.gone = true;
+  fuseOff = frame + 30;   // (Link's own bombs burn as ever)
   if (boom.key) { try { remove(boom.key); } catch (e) { /* */ } }
   boom = null;
 }
@@ -4903,6 +5193,20 @@ function aimStick(sx: number, sy: number) {
   const m = Math.max(0.01, Math.hypot(sx, sy)), r = rad(aim!.yaw), s = Math.sin(r), c = Math.cos(r);
   return { x: (s * sy - c * sx) / m, z: (c * sy + s * sx) / m };
 }
+// (v1.0.8) Close by a wall as it starts (into the lake straight down the bank), the ball it looks ahead with is in the wall
+// already, and that was taken for a wall ahead whichever way it was pushed: it could go nowhere. Then a line from its middle
+// tells whether the wall is that way
+function touching(A: NonNullable<typeof air>, d: { x: number; z: number }, up: number, over: number, o: any) {
+  try {
+    void ray({ x: A.x, y: A.y + up + over, z: A.z }, { x: A.x + d.x * 0.6, y: A.y + up + over, z: A.z + d.z * 0.6 }, o).then((h: any) => {
+      if (air !== A || !h?.hit || h.inside || (h.normal?.y ?? 0) > 0.6) return;
+      const l = Math.hypot(h.normal?.x ?? 0, h.normal?.z ?? 0);
+      if (l < 0.1) return;
+      if (up > 1) A.head = frame; else A.knee = frame;
+      A.wall = { nx: h.normal.x / l, nz: h.normal.z / l, f: frame };
+    }).catch(() => { /* */ });
+  } catch (e) { /* */ }
+}
 function airLook(A: NonNullable<typeof air>, way?: { x: number; z: number }) {
   const o = { characters: false, ignore: puppetKey ?? undefined }, dry = { ...o, water: false };
   const nothing = () => { /* */ };
@@ -4935,7 +5239,9 @@ function airLook(A: NonNullable<typeof air>, way?: { x: number; z: number }) {
     }
     if (d) for (const up of [0.5, 1.35]) {
       void sweep({ x: A.x, y: A.y + up + over, z: A.z }, { x: A.x + d.x * 0.8, y: A.y + up + over + climb, z: A.z + d.z * 0.8 }, 0.33, dry).then((h: any) => {
-        if (air !== A || !h?.hit || (h.normal?.y ?? 0) > 0.6 || (h.distance ?? 0) > 0.45) return;
+        if (air !== A || !h?.hit) return;
+        if (sea && (h.inside || (h.distance ?? 0) < 0.02)) return touching(A, d, up, over, dry);   // (v1.0.8)
+        if ((h.normal?.y ?? 0) > 0.6 || (h.distance ?? 0) > 0.45) return;
         if (up > 1) A.head = frame; else A.knee = frame;
         const l = Math.hypot(h.normal?.x ?? 0, h.normal?.z ?? 0);
         A.wall = l > 0.1 && !h.inside ? { nx: h.normal.x / l, nz: h.normal.z / l, f: frame } : { nx: -d.x, nz: -d.z, f: frame };
@@ -5016,12 +5322,40 @@ function faceLink(link: any) {
 // and Dash prompts, and dived. The mod moves him, as in free flight (`air`); where Link stands in it again it is over. Up a bank
 // it swims against at the surface it climbs by itself, up to 1.7 m. Link does not drown: the game takes a heart's part from 7
 // seconds under on, every 2 seconds; he is held invincible against it while no enemy is near, and given it back when one is
+// (v1.0.4) The game's count of those seconds goes on through a change of Soul under water, where ours began again: the hearts
+// went and came back, and Link's bubbles showed. Now a rule takes the want of air away before it touches his life (a hit of
+// a quarter heart that no one dealt: nothing in the water hits so lightly), he is held invincible from the start while no
+// enemy is near, and the bubbles, ripples and strokes of his own body, which is not seen, are not played (`breathTick`)
 type Sea = { top: number; under: number; dry: number; bank: number; at: V3 | null; out: { from: V3; to: V3; n: number } | null };
+let seaHeld = 0, seaFrom = { x: 0, z: 0 };
 let sea: Sea | null = null, seaLogs = 0, seaNear = false, seaOutAt = -100;
+const BREATH_FX = ["Ply_Bubble_*", "Ply_Guard_Bubble_UnderWater_00", "Ply_Equip_Bubble_00", "Ply_Ripple_Swim_*", "Ply_Ripple_Move_Water_00",
+                   "RctFld_SwimDash_*", "RctFld_WaterFloatMove_*"];   // (Link's effect link, ELink2: SwimDive, SwimLand, SwimWait, SwimMove, DamageInWater, DrownInWater, DieInWater)
+let airRule: any = null, airUntil = -1, breathFx: any[] = [], breathFailed = false;
+function breathTick() {
+  if (sea) airUntil = frame + 240;   // (and for 4 seconds after: B under water, Link on his way up)
+  const wantRule = frame <= airUntil && airUntil >= 0, wantFx = !!form && FORMS[form].water === "own";
+  if (wantRule !== !!airRule) {
+    try {
+      if (wantRule) airRule = (rules as any).damageTaken.add({ scale: 0, where: { sourceKind: "other", damage: { min: 1, max: 1 } } });
+      else { (rules as any).remove(airRule); airRule = null; airUntil = -1; }
+      if (seaLogs++ < 60) log.info(`bryblee: ${wantRule ? "under water: Link needs no air" : "Link breathes for himself again"}`);
+    } catch (e) { if (!wantRule) { airRule = null; airUntil = -1; } else airUntil = -1; if (seaLogs++ < 60) log.warn(`bryblee: the want of air could not be ruled: ${e}`); }
+  }
+  if (wantFx !== breathFx.length > 0 && !breathFailed) {
+    if (!wantFx) { for (const r of breathFx) { try { r.release(); } catch (e) { /* */ } } breathFx = []; return; }
+    const p = (gfxNs as any).particles ?? (gfxNs as any).default?.particles;
+    try {
+      if (!p?.hide) throw new Error("this Longshot has no gfx.particles");
+      for (const n of BREATH_FX) breathFx.push(p.hide(n));
+      if (seaLogs++ < 60) log.info(`bryblee: form ${form}: Link's bubbles not shown (${breathFx.length} rules)`);
+    } catch (e) { breathFailed = true; log.warn(`bryblee: Link's bubbles cannot be hidden: ${e}`); }
+  }
+}
 const wading = () => !!form && FORMS[form].water === "own" && (!!sea || depth > 0.5);
 function seaCheck(link: any, f: Form) {
   if (sea || air || vault || atk || f.water !== "own" || !f.swim || !link.position || depth < SWIM || frame - seaOutAt < 20) return;
-  const p = link.position, v = link.velocity ?? { x: 0, y: 0, z: 0 }, k = Math.min(1, f.swim.speed / Math.max(0.01, Math.hypot(v.x, v.z)));
+  const p = link.position, g = glide?.drop ? glide : null, v = g ? { x: g.vx * 60, y: -(g.vy ?? 0), z: g.vz * 60 } : link.velocity ?? { x: 0, y: 0, z: 0 }, k = Math.min(1, f.swim.speed / Math.max(0.01, Math.hypot(v.x, v.z)));
   sea = { top: p.y + depth, under: 0, dry: 0, bank: 0, at: null, out: null };
   air = { x: p.x, y: p.y, z: p.z, vx: v.x * k, vy: Math.max(-4, Math.min(0, v.y)), vz: v.z * k, base: p.y, n: 0, floor: null, water: true, none: 0,
           good: { x: p.x, z: p.z }, wall: null, roof: -100, low: false, step: -100, knee: -100, head: -100, over: -100, edge: -100, hug: false, line: null, ahead: null };
@@ -5039,7 +5373,7 @@ function seaTick(link: any) {
   const A = air!, S = sea!, f = FORMS[form!], sw = f.swim!, lift = f.float?.lift ?? 0;
   floatHeld = true; A.n++; S.under++;
   depth = Math.max(0.01, S.top - A.y);
-  if (S.under % 10 === 0) seaNear = list({ near: { position: { x: A.x, y: A.y, z: A.z }, within: 6 }, nearest: true, limit: 16 }).some((e: any) => isEnemy(e));
+  if (S.under % 10 === 1) seaNear = list({ near: { position: { x: A.x, y: A.y, z: A.z }, within: 12 }, nearest: true, limit: 16 }).some((e: any) => isEnemy(e));
   if (S.out) {   // (up a bank: first up, then over)
     const o = S.out, t = Math.min(1, ++o.n / 26), e = (x: number) => { const c = Math.max(0, Math.min(1, x)); return c * c * (3 - 2 * c); }, u = e(t / 0.65), w = e((t - 0.3) / 0.7);
     A.x = o.from.x + (o.to.x - o.from.x) * w; A.z = o.from.z + (o.to.z - o.from.z) * w; A.y = o.from.y + (o.to.y - o.from.y) * u; A.vx = A.vy = A.vz = 0;
@@ -5063,6 +5397,9 @@ function seaTick(link: any) {
     const into = -(A.vx * A.wall.nx + A.vz * A.wall.nz);
     if (into > 0) { A.vx += A.wall.nx * into; A.vz += A.wall.nz * into; }
   }
+  // (v1.0.8: pushed for a second and a half and nowhere: what holds it, for the log)
+  if (!push || Math.hypot(A.x - seaFrom.x, A.z - seaFrom.z) > 0.3) { seaHeld = 0; seaFrom = { x: A.x, z: A.z }; }
+  else if (++seaHeld === 90 && seaLogs++ < 60) log.info(`bryblee: form ${form}: held in the water at ${A.x.toFixed(1)} ${A.y.toFixed(1)} ${A.z.toFixed(1)}: ${A.wall && frame - A.wall.f <= 3 ? `a wall (${A.wall.nx.toFixed(2)}, ${A.wall.nz.toFixed(2)})` : "no wall"}, pushed (${w.x.toFixed(2)}, ${w.z.toFixed(2)}), the bed ${A.floor?.toFixed(1) ?? "?"}, the surface ${S.top.toFixed(1)}, ${S.at ? "a bank" : "no bank"}`);
   const over = A.y - high;
   const want = over > 0.03 ? -Math.min(3, 0.4 + over * 3) : up && over < -0.02 ? Math.min(sw.rise, -over * 5) : down ? -sw.rise : 0;
   A.vy += (want - A.vy) * 0.12;
@@ -5811,6 +6148,8 @@ function broodDrop() { for (const v of brood) gameBallDrop(v.g); brood.length = 
 export function tick(maskWorn: boolean, chosen: string | null) {
   frame++;
   if (leftover.length) leftoverTick();   // (v0.13.0)
+  if (flashes.length) flashesTick();
+  if (fuseOff >= 0 && frame >= fuseOff) fuseShow();   // (v1.0.5)
   fallTick();   // (v0.13.2)
   burnOn();   // (v0.13.3)
   if (loose) looseTick();   // (v0.13.8)
@@ -5827,11 +6166,14 @@ export function tick(maskWorn: boolean, chosen: string | null) {
   if (holdUntilUp && !b.y && !b.b) holdUntilUp = false;
   if (!form && !holdUntilUp && padSub) padHold(false);   // (the controller the game's own again)
 
+  breathTick();   // (v1.0.4)
+  lookTick(maskWorn);   // (v1.0.9)
   if (!form) {
     mpWatchTick();   // (v0.10.41)
     if (softFall) softFallTick();   // (v0.13.0)
     if (invOn && frame >= invAfter) invincibleEnd();   // (v0.13.0: its own blast over)
-    if (zr && maskWorn && chosen && FORMS[chosen]) void start(chosen);
+    if (zr && maskWorn && chosen && FORMS[chosen]) { sceneSoul = null; void start(chosen); }
+    else if (sceneSoul) sceneTick(maskWorn, chosen);   // (v1.0.6)
     return;
   }
   mpWatch = null;
@@ -5881,11 +6223,9 @@ export function tick(maskWorn: boolean, chosen: string | null) {
   }
   if (pending) { const q = pending; pending = null; show(p, q.n, q.blend, q.rate); }
   if (!link || !link.position) return;
-  if (frame % 30 === 0) {   // (the game may show him again, and draw an item he takes out)
-    if (link.visible) setVisible(link.actor, false);
-    for (const a of list({ near: { position: link.position, within: 1.5 }, limit: 32 }))
-      if (/^(Weapon_|Armor_)/.test(a.file) && a.visible && setVisible(a.actor, false)) hidden.push(a.key);
-  }
+  if (roomTick(link)) { const id = form; end(`too small a place for ${id}`); roomTell(id); return; }   // (v1.0.4)
+  if (fearTick(frame, link.position, air ? Math.hypot(air.vx, air.vz) : Math.hypot(link.velocity?.x ?? 0, link.velocity?.z ?? 0), !!atk, isBig(form))) cancelOwn();   // (v1.0.4)
+  veilTick(link);   // (v1.0.6)
 
   // the way it faces: what Link targets while ZL is held (he faces it), else the way he moves, kept while he stands
   if (seized(link)) return;   // (v0.13.2)
@@ -5906,11 +6246,15 @@ export function tick(maskWorn: boolean, chosen: string | null) {
   // the one in front first, kept while ZL is held and it lives; it faces it, walking or standing. No enemy: Link's facing.
   if (b.zl) {
     let t = zlTarget ? list({ key: zlTarget, limit: 1 })[0] : null;
-    if (t && inSight(link, t) === false) { log.info(`bryblee: form ${form}: ZL let go of ${t.file || t.type}: out of sight`); t = null; zlTarget = null; }
+    // (v1.0.6: the game says whom it holds (player.target, Longshot 4.3). Navi's place, taken for it before, was measured on
+    // the ground: a larva high over the Peahat was "nearest" her, and the shot went to it)
+    const own = gameTarget();
+    if (own && own.key !== t?.key) { t = own; zlTarget = own.key; if (zlLogs++ < 60) log.info(`bryblee: form ${form}: ZL on ${own.file || own.type} (the game's lock-on)`); }
+    if (!own && t && inSight(link, t) === false) { log.info(`bryblee: form ${form}: ZL let go of ${t.file || t.type}: out of sight`); t = null; zlTarget = null; }
     if (!t || !isEnemy(t)) { t = pickTarget(link); zlTarget = t?.key ?? null; if (t) log.info(`bryblee: form ${form}: ZL on ${t.file || t.type}`); }
     // the game's own lock-on, as Navi shows it: she flies to the enemy it holds (Longshot 4.1 does not give its target);
     // the enemy nearest her is the mark when it is not ours (v0.8.3 took the nearest in front: two Wolfos, the wrong one)
-    if (frame % 6 === 0) { const g = naviTarget(link); if (g && g.key !== zlTarget) { t = g; zlTarget = g.key; log.info(`bryblee: form ${form}: ZL on ${g.file || g.type} (the game's lock-on, by Navi)`); } }
+    if (!hasTarget && frame % 6 === 0) { const g = naviTarget(link); if (g && g.key !== zlTarget) { t = g; zlTarget = g.key; log.info(`bryblee: form ${form}: ZL on ${g.file || g.type} (the game's lock-on, by Navi)`); } }
     const flying = !!(atk && !atk.ranged && atk.a.leap?.behind !== undefined && atk.n < atk.a.leap.to);   // (v0.10.23: held over its mark)
     if (flying) { /* (its facing held until it lands behind) */ }
     else if (t && link.position) yaw = Math.atan2(t.position.x - link.position.x, t.position.z - link.position.z) * 180 / Math.PI;

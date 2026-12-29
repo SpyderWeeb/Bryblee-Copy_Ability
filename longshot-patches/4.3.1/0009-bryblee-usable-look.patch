@@ -1,0 +1,201 @@
+diff --git a/builder/crates/sites/tests/site_owners.txt b/builder/crates/sites/tests/site_owners.txt
+index a7e8fe6..6b869c6 100644
+--- a/builder/crates/sites/tests/site_owners.txt
++++ b/builder/crates/sites/tests/site_owners.txt
+@@ -353,6 +353,7 @@ items.usableVisual	core
+ items.usableCount	core
+ items.usableStock	core
+ items.usableSelected	core
++items.usableDimmed	core
+ items.inventoryCurrent	core
+ items.inventorySelected	core
+ items.inventorySelectedFrame	core
+diff --git a/docs/modding/items.md b/docs/modding/items.md
+index 9ca5c1a..b30f181 100644
+--- a/docs/modding/items.md
++++ b/docs/modding/items.md
+@@ -249,3 +249,18 @@ not changed. A mod's asks go when it stops. Made at Quick Select's own question,
+ Quick Select opens only when it lists two items or more. A mod with a single usable item can put it on ZR itself with
+ `selectUsable(":Beacon")` (as confirming it in Quick Select does), and take it off again with `selectUsable("")`, which
+ gives ZR back to the game's item in Link's hand.
++
++## An item shown dimmed or lit: setUsableLook (Bryblee local change)
++
++The game dims an item's icon where its own items can't be used (all of them in deep water). A mod's usable item that is
++used there, or that can't be used somewhere else, can say so:
++
++```ts
++import { setUsableLook } from "longshot/items";
++
++setUsableLook(":Beacon", "dimmed"); // as one that can't be used now, in Quick Select and on the HUD
++setUsableLook(":Beacon", "lit");    // as one that can
++setUsableLook(":Beacon", "");       // as the game has it
++```
++
++Presentation only: a dimmed item can still be confirmed (`f_80f40400`, the game's one place for it: the site `items.usableDimmed`).
+diff --git a/game/crates/api/src/services/features.rs b/game/crates/api/src/services/features.rs
+index dae6278..0b2f705 100644
+--- a/game/crates/api/src/services/features.rs
++++ b/game/crates/api/src/services/features.rs
+@@ -491,6 +491,7 @@ fn named_with(name: &str, kind: FeatureKind, audio_groups: bool, drawn: Drawn, p
+         "items.registerUsable" | "items.isSelected" | "items.setUsableCount" | "items.setUsableIcon" => {
+             game_core::equipment::available()
+         }
++        "items.setUsableLook" => game_core::equipment::dimmed_available(),
+         "items.setSelectorOnly" | "items.setSelectorShown" => game_core::quick_select::filter_available(),
+         "items.selectUsable" => game_core::equipment::available(),
+         "content.item.independentSlot" => game_core::equipment::independent_slots_available(),
+diff --git a/game/crates/api/src/services/items.rs b/game/crates/api/src/services/items.rs
+index 4604608..cd0bd3a 100644
+--- a/game/crates/api/src/services/items.rs
++++ b/game/crates/api/src/services/items.rs
+@@ -1511,6 +1511,22 @@ impl ItemsApi for Services {
+         }
+     }
+ 
++    fn set_usable_look(&self, cx: &mut CallCx<'_>, item: &str, look: &str) -> ApiResult<()> {
++        // (Bryblee local change, patch 0009)
++        let name = self.own_usable_name(cx.mod_id, item)?;
++        let dimmed = match look {
++            "" => None,
++            "lit" => Some(false),
++            "dimmed" => Some(true),
++            _ => return Err(ApiError::argument("look is \"lit\", \"dimmed\" or empty")),
++        };
++        if game_core::equipment::set_dimmed(cx.mod_id.as_str(), &name, dimmed) {
++            Ok(())
++        } else {
++            Err(not_an_item(item))
++        }
++    }
++
+     fn set_usable_count(&self, cx: &mut CallCx<'_>, item: &str, count: i64) -> ApiResult<()> {
+         if !(-1..=99).contains(&count) {
+             return Err(ApiError::argument("count must be -1 through 99"));
+diff --git a/game/crates/game-core/src/engine.rs b/game/crates/game-core/src/engine.rs
+index d5fc87a..f6d8df1 100644
+--- a/game/crates/game-core/src/engine.rs
++++ b/game/crates/game-core/src/engine.rs
+@@ -77,6 +77,7 @@ pub fn callbacks() -> Vec<EngineCallback> {
+         rust("items.usableCount", crate::equipment::usable_count),
+         rust("items.usableStock", crate::equipment::usable_stock),
+         rust("items.usableSelected", crate::equipment::usable_selected),
++        rust("items.usableDimmed", crate::equipment::usable_dimmed),
+         rust("items.inventoryCurrent", crate::equipment::inventory_current),
+         rust("items.inventorySelected", crate::equipment::inventory_selected),
+         rust("items.inventorySelectedFrame", crate::equipment::inventory_selected_frame),
+diff --git a/game/crates/game-core/src/equipment.rs b/game/crates/game-core/src/equipment.rs
+index 74ae277..3c6e05b 100644
+--- a/game/crates/game-core/src/equipment.rs
++++ b/game/crates/game-core/src/equipment.rs
+@@ -34,6 +34,8 @@ struct Item {
+     /// (Bryblee local change) the icon shown in its place, by its texture's name, and the guest holder of a pointer to
+     /// that name (the game takes a name so): none, the item's own.
+     icon: Option<(String, u64)>,
++    /// (Bryblee local change, patch 0009) its icon always dimmed (true) or never (false); none, as the game has it.
++    dimmed: Option<bool>,
+ }
+ #[derive(Default)]
+ struct Registry {
+@@ -127,7 +129,7 @@ pub fn register(owner: &str, name: &str) -> bool {
+     if slot == CAP {
+         return false;
+     }
+-    let item = Some(Item { owner: owner.into(), name: name.into(), count: -1, icon: None });
++    let item = Some(Item { owner: owner.into(), name: name.into(), count: -1, icon: None, dimmed: None });
+     if slot == r.items.len() {
+         r.items.push(item);
+     } else {
+@@ -231,6 +233,25 @@ pub fn set_icon(owner: &str, name: &str, icon: Option<&str>) -> bool {
+     true
+ }
+ 
++/// Whether an item's own dimming can be asked for (the site is placed). Bryblee local change (patch 0009).
++pub fn dimmed_available() -> bool {
++    available() && game_sites::placed("items.usableDimmed")
++}
++
++/// Shows a registered item's icon dimmed (`Some(true)`) or lit (`Some(false)`) wherever the game would decide it by its
++/// own items' rules (the selector's tiles, the HUD's icon), or leaves it to the game again (`None`). Presentation only.
++/// False when the item is not this owner's. Bryblee local change (patch 0009).
++pub fn set_dimmed(owner: &str, name: &str, dimmed: Option<bool>) -> bool {
++    let mut r = registry();
++    let Some(index) = r.find(name.as_bytes()) else { return false };
++    let Some(it) = r.items[index].as_mut() else { return false };
++    if it.owner != owner {
++        return false;
++    }
++    it.dimmed = dimmed;
++    true
++}
++
+ /// Confirm an item in the fake game's selector; a native selection clears the custom item.
+ #[cfg(feature = "fake")]
+ pub fn select_for_test(owner: &str, name: Option<&str>) -> bool {
+@@ -330,6 +351,17 @@ pub(crate) fn usable_stock(site: &mut SiteCx<'_, '_>) -> i32 {
+     }
+     0
+ }
++/// (Bryblee local change, patch 0009) The game's one place that dims an item's icon or lights it again (w1: dimmed).
++pub(crate) fn usable_dimmed(site: &mut SiteCx<'_, '_>) -> i32 {
++    let c = site.guest();
++    let r = registry();
++    if let Some(it) = lookup(&r, c.x(0), WIDGET_NAME).and_then(|i| r.items[i].as_ref())
++        && let Some(dimmed) = it.dimmed
++    {
++        c.set_w(1, u32::from(dimmed));
++    }
++    0
++}
+ pub(crate) fn usable_selected(site: &mut SiteCx<'_, '_>) -> i32 {
+     let c = site.guest();
+     let r = registry();
+diff --git a/game/modapi/schema/items.toml b/game/modapi/schema/items.toml
+index fa1e1e6..cf44fb7 100644
+--- a/game/modapi/schema/items.toml
++++ b/game/modapi/schema/items.toml
+@@ -262,6 +262,23 @@ params = [
+ throws = ["UnknownNameError", "ArgumentError"]
+ unknown_name = { list = "items", param = "item" }
+ 
++[[function]]
++name = "setUsableLook"
++since = "0.1"
++permission = "input.write"
++contexts = ["mod"]
++doc = """Shows this mod's registered usable item's icon as one that can't be used now (`dimmed`: the game's own dim look, in \
++Quick Select and on the HUD) or as one that can (`lit`), or leaves it to the game again with an empty string: the game \
++dims every item where its own can't be used, in deep water for one, whatever the mod's item does there. Presentation \
++only: a dimmed item can still be confirmed. Quick Select shows it from its next opening. Register the item first. \
++Bryblee local change (patch 0009). **Preview**: not confirmed by a run."""
++params = [
++  { name = "item", type = "string", doc = "This mod's registered content reference, such as :Beacon." },
++  { name = "look", type = "string", doc = "`lit`, `dimmed`, or empty for the game's own." },
++]
++throws = ["UnknownNameError", "ArgumentError"]
++unknown_name = { list = "items", param = "item" }
++
+ [[function]]
+ name = "setSelectorOnly"
+ since = "0.1"
+diff --git a/game/sites/sites.toml b/game/sites/sites.toml
+index 5a1390e..1722f9f 100644
+--- a/game/sites/sites.toml
++++ b/game/sites/sites.toml
+@@ -3945,6 +3945,16 @@ signature_offset = 0x10
+ signature = "f9401c08 aa0003f3 aa0103f4 f9401100 973c573c 1e204001 1e220280 1e202020"
+ builds.e0f3ccfa = { fn = "f_833dce60" }
+ 
++[[site]]
++name = "items.usableDimmed"
++doc = "A registered custom item's icon dimmed or lit as its mod asks, in the selector's tiles and the HUD (Bryblee local change)"
++shape = "data"
++thread = "worker"
++args = ["x0:ptr:widget", "w1:u32:dimmed"]
++signature_offset = 0x18
++signature = "f9402815 aa0003f3 2a0103f4 f94012a0 94000000/fc000000 37000114 1e202008 54000281"
++builds.e0f3ccfa = { fn = "f_80f40400" }
++
+ [[site]]
+ name = "items.inventoryCurrent"
+ doc = "The Items page has no native equipped item while a custom item is selected"

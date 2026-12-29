@@ -1,4 +1,4 @@
-# Bryblee 1.0.3 (Longshot 4.3 mod)
+# Bryblee 1.1.0 (Longshot 4.3 mod)
 
 A Longshot 4.1 to 4.3 mod for the Ocarina of Time remake (game 1.1.1). With the Bryblee Mask worn and an enemy's Soul chosen in Quick
 Select, ZR turns Link into that enemy, with its own idle, moves and attacks; B turns him back. There are 32 Souls, found in play:
@@ -7,7 +7,7 @@ beaten enemies drop theirs, beaten bosses give theirs to Link. What each can do 
 
 ## Install, as a player
 
-Download `Bryblee-v1.0.3.zip`, take out `Install Bryblee.exe` and run it. It makes the mod on your PC from your own copy of the
+Download `Bryblee-v1.1.0.zip`, take out `Install Bryblee.exe` and run it. It makes the mod on your PC from your own copy of the
 game and puts it in your Longshot profile. `installer/package/README.txt` says all of it.
 
 It is a download and nothing more: neither the installer nor the mod goes online, looks for updates or sends anything. One step
@@ -27,13 +27,13 @@ does, and only on a yes: "Longshot for Bryblee", for which Longshot's own builde
 
 ## Version numbers
 
-`1.0.7`: the first number is a full release, the second a revision, the third a bug-fix release. Each set of changes put into the
+`1.1.0`: the first number is a full release, the second a feature release (a revision), the third a bug-fix release. Each set of changes put into the
 game gets the next number.
 
-## v1.0.4 to v1.0.7 (installed on the author's PC; the release package is still 1.0.3)
+## v1.1.0, the feature release after v1.0.3 (made on the author's PC as v1.0.4 to v1.0.9)
 
-- **Under water** (Stinger, Biri): Link needs no air and loses no hearts, his bubbles are not drawn, and the two Souls stay
-  lit in Quick Select (`IsUsableSelectItemInWater`).
+- **Under water** (Stinger, Biri): Link needs no air and loses no hearts, his bubbles are not drawn, and the two Souls are
+  lit in Quick Select there (from v1.0.9: `IsUsableSelectItemInWater` alone did not do it).
 - **A first find under water** ("You got the ...") is carried along unseen and put on Link once he is himself again, where the
   game shows it (`src/later.ts`). It is taken then, not before: leave the place first and it lies where it lay.
 - **Soul icons show their creature**, over the game's bottled Poe (`tools/soul_icons`, from the player's own game).
@@ -51,11 +51,22 @@ game gets the next number.
   stand-in itself (`patches/Scenes`, made by `tools/gen_scenes.py`; keys only). The Baby Dodongo's bomb waits out its fuse high
   over it and no longer knocks against it and the ground. Under water Deku Sticks, Nuts, bombs and arrows new to Link wait too
   (their mark is the item's, `Item_DekuStick`), and Ruto's bottle is taken away with its bubbles.
+- **v1.0.8**: over water, or turned into in the middle of a jump, the Biri and Stinger drop as Link falls (they glided, and took the
+  water's surface for ground); down along a bank they swim off (the wall beside them was taken for one all round); a first find under
+  water is taken when touched: within the game's own reach under water, 1.2 m for the child, 1.4 for the adult (it was 4 m).
+- **v1.0.9**: in Quick Select a Soul too big for the place Link is in is dimmed as the game dims an item (`lookTick`: the place measured as
+  he goes, by the numbers of `ROOM`), and in water the Biri's, Stinger's and Tektite's (v1.1.0: blue there, it stands on the water) are lit there and on ZR's icon. The game dims every item
+  as he swims before it looks at the item's own row, so this takes Longshot patch 0009 (`items.setUsableLook`); without it the big ones
+  have the grey icon of a resting Soul and the three stay dim. **The D-pad's picture** is on the HUD as soon as Link has the mask:
+  the game leaves it off until Navi's lesson on it is over (`ActionGuide_IsEnd.Navi`), so that lesson counts as over from then on.
+- **The installer** draws the Souls' faces on the player's own PC (`installer/package/builder/icons.py`), makes Longshot with all nine
+  changes, and offers it again to whoever has one made for an older Bryblee.
 - New permissions: `gfx.particles` (hides the bubbles) and `actors.sound` (people's own cries).
 
 ## Needs a patched Longshot
 
-The installer makes it, from Longshot 4.3.1 with `longshot-patches/4.3.1/0001` to `0008`. What follows was written for 4.1; the
+The installer makes it, from Longshot 4.3.1 with `longshot-patches/4.3.1/0001` to `0009`.
+On the author's PC: `Dev\Longshot-build\Build Longshot.bat`. What follows was written for 4.1; the
 changes are the same, but for the Quick Select filter, which in 4.3 works through Longshot's own.
 
 

@@ -8,7 +8,7 @@ class RomFS:
     def __init__(self,r): self.g=gamefiles.Game(r)
     def read(self,*p): return self.g.read('/'.join(p))
 shim=types.ModuleType('gamefs'); shim.RomFS=RomFS; sys.modules['gamefs']=shim
-sys.argv=['gen',GAME,'/tmp/none']; ns={'__name__':'gen'}; exec(compile(s,GEN,'exec'),ns)
+sys.argv=['gen',GAME,'/tmp/none']; ns={'__name__':'gen','__file__':os.path.abspath(GEN)}; exec(compile(s,GEN,'exec'),ns)
 tail=open(GEN,encoding='utf-8').read(); e=tail[tail.index('def expand(soul):'):]; exec(compile(e[:e.index('\nfor soul in')],GEN,'exec'),ns)
 t=open(SRC,encoding='utf-8').read(); i=t.index('const SFX'); body=t[i:t.index('\n};',i)]; used={m[1]:dict((a,int(b)) for a,b in re.findall(r'(\w+): (\d+)',m[2])) for m in re.finditer(r'(\w+): \{([^{}]*)\}',body)}
 rows=[]; unused=[]

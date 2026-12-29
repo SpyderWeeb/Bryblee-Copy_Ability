@@ -1986,7 +1986,11 @@ let placedLift = 0;   // (the float the creature was drawn with last frame: its 
 // (its step a frame before it left, or a lunge's), for the form's `gap` metres (or two seconds still), then sinking
 // 0.05 m a frame; a ray below it each frame (answered a frame later) lands it where ground is just under it, a ray
 // ahead stops its glide at a wall. Never fall damage while it floats (its fall is measured from where it lands).
-let glide: { x: number; y: number; z: number; vx: number; vz: number; run: number; still: number; afterAttack: boolean } | null = null;
+let glide: { x: number; y: number; z: number; vx: number; vz: number; run: number; still: number; afterAttack: boolean; drop?: boolean; vy?: number } | null = null;
+// (v1.0.8) The Biri and the Stinger over water, or turned into in the middle of a jump: no glide. It held them at the height
+// they left from and sank a hand's breadth at a time, took the water's surface for ground and began again on it, never in the
+// water. They drop (`drop`), faster and faster as Link falls, unhurt, until they swim or stand
+let floorWet = false, floorDry: number | null = null;
 let floatHeld = false, floorBelow: number | null = null, wallAhead = false;
 let lastStep = { x: 0, z: 0 }, lastAt: any = null, lastLevel: number | null = null, wasCarried = false;
 let floatLogs = 0, landedAt = -100;
@@ -2096,6 +2100,17 @@ function treadLevel(link: any, y: number): number {
   } else { T.slope = 0; T.drawn += (y - T.drawn) * 0.15; }
   return T.drawn;
 }
+/** What it drops beside stops its way over, not its fall. */
+function dropWall(G: NonNullable<typeof glide>) {
+  const sp = Math.hypot(G.vx, G.vz);
+  if (sp < 0.002) return;
+  try {
+    void ray({ x: G.x, y: G.y + 0.6, z: G.z }, { x: G.x + G.vx / sp * 0.6, y: G.y + 0.6, z: G.z + G.vz / sp * 0.6 },
+             { characters: false, water: false, ignore: puppetKey ?? undefined }).then((h: any) => {
+      if (glide === G && h?.hit && (h.normal?.y ?? 0) < 0.6) { G.vx = 0; G.vz = 0; }
+    }).catch(() => { /* */ });
+  } catch (e) { /* */ }
+}
 function floatTick(link: any) {
   floatHeld = false;
   if (air) { airTick(link); return; }   // (v0.13.0)
@@ -2112,7 +2127,9 @@ function floatTick(link: any) {
   const here = glide ?? at;
   try {
     void ray({ x: here.x, y: here.y + 0.3, z: here.z }, { x: here.x, y: here.y - 8, z: here.z },
-             { characters: false, ignore: puppetKey ?? undefined }).then((h: any) => { floorBelow = h?.hit ? h.position.y : null; }).catch(() => { /* */ });
+             { characters: false, ignore: puppetKey ?? undefined }).then((h: any) => { floorBelow = h?.hit ? h.position.y : null; floorWet = !!h?.hit && h.kind === "water"; }).catch(() => { /* */ });
+    if (FORMS[form!].water === "own") void ray({ x: here.x, y: here.y + 0.6, z: here.z }, { x: here.x, y: here.y - 6, z: here.z },
+             { characters: false, water: false, ignore: puppetKey ?? undefined }).then((h: any) => { floorDry = h?.hit && !h.inside ? h.position.y : null; }).catch(() => { /* */ });
   } catch (e) { /* */ }
   if (!glide) {
     const grounded = link.onGround !== false || swimming();   // (v0.13.1: a swimmer does not float off)
@@ -2131,16 +2148,37 @@ function floatTick(link: any) {
     if (frame - landedAt < 20 && floorBelow !== null && at.y - floorBelow < 1.2) { wasCarried = false; return; }
     // just off the ground (or a carried attack ended off it): the glide begins at the level he left
     const level = lastLevel ?? at.y;
-    if (fl.fly) {   // (v0.13.0: off a ledge it flies on, at its height)
+    if (FORMS[form!].water === "own" && !wasCarried && (floorWet || lastLevel === null)) {   // (v1.0.8)
+      const v = link.velocity ?? { x: 0, y: 0, z: 0 };
+      glide = { x: at.x, y: at.y, z: at.z, vx: v.x / 60, vz: v.z / 60, run: 0, still: 0, afterAttack: false, drop: true, vy: Math.max(0, -v.y) };
+      if (floatLogs++ < 60) log.info(`bryblee: form ${form}: dropping from ${at.y.toFixed(1)} m${floorWet ? `, water ${(at.y - (floorBelow ?? at.y)).toFixed(1)} m below` : ""}`);
+    } else if (fl.fly) {   // (v0.13.0: off a ledge it flies on, at its height)
       airStart({ x: at.x, y: level, z: at.z }, wasCarried ? { x: 0, z: 0 } : { x: lastStep.x * 60, z: lastStep.z * 60 }, "off the ground");
       wasCarried = false; floatHeld = true;
       return;
     }
-    glide = { x: at.x, y: level, z: at.z, vx: wasCarried ? 0 : lastStep.x, vz: wasCarried ? 0 : lastStep.z, run: 0, still: 0, afterAttack: wasCarried };
+    else glide = { x: at.x, y: level, z: at.z, vx: wasCarried ? 0 : lastStep.x, vz: wasCarried ? 0 : lastStep.z, run: 0, still: 0, afterAttack: wasCarried };
     wasCarried = false; wallAhead = false;
-    if (floatLogs++ < 20) log.info(`bryblee: form ${form}: floating off the ground at ${level.toFixed(1)} m`);
+    if (!glide.drop && floatLogs++ < 20) log.info(`bryblee: form ${form}: floating off the ground at ${level.toFixed(1)} m`);
   }
   const G = glide;
+  if (!G.drop && floorWet && FORMS[form!].water === "own") { G.drop = true; G.vy = 0; }   // (v1.0.8: out over water)
+  if (G.drop) {
+    G.vy = Math.min(12, (G.vy ?? 0) + 22 / 60);
+    const step = G.vy / 60;
+    floatHeld = true;
+    if (floorDry !== null && G.y - floorDry < Math.max(0.12, step + 0.05)) {   // (on the ground, or on the bed of a pool too shallow to swim in)
+      G.y = floorDry + 0.02;
+      try { setPosition(link.actor, { x: G.x, y: G.y, z: G.z }); } catch (e) { /* */ }
+      glide = null; lastAt = null; lastLevel = floorDry; landedAt = frame;
+      return;
+    }
+    if (++G.still > 600) { glide = null; return; }   // (nothing under it for ten seconds: the game's)
+    dropWall(G);
+    G.x += G.vx; G.z += G.vz; G.y -= step;
+    try { setPosition(link.actor, { x: G.x, y: G.y, z: G.z }); } catch (e) { /* */ }
+    return;
+  }
   // landing: ground just under it
   if (floorBelow !== null && G.y - floorBelow < 0.35) {
     glide = null; lastAt = null; lastLevel = floorBelow; landedAt = frame;
@@ -2626,7 +2664,7 @@ function patch4Missing(what: string) {
 }
 function restIcon(soul: string, resting: boolean) {
   if (!setIconFn) return patch4Missing("items.setUsableIcon");
-  try { setIconFn(usableRef(soul), resting ? `Item_M034d9bfb_Grey${soul}` : ""); log.info(`bryblee: Soul ${soul}: ${resting ? "grey" : "its own"} icon`); }
+  try { setIconFn(usableRef(soul), resting || tooBig.has(soul) ? `Item_M034d9bfb_Grey${soul}` : ""); if (lookLogs++ < 90) log.info(`bryblee: Soul ${soul}: ${resting || tooBig.has(soul) ? "grey" : "its own"} icon`); }
   catch (e) { log.warn(`bryblee: Soul ${soul}: its icon: ${e}`); }
 }
 // The red flash (v0.9.23): the enemies' own, as the game runs it (EnemyCommonParam: DamageColorTime 12 frames,
@@ -2763,6 +2801,59 @@ function roomTick(link: any): boolean {
     }).catch(() => { roomAsked = false; });
   }
   return tight >= 4;
+}
+// (v1.0.9) What Quick Select and ZR's icon show of the Souls: one too big for the place he is in dimmed, as the game dims an item
+// that can't be used there; the water ones (Biri, Stinger, and the Tektite, blue on it) lit in water, where the game dims every item (it does so before it looks at the
+// item's own row, so the row's IsUsableSelectItemInWater, which the first two have, is not asked). Longshot patch 0009's
+// items.setUsableLook; without it a Soul too big has the grey icon of a resting one, and the water ones stay dim
+const lookFn: ((item: string, look: string) => void) | null =
+  typeof (itemsNs as any).setUsableLook === "function" ? (itemsNs as any).setUsableLook : null;
+const WET_SOULS = USABLE_SOULS.map((s) => s.id).filter((id) => FORMS[id]?.water === "own" || !!FORMS[id]?.blue);   // (the Tektite: blue there, it stands on the water)
+const lookOf = new Map<string, string>(), tooBig = new Set<string>();
+let lookFailed = false, lookLogs = 0, lookSaid = "", lookBusy = false, lookAt: V3 | null = null, lookAge = 0, lookWet = false, wetBusy = false;
+function look(soul: string, how: string) {
+  if ((lookOf.get(soul) ?? "") === how) return;
+  lookOf.set(soul, how);
+  if (lookFn) {
+    if (lookFailed) return;
+    try { lookFn(usableRef(soul), how); } catch (e) { lookFailed = true; log.warn(`bryblee: Soul ${soul}: its look (${how || "the game's"}) refused: ${e}`); }
+    return;
+  }
+  if (!lookFailed) { lookFailed = true; log.warn("bryblee: this Longshot has no items.setUsableLook (longshot-patches/0009): Souls too big for a place are shown grey, and the water ones dim in water"); }
+  if (how === "dimmed") tooBig.add(soul); else tooBig.delete(soul);
+  if (how !== "lit") restIcon(soul, restLeft(soul) > 0);
+}
+function lookTick(worn: boolean) {
+  if (!worn && !form) {   // (the mask off: no Soul is listed)
+    if (lookOf.size) { for (const s of [...lookOf.keys()]) look(s, ""); lookOf.clear(); lookAt = null; lookWet = false; }
+    return;
+  }
+  // The water: three times a second
+  if (frame % 20 === 7 && !wetBusy) {
+    const at = linkInfo()?.position;
+    const set = (wet: boolean) => {
+      if (wet !== lookWet && lookLogs++ < 60) log.info(`bryblee: Quick Select: ${wet ? `in water: ${WET_SOULS.join(", ")} lit` : "out of the water"}`);
+      lookWet = wet;
+      for (const s of WET_SOULS) look(s, wet ? "lit" : "");
+    };
+    if (form && FORMS[form].water === "own") set(!!sea || depth > 0.5);
+    else if (skate) set(true);
+    else if (at) { wetBusy = true; waterOver({ ...at }).then((d) => { wetBusy = false; set(d > 0.5); }).catch(() => { wetBusy = false; }); }
+  }
+  // The place: once he has gone a metre from where it was last measured, and every five seconds
+  if (frame % 45 === 22 && !lookBusy && !roomAsked) {
+    const at = linkInfo()?.position;
+    if (!at || (lookAt && Math.hypot(at.x - lookAt.x, at.y - lookAt.y, at.z - lookAt.z) < 1 && ++lookAge < 7)) return;
+    lookBusy = true; lookAge = 0; lookAt = { x: at.x, y: at.y, z: at.z };
+    roomAt({ ...at }).then((r) => {
+      lookBusy = false;
+      if (!r || !lookAt) return;
+      const small: string[] = [];
+      for (const s in ROOM) { const no = !fits(r, ROOM[s]); if (no) small.push(s); look(s, no ? "dimmed" : ""); }
+      const say = small.join(", ");
+      if (say !== lookSaid) { lookSaid = say; if (lookLogs++ < 60) log.info(`bryblee: Quick Select: ${r.side.toFixed(1)} m across, ${r.high.toFixed(1)} m high${r.open ? ", open sky" : ""}: ${say ? `too small for ${say}` : "room for all"}`); }
+    }).catch(() => { lookBusy = false; });
+  }
 }
 async function start(soul: string) {
   const f = FORMS[soul];
@@ -5102,6 +5193,20 @@ function aimStick(sx: number, sy: number) {
   const m = Math.max(0.01, Math.hypot(sx, sy)), r = rad(aim!.yaw), s = Math.sin(r), c = Math.cos(r);
   return { x: (s * sy - c * sx) / m, z: (c * sy + s * sx) / m };
 }
+// (v1.0.8) Close by a wall as it starts (into the lake straight down the bank), the ball it looks ahead with is in the wall
+// already, and that was taken for a wall ahead whichever way it was pushed: it could go nowhere. Then a line from its middle
+// tells whether the wall is that way
+function touching(A: NonNullable<typeof air>, d: { x: number; z: number }, up: number, over: number, o: any) {
+  try {
+    void ray({ x: A.x, y: A.y + up + over, z: A.z }, { x: A.x + d.x * 0.6, y: A.y + up + over, z: A.z + d.z * 0.6 }, o).then((h: any) => {
+      if (air !== A || !h?.hit || h.inside || (h.normal?.y ?? 0) > 0.6) return;
+      const l = Math.hypot(h.normal?.x ?? 0, h.normal?.z ?? 0);
+      if (l < 0.1) return;
+      if (up > 1) A.head = frame; else A.knee = frame;
+      A.wall = { nx: h.normal.x / l, nz: h.normal.z / l, f: frame };
+    }).catch(() => { /* */ });
+  } catch (e) { /* */ }
+}
 function airLook(A: NonNullable<typeof air>, way?: { x: number; z: number }) {
   const o = { characters: false, ignore: puppetKey ?? undefined }, dry = { ...o, water: false };
   const nothing = () => { /* */ };
@@ -5134,7 +5239,9 @@ function airLook(A: NonNullable<typeof air>, way?: { x: number; z: number }) {
     }
     if (d) for (const up of [0.5, 1.35]) {
       void sweep({ x: A.x, y: A.y + up + over, z: A.z }, { x: A.x + d.x * 0.8, y: A.y + up + over + climb, z: A.z + d.z * 0.8 }, 0.33, dry).then((h: any) => {
-        if (air !== A || !h?.hit || (h.normal?.y ?? 0) > 0.6 || (h.distance ?? 0) > 0.45) return;
+        if (air !== A || !h?.hit) return;
+        if (sea && (h.inside || (h.distance ?? 0) < 0.02)) return touching(A, d, up, over, dry);   // (v1.0.8)
+        if ((h.normal?.y ?? 0) > 0.6 || (h.distance ?? 0) > 0.45) return;
         if (up > 1) A.head = frame; else A.knee = frame;
         const l = Math.hypot(h.normal?.x ?? 0, h.normal?.z ?? 0);
         A.wall = l > 0.1 && !h.inside ? { nx: h.normal.x / l, nz: h.normal.z / l, f: frame } : { nx: -d.x, nz: -d.z, f: frame };
@@ -5220,6 +5327,7 @@ function faceLink(link: any) {
 // a quarter heart that no one dealt: nothing in the water hits so lightly), he is held invincible from the start while no
 // enemy is near, and the bubbles, ripples and strokes of his own body, which is not seen, are not played (`breathTick`)
 type Sea = { top: number; under: number; dry: number; bank: number; at: V3 | null; out: { from: V3; to: V3; n: number } | null };
+let seaHeld = 0, seaFrom = { x: 0, z: 0 };
 let sea: Sea | null = null, seaLogs = 0, seaNear = false, seaOutAt = -100;
 const BREATH_FX = ["Ply_Bubble_*", "Ply_Guard_Bubble_UnderWater_00", "Ply_Equip_Bubble_00", "Ply_Ripple_Swim_*", "Ply_Ripple_Move_Water_00",
                    "RctFld_SwimDash_*", "RctFld_WaterFloatMove_*"];   // (Link's effect link, ELink2: SwimDive, SwimLand, SwimWait, SwimMove, DamageInWater, DrownInWater, DieInWater)
@@ -5247,7 +5355,7 @@ function breathTick() {
 const wading = () => !!form && FORMS[form].water === "own" && (!!sea || depth > 0.5);
 function seaCheck(link: any, f: Form) {
   if (sea || air || vault || atk || f.water !== "own" || !f.swim || !link.position || depth < SWIM || frame - seaOutAt < 20) return;
-  const p = link.position, v = link.velocity ?? { x: 0, y: 0, z: 0 }, k = Math.min(1, f.swim.speed / Math.max(0.01, Math.hypot(v.x, v.z)));
+  const p = link.position, g = glide?.drop ? glide : null, v = g ? { x: g.vx * 60, y: -(g.vy ?? 0), z: g.vz * 60 } : link.velocity ?? { x: 0, y: 0, z: 0 }, k = Math.min(1, f.swim.speed / Math.max(0.01, Math.hypot(v.x, v.z)));
   sea = { top: p.y + depth, under: 0, dry: 0, bank: 0, at: null, out: null };
   air = { x: p.x, y: p.y, z: p.z, vx: v.x * k, vy: Math.max(-4, Math.min(0, v.y)), vz: v.z * k, base: p.y, n: 0, floor: null, water: true, none: 0,
           good: { x: p.x, z: p.z }, wall: null, roof: -100, low: false, step: -100, knee: -100, head: -100, over: -100, edge: -100, hug: false, line: null, ahead: null };
@@ -5289,6 +5397,9 @@ function seaTick(link: any) {
     const into = -(A.vx * A.wall.nx + A.vz * A.wall.nz);
     if (into > 0) { A.vx += A.wall.nx * into; A.vz += A.wall.nz * into; }
   }
+  // (v1.0.8: pushed for a second and a half and nowhere: what holds it, for the log)
+  if (!push || Math.hypot(A.x - seaFrom.x, A.z - seaFrom.z) > 0.3) { seaHeld = 0; seaFrom = { x: A.x, z: A.z }; }
+  else if (++seaHeld === 90 && seaLogs++ < 60) log.info(`bryblee: form ${form}: held in the water at ${A.x.toFixed(1)} ${A.y.toFixed(1)} ${A.z.toFixed(1)}: ${A.wall && frame - A.wall.f <= 3 ? `a wall (${A.wall.nx.toFixed(2)}, ${A.wall.nz.toFixed(2)})` : "no wall"}, pushed (${w.x.toFixed(2)}, ${w.z.toFixed(2)}), the bed ${A.floor?.toFixed(1) ?? "?"}, the surface ${S.top.toFixed(1)}, ${S.at ? "a bank" : "no bank"}`);
   const over = A.y - high;
   const want = over > 0.03 ? -Math.min(3, 0.4 + over * 3) : up && over < -0.02 ? Math.min(sw.rise, -over * 5) : down ? -sw.rise : 0;
   A.vy += (want - A.vy) * 0.12;
@@ -6056,6 +6167,7 @@ export function tick(maskWorn: boolean, chosen: string | null) {
   if (!form && !holdUntilUp && padSub) padHold(false);   // (the controller the game's own again)
 
   breathTick();   // (v1.0.4)
+  lookTick(maskWorn);   // (v1.0.9)
   if (!form) {
     mpWatchTick();   // (v0.10.41)
     if (softFall) softFallTick();   // (v0.13.0)
